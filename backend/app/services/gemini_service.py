@@ -1,0 +1,259 @@
+"""Talking to Gemini: tutor prompts, streaming answers, chapter summaries."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+from google import genai
+from google.genai import errors, types
+
+from .. import config
+
+# Above this many characters a chapter is summarized in pieces first (map-reduce).
+# ~300k chars is roughly 75k tokens, which keeps single requests inside free-tier limits.
+DIRECT_SUMMARY_CHARS = 300_000
+CHUNK_CHARS = 120_000
+MAX_SCANNED_PAGES = 30
+
+
+class GeminiError(Exception):
+    """An error with a message that is safe and useful to show the user."""
+
+
+BASE_SYSTEM = """You are Socrates, a patient and brilliant tutor built into a PDF reader.
+The student is reading the book "{book}". They highlight passages or snip images from the
+page and ask you about them.
+
+Guidelines:
+- Ground your answer in the passage and the surrounding book context provided. If the
+  passage seems wrong, outdated or ambiguous, say so briefly.
+- Format with Markdown. Write math in LaTeX using $...$ inline and $$...$$ for display.
+- Be clear and focused; prefer short paragraphs, lists and one good example over length.
+- Never invent page numbers or quotes that are not in the context.
+"""
+
+MODE_INSTRUCTIONS = {
+    "explain": (
+        "Explain the selected material clearly: state the core idea first, then the reasoning "
+        "step by step, give one concrete example, and say how it connects to the surrounding text. "
+        "Define any jargon as you use it."
+    ),
+    "simplify": (
+        "Explain it like the student is 12 years old: plain words, a vivid everyday analogy and "
+        "short sentences. Finish with a one-sentence precise 'grown-up' version."
+    ),
+    "socratic": (
+        "Use the Socratic method. Do NOT hand over the full answer. Ask one or two guiding "
+        "questions at a time that build on what the student already knows. Give a hint if they "
+        "are stuck, correct misconceptions gently, and when they reach the idea, confirm it and "
+        "summarize it in one or two sentences. Keep each turn short."
+    ),
+    "define": (
+        "Define the term or phrase as it is used in this book: a one-line definition, a short "
+        "explanation, an example, and 2-4 related terms the student should know."
+    ),
+    "ask": "Answer the student's question, using the passage and book context where relevant.",
+}
+
+SUMMARY_STYLES = {
+    "brief": (
+        "Write a brief summary (150-250 words) that captures the main argument and the key "
+        "takeaways."
+    ),
+    "detailed": (
+        "Write a detailed study summary: a short overview paragraph, then the material section "
+        "by section with ### headings, covering key concepts, important examples and arguments. "
+        "End with a '### Key takeaways' bullet list."
+    ),
+    "keypoints": (
+        "Write study notes with these sections: '### Key points' (bullets), '### Key terms' "
+        "(**term** - definition), '### Important formulas and facts' (omit if none), and "
+        "'### Test yourself' (3-5 questions, no answers)."
+    ),
+}
+
+SUMMARY_SYSTEM = """You are Socrates, a study assistant that writes excellent chapter summaries
+for a student reading "{book}". Base everything strictly on the text provided. Format with
+Markdown, starting headings at ### (never # or ##). Write math in LaTeX ($...$)."""
+
+
+@dataclass
+class AskInput:
+    mode: str
+    book_title: str
+    question: str = ""
+    selection: str = ""
+    page: int | None = None
+    chapter_title: str | None = None
+    context_pages: list[tuple[int, str]] = field(default_factory=list)
+    context_images: list[tuple[int, bytes]] = field(default_factory=list)  # scanned pages
+    snip_png: bytes | None = None
+    history: list[tuple[str, str]] = field(default_factory=list)  # (role, text)
+
+
+def _client() -> genai.Client:
+    key = config.get_api_key()
+    if not key:
+        raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.")
+    return genai.Client(api_key=key)
+
+
+def _friendly(exc: Exception) -> GeminiError:
+    if isinstance(exc, GeminiError):
+        return exc
+    if isinstance(exc, errors.APIError):
+        code = getattr(exc, "code", None)
+        msg = (getattr(exc, "message", None) or str(exc))[:300]
+        if code == 429:
+            return GeminiError(
+                "Gemini's rate limit was reached (free tier). Wait a minute and try again, "
+                "or switch to a Flash model in Settings."
+            )
+        if code in (400, 401, 403) and "key" in msg.lower():
+            return GeminiError("Gemini rejected the API key. Check it in Settings.")
+        if code == 404:
+            return GeminiError(f"Model '{config.get_model()}' was not found. Pick another model in Settings.")
+        if code and code >= 500:
+            return GeminiError("Gemini is having trouble right now. Please try again in a moment.")
+        return GeminiError(f"Gemini error ({code}): {msg}")
+    return GeminiError(f"Could not reach Gemini: {exc}")
+
+
+def visible_prompt(inp: AskInput) -> str:
+    """The part of the user turn that is kept in chat history (without bulky book context)."""
+    parts = []
+    if inp.selection:
+        where = f" (page {inp.page})" if inp.page else ""
+        parts.append(f'Selected passage{where}:\n"""\n{inp.selection.strip()}\n"""')
+    if inp.snip_png:
+        parts.append(f"[An image snipped from page {inp.page} is attached.]")
+    question = inp.question.strip()
+    has_material = bool(inp.selection or inp.snip_png)
+    if inp.mode == "ask" or (inp.mode == "socratic" and not has_material):
+        # Free-form question, or the student's reply inside a Socratic dialogue.
+        parts.append(question or "Please explain this.")
+    else:
+        task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
+        parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
+    return "\n\n".join(parts)
+
+
+def _build_contents(inp: AskInput) -> list[types.Content]:
+    contents: list[types.Content] = []
+    for role, text in inp.history:
+        contents.append(types.Content(role="model" if role == "model" else "user", parts=[types.Part.from_text(text=text)]))
+
+    parts: list[types.Part] = []
+    if inp.context_pages:
+        first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
+        chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
+        body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:6000]}" for p, t in inp.context_pages if t.strip())
+        if body:
+            parts.append(types.Part.from_text(text=f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>"))
+    for p, png in inp.context_images:
+        parts.append(types.Part.from_text(text=f"[Scanned image of page {p}]"))
+        parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
+    if inp.snip_png:
+        parts.append(types.Part.from_bytes(data=inp.snip_png, mime_type="image/png"))
+    parts.append(types.Part.from_text(text=visible_prompt(inp)))
+    contents.append(types.Content(role="user", parts=parts))
+    return contents
+
+
+def stream_answer(inp: AskInput) -> Iterator[str]:
+    client = _client()
+    system = BASE_SYSTEM.format(book=inp.book_title)
+    if inp.mode == "socratic":
+        system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    try:
+        stream = client.models.generate_content_stream(
+            model=config.get_model(),
+            contents=_build_contents(inp),
+            config=types.GenerateContentConfig(system_instruction=system, temperature=0.6),
+        )
+        for chunk in stream:
+            if chunk.text:
+                yield chunk.text
+    except Exception as exc:  # noqa: BLE001 - convert everything into a user-facing message
+        raise _friendly(exc) from exc
+
+
+def _summary_request(book_title: str, title: str, style: str, material: list[types.Part]) -> tuple[list[types.Content], types.GenerateContentConfig]:
+    instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["brief"])
+    parts = list(material) + [types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}')]
+    cfg = types.GenerateContentConfig(system_instruction=SUMMARY_SYSTEM.format(book=book_title), temperature=0.3)
+    return [types.Content(role="user", parts=parts)], cfg
+
+
+def _chunk_pages(pages: list[tuple[int, str]]) -> list[list[tuple[int, str]]]:
+    chunks: list[list[tuple[int, str]]] = [[]]
+    size = 0
+    for p, t in pages:
+        if size + len(t) > CHUNK_CHARS and chunks[-1]:
+            chunks.append([])
+            size = 0
+        chunks[-1].append((p, t))
+        size += len(t)
+    return chunks
+
+
+def _pages_block(pages: list[tuple[int, str]]) -> str:
+    return "\n\n".join(f"--- page {p} ---\n{t.strip()}" for p, t in pages if t.strip())
+
+
+def stream_summary(
+    book_title: str,
+    title: str,
+    style: str,
+    pages: list[tuple[int, str]],
+    page_images: list[tuple[int, bytes]] | None = None,
+) -> Iterator[str]:
+    """Stream a summary of the given pages. Uses page images for scanned books."""
+    client = _client()
+    model = config.get_model()
+    try:
+        if page_images:
+            material: list[types.Part] = []
+            for p, png in page_images[:MAX_SCANNED_PAGES]:
+                material.append(types.Part.from_text(text=f"[page {p}]"))
+                material.append(types.Part.from_bytes(data=png, mime_type="image/png"))
+        else:
+            total = sum(len(t) for _p, t in pages)
+            if total == 0:
+                raise GeminiError("These pages have no extractable text.")
+            if total <= DIRECT_SUMMARY_CHARS:
+                material = [types.Part.from_text(text=_pages_block(pages))]
+            else:
+                # Map: condense each chunk into notes. Reduce: summarize the notes.
+                notes = []
+                for chunk in _chunk_pages(pages):
+                    resp = client.models.generate_content(
+                        model=model,
+                        contents=_pages_block(chunk)
+                        + "\n\nWrite thorough, faithful notes on these pages (headings + bullets), "
+                        "keeping every key concept, definition, example and formula.",
+                        config=types.GenerateContentConfig(temperature=0.2),
+                    )
+                    notes.append(f"[Notes on pages {chunk[0][0]}-{chunk[-1][0]}]\n{resp.text or ''}")
+                material = [types.Part.from_text(text="\n\n".join(notes))]
+
+        contents, cfg = _summary_request(book_title, title, style, material)
+        for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
+            if chunk.text:
+                yield chunk.text
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc) from exc
+
+
+def list_models() -> list[dict]:
+    client = _client()
+    try:
+        out = []
+        for m in client.models.list():
+            actions = getattr(m, "supported_actions", None) or []
+            name = (m.name or "").removeprefix("models/")
+            if "generateContent" in actions and name.startswith("gemini"):
+                out.append({"name": name, "display_name": m.display_name or name})
+        return sorted(out, key=lambda x: x["name"])
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc) from exc
