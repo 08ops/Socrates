@@ -1,122 +1,77 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import SettingsDialog from './components/SettingsDialog'
+import { api, type Settings } from './lib/api'
+import Library from './pages/Library'
+import Reader from './pages/Reader'
 
-function App() {
-  const [count, setCount] = useState(0)
+function parseRoute(): { bookId: number | null } {
+  const m = window.location.hash.match(/^#\/book\/(\d+)/)
+  return { bookId: m ? Number(m[1]) : null }
+}
+
+export default function App() {
+  const [route, setRoute] = useState(parseRoute)
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+
+  useEffect(() => {
+    const onHash = () => setRoute(parseRoute())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  useEffect(() => {
+    api.settings().then(setSettings).catch(() => setSettings(null))
+  }, [])
+
+  const toggleTheme = useCallback(() => {
+    setDark((d) => {
+      const next = !d
+      document.documentElement.classList.toggle('dark', next)
+      localStorage.setItem('socrates-theme', next ? 'dark' : 'light')
+      return next
+    })
+  }, [])
+
+  const openSettings = useCallback(() => setSettingsOpen(true), [])
+  const go = (hash: string) => {
+    window.location.hash = hash
+  }
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+      {route.bookId !== null ? (
+        <Reader
+          key={route.bookId}
+          bookId={route.bookId}
+          dark={dark}
+          onToggleTheme={toggleTheme}
+          onBack={() => go('')}
+          onOpenSettings={openSettings}
+        />
+      ) : (
+        <div className="h-full overflow-y-auto">
+          <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
+            <div className="mx-auto flex h-14 max-w-6xl items-center gap-2.5 px-6">
+              <img src="/favicon.svg" alt="" className="h-7 w-7" />
+              <span className="font-serif text-xl tracking-tight">Socrates</span>
+              <span className="ml-1 hidden text-sm text-muted sm:inline">· read, ask, understand</span>
+              <div className="ml-auto flex items-center gap-1">
+                <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
+                  {dark ? <Sun size={17} /> : <Moon size={17} />}
+                </button>
+                <button className="btn-icon" onClick={openSettings} title="Settings">
+                  <SettingsIcon size={17} />
+                </button>
+              </div>
+            </div>
+          </header>
+          <Library settings={settings} onOpen={(id) => go(`/book/${id}`)} onOpenSettings={openSettings} />
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      )}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={setSettings} />}
     </>
   )
 }
-
-export default App

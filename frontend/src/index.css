@@ -1,111 +1,184 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  --paper: #f5f1e8;
+  --surface: #fffdf8;
+  --sunken: #ece6da;
+  --ink: #221e18;
+  --muted: #6e6558;
+  --line: #e2dacb;
+  --accent: #2f4b7c;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3e9f4;
+  --danger: #b3261e;
+  --pdf-bg: #e7e1d4;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+.dark {
+  --paper: #15130f;
+  --surface: #1d1a15;
+  --sunken: #24211b;
+  --ink: #ece6d9;
+  --muted: #a39a8b;
+  --line: #34302a;
+  --accent: #91b2ea;
+  --accent-ink: #10213d;
+  --accent-soft: #243450;
+  --danger: #f2b8b5;
+  --pdf-bg: #0f0e0b;
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-pdfbg: var(--pdf-bg);
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body,
 #root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+  height: 100%;
 }
 
 body {
   margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+/* Scrollbars that match the theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
+/* Rendered markdown in chat and summaries */
+.prose-socrates {
+  @apply prose prose-sm max-w-none dark:prose-invert;
+  --tw-prose-body: var(--ink);
+  --tw-prose-headings: var(--ink);
+  --tw-prose-bold: var(--ink);
+  --tw-prose-links: var(--accent);
+  --tw-prose-code: var(--ink);
+  --tw-prose-quotes: var(--muted);
+  --tw-prose-bullets: var(--muted);
+  --tw-prose-counters: var(--muted);
+  --tw-prose-hr: var(--line);
+  --tw-prose-quote-borders: var(--line);
+  --tw-prose-pre-bg: var(--sunken);
+  --tw-prose-pre-code: var(--ink);
+}
+.prose-socrates :where(p, ul, ol) {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+.prose-socrates :where(h1, h2, h3, h4) {
+  font-family: var(--font-serif);
+  margin-top: 0.9em;
+  margin-bottom: 0.35em;
+}
+.prose-socrates code::before,
+.prose-socrates code::after {
+  content: none;
+}
+.prose-socrates .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* The notebook editor */
+.notebook-editor .ProseMirror {
+  @apply prose max-w-none dark:prose-invert;
+  --tw-prose-body: var(--ink);
+  --tw-prose-headings: var(--ink);
+  --tw-prose-bold: var(--ink);
+  --tw-prose-links: var(--accent);
+  --tw-prose-quotes: var(--muted);
+  --tw-prose-quote-borders: var(--accent);
+  --tw-prose-pre-bg: var(--sunken);
+  --tw-prose-pre-code: var(--ink);
+  --tw-prose-code: var(--ink);
+  outline: none;
+  min-height: 100%;
+  padding: 1.25rem 1.5rem 6rem;
+  font-size: 0.95rem;
+}
+.notebook-editor .ProseMirror :where(h1, h2, h3) {
+  font-family: var(--font-serif);
+}
+.notebook-editor .ProseMirror img {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  margin: 0.75rem auto;
+  display: block;
+}
+.notebook-editor .ProseMirror img.ProseMirror-selectednode {
+  outline: 3px solid var(--accent);
+}
+.notebook-editor .ProseMirror code::before,
+.notebook-editor .ProseMirror code::after {
+  content: none;
+}
+.notebook-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--muted);
+  pointer-events: none;
+  height: 0;
+}
+.notebook-editor .ProseMirror ::selection {
+  background: var(--accent-soft);
+}
+
+/* PDF text layer selection colour */
+.pdf-page .textLayer ::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.invert-pages .pdf-page canvas {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+.snip-mode .pdf-page .textLayer,
+.snip-mode .pdf-page .annotationLayer {
+  pointer-events: none;
+}
+
+/* Small shared building blocks */
+@layer components {
+  .btn {
+    @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50;
   }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
+  .btn-primary {
+    @apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
   }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  .btn-icon {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-sunken hover:text-ink disabled:opacity-40;
+  }
+  .btn-icon.active {
+    @apply bg-accent-soft text-accent;
+  }
+  .input {
+    @apply w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-ink;
+  }
+  .chip.active {
+    @apply border-accent bg-accent-soft text-accent;
+  }
 }
