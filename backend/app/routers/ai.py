@@ -1,0 +1,227 @@
+"""Ask Socrates (streaming chat) and chapter summaries, both over Server-Sent Events."""
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlmodel import Session, delete, select
+
+from ..config import IMAGES_DIR
+from ..db import engine, get_session
+from ..models import Book, Chapter, ChatMessage, Summary
+from ..services import gemini_service as gem
+from ..services import pdf_service
+from .books import book_path, get_book
+
+router = APIRouter(prefix="/api/books", tags=["ai"])
+
+HISTORY_LIMIT = 12
+MODES = set(gem.MODE_INSTRUCTIONS)
+
+
+def sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+def sse_response(gen: Iterator[str]) -> StreamingResponse:
+    return StreamingResponse(gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def chapter_for_page(session: Session, book_id: int, page: int) -> Chapter | None:
+    chapters = session.exec(
+        select(Chapter).where(Chapter.book_id == book_id, Chapter.manual == False, Chapter.start_page <= page, Chapter.end_page >= page)  # noqa: E712
+    ).all()
+    return max(chapters, key=lambda c: (c.level, c.start_page), default=None)
+
+
+def _read_image(name: str | None) -> bytes | None:
+    if not name:
+        return None
+    path = IMAGES_DIR / name
+    if "/" in name or "\\" in name or not path.is_file():
+        return None
+    return path.read_bytes()
+
+
+# --------------------------------------------------------------------------- chat
+@router.get("/{book_id}/chat")
+def chat_history(book_id: int, session: Session = Depends(get_session)) -> list[ChatMessage]:
+    return list(session.exec(select(ChatMessage).where(ChatMessage.book_id == book_id).order_by(ChatMessage.id)))
+
+
+@router.delete("/{book_id}/chat")
+def clear_chat(book_id: int, session: Session = Depends(get_session)) -> dict:
+    session.exec(delete(ChatMessage).where(ChatMessage.book_id == book_id))  # type: ignore[arg-type]
+    session.commit()
+    return {"ok": True}
+
+
+class AskIn(BaseModel):
+    mode: str = "ask"
+    question: str = ""
+    selection: str = ""
+    page: int | None = None
+    image: str | None = None  # name of a snip in data/images
+
+
+def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
+    msgs = session.exec(
+        select(ChatMessage).where(ChatMessage.book_id == book_id).order_by(ChatMessage.id.desc()).limit(HISTORY_LIMIT)  # type: ignore[union-attr]
+    ).all()
+    out = []
+    for m in reversed(msgs):
+        if m.role == "user":
+            text = gem.visible_prompt(
+                gem.AskInput(mode=m.mode or "ask", book_title="", question=m.content, selection=m.selection or "", page=m.page, snip_png=b"1" if m.image else None)
+            )
+        else:
+            text = m.content
+        out.append((m.role, text))
+    # Gemini expects the conversation to start with a user turn.
+    while out and out[0][0] != "user":
+        out.pop(0)
+    return out
+
+
+@router.post("/{book_id}/ask")
+def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> StreamingResponse:
+    book = get_book(book_id, session)
+    mode = body.mode if body.mode in MODES else "ask"
+    if not (body.question.strip() or body.selection.strip() or body.image):
+        raise HTTPException(400, "Ask a question, select some text, or snip part of a page first.")
+
+    page = max(1, min(book.page_count, body.page or book.last_page))
+    path = book_path(book)
+    chapter = chapter_for_page(session, book_id, page)
+    context_pages = pdf_service.range_text(path, page - 1, page + 1)
+    context_images: list[tuple[int, bytes]] = []
+    current_text = next((t for p, t in context_pages if p == page), "")
+    if len(current_text.strip()) < pdf_service.MIN_TEXT_CHARS:
+        # Scanned page: let Gemini look at the page itself.
+        context_images.append((page, pdf_service.render_page_png(path, page, zoom=1.5)))
+
+    inp = gem.AskInput(
+        mode=mode,
+        book_title=book.title,
+        question=body.question,
+        selection=body.selection.strip()[:8000],
+        page=page,
+        chapter_title=chapter.title if chapter else None,
+        context_pages=context_pages,
+        context_images=context_images,
+        snip_png=_read_image(body.image),
+        history=_history(session, book_id),
+    )
+
+    user_msg = ChatMessage(book_id=book_id, role="user", content=body.question.strip(), mode=mode, selection=inp.selection or None, image=body.image if inp.snip_png else None, page=page)
+    session.add(user_msg)
+    session.commit()
+    session.refresh(user_msg)
+    user_id = user_msg.id
+
+    def run() -> Iterator[str]:
+        yield sse({"user": user_msg.model_dump(mode="json")})
+        answer = []
+        try:
+            for piece in gem.stream_answer(inp):
+                answer.append(piece)
+                yield sse({"t": piece})
+        except gem.GeminiError as exc:
+            with Session(engine) as s:
+                m = s.get(ChatMessage, user_id)
+                if m:
+                    s.delete(m)
+                    s.commit()
+            yield sse({"error": str(exc)})
+            return
+        with Session(engine) as s:
+            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page)
+            s.add(reply)
+            s.commit()
+            s.refresh(reply)
+            yield sse({"done": True, "message": reply.model_dump(mode="json")})
+
+    return sse_response(run())
+
+
+# --------------------------------------------------------------------------- summaries
+class SummarizeIn(BaseModel):
+    chapter_id: int | None = None
+    start_page: int | None = None
+    end_page: int | None = None
+    title: str | None = None
+    style: str = "brief"
+    force: bool = False
+
+
+@router.get("/{book_id}/summaries")
+def list_summaries(book_id: int, session: Session = Depends(get_session)) -> list[Summary]:
+    return list(session.exec(select(Summary).where(Summary.book_id == book_id).order_by(Summary.start_page)))
+
+
+@router.post("/{book_id}/summarize")
+def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_session)) -> StreamingResponse:
+    book: Book = get_book(book_id, session)
+    style = body.style if body.style in gem.SUMMARY_STYLES else "brief"
+    if body.chapter_id is not None:
+        ch = session.get(Chapter, body.chapter_id)
+        if not ch or ch.book_id != book_id:
+            raise HTTPException(404, "Chapter not found")
+        start, end, title = ch.start_page, ch.end_page, ch.title
+    elif body.start_page and body.end_page:
+        start, end = sorted((body.start_page, body.end_page))
+        start, end = max(1, start), min(book.page_count, end)
+        title = (body.title or "").strip() or f"Pages {start}-{end}"
+    else:
+        raise HTTPException(400, "Pick a chapter or a page range.")
+
+    q = select(Summary).where(Summary.book_id == book_id, Summary.style == style)
+    q = q.where(Summary.chapter_id == body.chapter_id) if body.chapter_id is not None else q.where(Summary.chapter_id == None, Summary.start_page == start, Summary.end_page == end)  # noqa: E711
+    cached = session.exec(q).first()
+    meta = {"title": title, "start_page": start, "end_page": end, "style": style}
+
+    if cached and not body.force:
+        def replay() -> Iterator[str]:
+            yield sse({"meta": meta, "cached": True})
+            yield sse({"t": cached.content})
+            yield sse({"done": True, "summary": cached.model_dump(mode="json")})
+
+        return sse_response(replay())
+
+    path = book_path(book)
+    pages = pdf_service.range_text(path, start, end)
+    avg = sum(len(t.strip()) for _p, t in pages) / max(len(pages), 1)
+    page_images = None
+    if avg < pdf_service.MIN_TEXT_CHARS:
+        if len(pages) > gem.MAX_SCANNED_PAGES:
+            raise HTTPException(400, f"These pages look scanned (no text layer). Pick a range of at most {gem.MAX_SCANNED_PAGES} pages to summarize from images.")
+        page_images = [(p, pdf_service.render_page_png(path, p, zoom=1.2)) for p, _t in pages]
+
+    cached_id = cached.id if cached else None
+    chapter_id = body.chapter_id
+
+    def run() -> Iterator[str]:
+        yield sse({"meta": meta, "cached": False})
+        parts = []
+        try:
+            for piece in gem.stream_summary(book.title, title, style, pages, page_images):
+                parts.append(piece)
+                yield sse({"t": piece})
+        except gem.GeminiError as exc:
+            yield sse({"error": str(exc)})
+            return
+        with Session(engine) as s:
+            if cached_id:
+                old = s.get(Summary, cached_id)
+                if old:
+                    s.delete(old)
+            summary = Summary(book_id=book_id, chapter_id=chapter_id, title=title, start_page=start, end_page=end, style=style, content="".join(parts))
+            s.add(summary)
+            s.commit()
+            s.refresh(summary)
+            yield sse({"done": True, "summary": summary.model_dump(mode="json")})
+
+    return sse_response(run())

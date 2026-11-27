@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlmodel import Session, delete, select
+
+from ..config import BOOKS_DIR, IMAGES_DIR
+from ..db import get_session
+from ..models import Book, Chapter, ChatMessage, Notebook, Summary, now
+from ..services import pdf_service
+
+router = APIRouter(prefix="/api/books", tags=["books"])
+
+
+def get_book(book_id: int, session: Session) -> Book:
+    book = session.get(Book, book_id)
+    if not book:
+        raise HTTPException(404, "Book not found")
+    return book
+
+
+def book_path(book: Book) -> Path:
+    return BOOKS_DIR / book.filename
+
+
+@router.get("")
+def list_books(session: Session = Depends(get_session)) -> list[Book]:
+    return list(session.exec(select(Book).order_by(Book.opened_at.desc())))
+
+
+@router.post("")
+async def upload_book(file: UploadFile = File(...), session: Session = Depends(get_session)) -> Book:
+    name = file.filename or "book.pdf"
+    if not name.lower().endswith(".pdf"):
+        raise HTTPException(400, "Please upload a PDF file.")
+    stored = f"{uuid.uuid4().hex}.pdf"
+    dest = BOOKS_DIR / stored
+    with dest.open("wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            out.write(chunk)
+    try:
+        meta = pdf_service.read_meta(dest, name)
+    except Exception as exc:  # noqa: BLE001
+        dest.unlink(missing_ok=True)
+        msg = str(exc) if isinstance(exc, ValueError) else "That file could not be opened as a PDF."
+        raise HTTPException(400, msg) from exc
+
+    book = Book(title=meta.title, filename=stored, original_name=name, page_count=meta.page_count, has_text=meta.has_text)
+    session.add(book)
+    session.commit()
+    session.refresh(book)
+    for i, ch in enumerate(meta.chapters):
+        session.add(Chapter(book_id=book.id, title=ch.title, level=ch.level, start_page=ch.start_page, end_page=ch.end_page, order=i))
+    session.commit()
+    session.refresh(book)
+    return book
+
+
+@router.get("/{book_id}")
+def read_book(book_id: int, session: Session = Depends(get_session)) -> Book:
+    book = get_book(book_id, session)
+    book.opened_at = now()
+    session.add(book)
+    session.commit()
+    session.refresh(book)
+    return book
+
+
+class BookPatch(BaseModel):
+    last_page: int | None = None
+    title: str | None = None
+
+
+@router.patch("/{book_id}")
+def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_session)) -> Book:
+    book = get_book(book_id, session)
+    if patch.last_page is not None:
+        book.last_page = max(1, min(book.page_count, patch.last_page))
+    if patch.title:
+        book.title = patch.title.strip()[:200]
+    session.add(book)
+    session.commit()
+    session.refresh(book)
+    return book
+
+
+@router.delete("/{book_id}")
+def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
+    book = get_book(book_id, session)
+    for model in (Chapter, ChatMessage, Notebook, Summary):
+        session.exec(delete(model).where(model.book_id == book_id))  # type: ignore[attr-defined]
+    session.delete(book)
+    session.commit()
+    try:
+        book_path(book).unlink(missing_ok=True)
+    except OSError:
+        pass  # file still open somewhere; harmless leftover in data/books
+    return {"ok": True}
+
+
+@router.get("/{book_id}/file")
+def book_file(book_id: int, session: Session = Depends(get_session)) -> FileResponse:
+    book = get_book(book_id, session)
+    return FileResponse(book_path(book), media_type="application/pdf")
+
+
+@router.get("/{book_id}/chapters")
+def list_chapters(book_id: int, session: Session = Depends(get_session)) -> list[dict]:
+    get_book(book_id, session)
+    chapters = session.exec(select(Chapter).where(Chapter.book_id == book_id).order_by(Chapter.manual, Chapter.order, Chapter.id)).all()
+    summarized = {s.chapter_id for s in session.exec(select(Summary).where(Summary.book_id == book_id)).all()}
+    return [{**c.model_dump(), "has_summary": c.id in summarized} for c in chapters]
+
+
+class ChapterIn(BaseModel):
+    title: str
+    start_page: int
+    end_page: int
+
+
+@router.post("/{book_id}/chapters")
+def add_chapter(book_id: int, body: ChapterIn, session: Session = Depends(get_session)) -> Chapter:
+    book = get_book(book_id, session)
+    start, end = sorted((body.start_page, body.end_page))
+    start, end = max(1, start), min(book.page_count, end)
+    ch = Chapter(book_id=book_id, title=body.title.strip() or f"Pages {start}-{end}", level=1, start_page=start, end_page=end, manual=True, order=10_000)
+    session.add(ch)
+    session.commit()
+    session.refresh(ch)
+    return ch
+
+
+@router.delete("/{book_id}/chapters/{chapter_id}")
+def delete_chapter(book_id: int, chapter_id: int, session: Session = Depends(get_session)) -> dict:
+    ch = session.get(Chapter, chapter_id)
+    if not ch or ch.book_id != book_id or not ch.manual:
+        raise HTTPException(404, "Only ranges you added yourself can be removed.")
+    session.delete(ch)
+    session.commit()
+    return {"ok": True}
+
+
+class SnipIn(BaseModel):
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
+@router.post("/{book_id}/snip")
+def snip(book_id: int, body: SnipIn, session: Session = Depends(get_session)) -> dict:
+    """Render a region of a page at high resolution and store it as an image."""
+    book = get_book(book_id, session)
+    try:
+        png = pdf_service.render_clip_png(book_path(book), body.page, body.x0, body.y0, body.x1, body.y1)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    name = f"snip-{uuid.uuid4().hex[:12]}.png"
+    (IMAGES_DIR / name).write_bytes(png)
+    return {"name": name, "url": f"/api/images/{name}", "page": body.page}

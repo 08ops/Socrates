@@ -61,7 +61,8 @@ def chapters_from_toc(toc: list[list], page_count: int) -> list[ChapterRange]:
 
 
 def read_meta(path: Path, original_name: str) -> BookMeta:
-    with pymupdf.open(path) as doc:
+    # Open from memory so a broken file never stays locked on disk (Windows).
+    with pymupdf.open(stream=path.read_bytes(), filetype="pdf") as doc:
         if doc.needs_pass:
             raise ValueError("This PDF is password protected.")
         page_count = doc.page_count
