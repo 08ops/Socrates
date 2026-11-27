@@ -1,0 +1,33 @@
+def test_end_to_end_without_ai(client, sample_pdf):
+    with sample_pdf.open("rb") as f:
+        r = client.post("/api/books", files={"file": ("bio.pdf", f, "application/pdf")})
+    assert r.status_code == 200, r.text
+    book = r.json()
+    assert book["title"] == "Biology Basics" and book["page_count"] == 8
+
+    chapters = client.get(f"/api/books/{book['id']}/chapters").json()
+    assert [c["title"] for c in chapters][:2] == ["Chapter 1", "Section 1.1"]
+
+    assert client.get(f"/api/books/{book['id']}/file").content[:4] == b"%PDF"
+
+    snip = client.post(f"/api/books/{book['id']}/snip", json={"page": 2, "x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.5}).json()
+    assert client.get(snip["url"]).status_code == 200
+
+    nb = client.get(f"/api/books/{book['id']}/notebook").json()
+    doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hi"}]}, {"type": "image", "attrs": {"src": snip["url"]}}]}
+    assert client.put(f"/api/notebooks/{nb['id']}", json={"content": doc}).status_code == 200
+    for fmt, magic in (("pdf", b"%PDF"), ("docx", b"PK")):
+        r = client.get(f"/api/notebooks/{nb['id']}/export?format={fmt}")
+        assert r.status_code == 200 and r.content[:len(magic)] == magic
+        assert "attachment" in r.headers["content-disposition"]
+
+    # Without an API key the AI endpoints stream back a friendly error.
+    r = client.post(f"/api/books/{book['id']}/ask", json={"mode": "explain", "selection": "photosynthesis", "page": 1})
+    assert "No Gemini API key" in r.text
+    assert client.get(f"/api/books/{book['id']}/chat").json() == []
+    r = client.post(f"/api/books/{book['id']}/summarize", json={"chapter_id": chapters[0]["id"], "style": "brief"})
+    assert "No Gemini API key" in r.text
+
+    r = client.post("/api/books", files={"file": ("x.pdf", b"not a pdf", "application/pdf")})
+    assert r.status_code == 400
+    assert client.delete(f"/api/books/{book['id']}").json() == {"ok": True}
