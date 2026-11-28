@@ -4,7 +4,7 @@ import { api, type LocalStatus, type Settings } from '../lib/api'
 import Modal from './Modal'
 import { useToast } from './Toast'
 
-const SUGGESTED = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite']
+const SUGGESTED = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.1-flash-lite']
 // Sizes that suit a laptop GPU. 4b is a good balance on a 6 GB card.
 const LOCAL_SUGGESTED = ['qwen3:4b', 'qwen3:1.7b', 'qwen3:8b']
 
@@ -13,6 +13,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [settings, setSettings] = useState<Settings | null>(null)
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
+  const [deepModel, setDeepModel] = useState('')
   const [models, setModels] = useState<string[]>(SUGGESTED)
   const [localModel, setLocalModel] = useState('')
   const [easy, setEasy] = useState(true)
@@ -33,6 +34,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const apply = (s: Settings) => {
     setSettings(s)
     setModel(s.model)
+    setDeepModel(s.deep_model)
     setLocalModel(s.local.model)
     setEasy(s.local.easy)
     setFallback(s.local.fallback)
@@ -61,6 +63,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
       const s = await api.saveSettings({
         ...(key.trim() ? { api_key: key.trim() } : {}),
         model: model.trim(),
+        deep_model: deepModel.trim(),
         local_model: localModel.trim(),
         local_easy: easy,
         local_fallback: fallback,
@@ -114,26 +117,44 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
               aistudio.google.com/apikey <ExternalLink size={11} />
             </a>
-            . A Gemini app subscription (like the student Pro plan) does not include an API key. The free API tier has daily limits,
-            and Google may use free-tier prompts to improve its products. A key typed here is stored only on this computer, in{' '}
+            . Signing in to the Gemini app doesn't give Socrates access; it needs this key. The free API tier has daily limits, and
+            Google may use free-tier prompts to improve its products. A key typed here is stored only on this computer, in{' '}
             <code>data/settings.json</code>.
           </span>
         </label>
 
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Gemini model</span>
-          <input className="input font-mono" list="socrates-models" value={model} onChange={(e) => setModel(e.target.value)} />
-          <datalist id="socrates-models">
-            {models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-          <span className="mt-1.5 block text-xs text-muted">
-            Flash-Lite has the biggest free daily quota. Flash is smarter but allows far fewer free requests per day, and Pro models
-            usually need billing turned on.
-            {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
-          </span>
-        </label>
+        <datalist id="socrates-models">
+          {models.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">Everyday model</span>
+            <input className="input font-mono" list="socrates-models" value={model} onChange={(e) => setModel(e.target.value)} />
+            <span className="mt-1.5 block text-xs leading-relaxed text-muted">
+              Explain and Ask questions. Flash-Lite has the biggest free daily quota.
+            </span>
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">Deep model</span>
+            <input
+              className="input font-mono"
+              list="socrates-models"
+              placeholder="Off"
+              value={deepModel}
+              onChange={(e) => setDeepModel(e.target.value)}
+            />
+            <span className="mt-1.5 block text-xs leading-relaxed text-muted">
+              Summaries, Socratic mode and snips. Pick a Pro model if you have API credits.
+            </span>
+          </label>
+        </div>
+        <p className="-mt-2 text-xs leading-relaxed text-muted">
+          If the deep model isn't on your plan or its quota runs out, the everyday model answers instead. Google AI Pro includes
+          monthly Gemini API credits that you can claim in AI Studio (it needs billing set up); with them, Pro models work here.
+          {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
+        </p>
 
         <div className="rounded-lg border border-line p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
@@ -164,7 +185,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
           <label className="mt-2 flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
             <span>
-              Use local Qwen when Gemini's free limit runs out
+              Use local Qwen when Gemini runs out or can't be reached
               <span className="block text-xs text-muted">Text questions only: snips and summaries still need Gemini.</span>
             </span>
           </label>

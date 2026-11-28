@@ -32,6 +32,7 @@ export default function SummaryDialog({
   const [text, setText] = useState('')
   const [state, setState] = useState<'loading' | 'streaming' | 'done' | 'error'>('loading')
   const [cached, setCached] = useState(false)
+  const [provider, setProvider] = useState('')
   const [error, setError] = useState('')
   const [inserted, setInserted] = useState(false)
   const ctrl = useRef<AbortController | null>(null)
@@ -43,6 +44,7 @@ export default function SummaryDialog({
       ctrl.current = c
       setText('')
       setError('')
+      setProvider('')
       setInserted(false)
       setState('loading')
       let acc = ''
@@ -54,6 +56,8 @@ export default function SummaryDialog({
             signal: c.signal,
             onEvent: (ev) => {
               if ('cached' in ev) setCached(Boolean(ev.cached))
+              if (typeof ev.provider === 'string') setProvider(ev.provider)
+              if (typeof ev.note === 'string') toast(ev.note)
               if (typeof ev.t === 'string') {
                 acc += ev.t
                 setText(acc)
@@ -78,7 +82,7 @@ export default function SummaryDialog({
         }
       }
     },
-    [book.id, chapter.id, onSummarized, onNeedKey],
+    [book.id, chapter.id, onSummarized, onNeedKey, toast],
   )
 
   useEffect(() => {
@@ -112,7 +116,12 @@ export default function SummaryDialog({
       onClose={onClose}
       footer={
         <>
-          {state === 'done' && cached && <span className="mr-auto text-xs text-muted">Saved summary. Regenerate for a fresh one.</span>}
+          {(provider || (state === 'done' && cached)) && (
+            <span className="mr-auto text-xs text-muted">
+              {state === 'done' && cached ? 'Saved summary. Regenerate for a fresh one.' : ''}
+              {provider && <span className="block">Written by {provider}</span>}
+            </span>
+          )}
           <button className="btn" onClick={() => run(style, true)} disabled={busy}>
             <RefreshCw size={14} /> Regenerate
           </button>

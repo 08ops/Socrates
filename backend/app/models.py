@@ -65,4 +65,5 @@ class Summary(SQLModel, table=True):
     end_page: int
     style: str
     content: str
+    provider: Optional[str] = None  # which model wrote it
     created_at: datetime = Field(default_factory=now)

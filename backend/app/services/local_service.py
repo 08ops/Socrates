@@ -16,7 +16,12 @@ from .gemini_service import AskInput, GeminiError, context_block, system_prompt,
 # Small local models have small context windows, so send less of the surrounding pages.
 LOCAL_PAGE_CHARS = 2500
 NUM_CTX = 8192
-STATUS_TTL = 10.0  # seconds to cache "is Ollama running?"
+# How long to trust the last "is Ollama running?" check. "Not running" is trusted longer because
+# on Windows a refused connection takes ~2 s, which would otherwise slow down every question.
+STATUS_TTL_UP = 10.0
+STATUS_TTL_DOWN = 30.0
+# Ollama is on this computer, so a connection either works at once or not at all.
+STATUS_TIMEOUT = httpx.Timeout(2.0, connect=0.5)
 
 _status_cache: dict = {}
 
@@ -30,9 +35,9 @@ def status(fresh: bool = False) -> dict:
     url, model = config.get_ollama_url(), config.get_local_model()
     now = time.monotonic()
     cached = _status_cache.get(url)
-    if fresh or not cached or now - cached[0] > STATUS_TTL:
+    if fresh or not cached or now - cached[0] > (STATUS_TTL_UP if cached[1] else STATUS_TTL_DOWN):
         try:
-            r = httpx.get(f"{url}/api/tags", timeout=1.5)
+            r = httpx.get(f"{url}/api/tags", timeout=STATUS_TIMEOUT)
             r.raise_for_status()
             names = [m["name"] for m in r.json().get("models", [])]
             cached = (now, True, names)

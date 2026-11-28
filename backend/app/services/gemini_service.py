@@ -4,10 +4,15 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+import httpx
 from google import genai
 from google.genai import errors, types
 
 from .. import config
+
+# Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
+ANSWER_TIMEOUT_MS = 60_000
+SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).
 # ~300k chars is roughly 75k tokens, which keeps single requests inside free-tier limits.
@@ -25,6 +30,8 @@ class GeminiError(Exception):
     def __init__(self, message: str, kind: str = "other"):
         super().__init__(message)
         self.kind = kind
+        self.daily = False  # for rate limits: the daily quota (not the per-minute one) is used up
+        self.not_free = False  # for rate limits: the free tier allows 0 requests for this model
 
 
 BASE_SYSTEM = """You are Socrates, a patient and brilliant tutor built into a PDF reader.
@@ -105,26 +112,38 @@ def _client() -> genai.Client:
     return genai.Client(api_key=key)
 
 
-def _friendly(exc: Exception) -> GeminiError:
+def _friendly(exc: Exception, model: str | None = None) -> GeminiError:
     if isinstance(exc, GeminiError):
         return exc
+    model = model or config.get_model()
     if isinstance(exc, errors.APIError):
         code = getattr(exc, "code", None)
-        msg = (getattr(exc, "message", None) or str(exc))[:300]
+        full = getattr(exc, "message", None) or str(exc)
+        msg = full[:300]
+        low = full.lower()
         if code == 429:
-            return GeminiError(
-                "Gemini's free limit was reached. If it's the per-minute limit, wait a minute; daily limits "
-                "reset at midnight Pacific time. Flash-Lite has the biggest free quota (Settings), and local "
+            err = GeminiError(
+                f"Gemini's free limit for {model} was reached. If it's the per-minute limit, wait a minute; daily "
+                "limits reset at midnight Pacific time. Flash-Lite has the biggest free quota (Settings), and local "
                 "Qwen can answer text questions for free.",
                 "rate_limit",
             )
-        if code in (400, 401, 403) and "key" in msg.lower():
+            err.not_free = "limit: 0" in low  # the model isn't on the free tier at all
+            err.daily = "perday" in low or err.not_free
+            return err
+        if code in (400, 401, 403) and ("api key" in low or "api_key" in low):
             return GeminiError("Gemini rejected the API key. Check it in Settings.", "bad_key")
         if code == 404:
-            return GeminiError(f"Model '{config.get_model()}' was not found. Pick another model in Settings.")
+            return GeminiError(f"The model '{model}' isn't available to your key. Pick another model in Settings.", "not_found")
+        if code == 403 or (code == 400 and ("billing" in low or "failed_precondition" in low or "free tier" in low)):
+            return GeminiError(f"Your Gemini plan doesn't include '{model}' (it may need billing or API credits).", "denied")
         if code and code >= 500:
-            return GeminiError("Gemini is having trouble right now. Please try again in a moment.")
+            return GeminiError(f"Gemini ({model}) is overloaded or having trouble right now. Please try again in a moment.", "unavailable")
         return GeminiError(f"Gemini error ({code}): {msg}")
+    if isinstance(exc, httpx.TimeoutException):
+        return GeminiError(f"Gemini ({model}) didn't respond in time. It may be busy; try again or pick another model in Settings.", "unavailable")
+    if isinstance(exc, httpx.ConnectError):
+        return GeminiError("Could not reach Gemini. Check your internet connection.", "offline")
     return GeminiError(f"Could not reach Gemini: {exc}")
 
 
@@ -182,25 +201,34 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
     return contents
 
 
-def stream_answer(inp: AskInput) -> Iterator[str]:
+def stream_answer(inp: AskInput, model: str | None = None) -> Iterator[str]:
     client = _client()
+    model = model or config.get_model()
     try:
         stream = client.models.generate_content_stream(
-            model=config.get_model(),
+            model=model,
             contents=_build_contents(inp),
-            config=types.GenerateContentConfig(system_instruction=system_prompt(inp), temperature=0.6),
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt(inp),
+                temperature=0.6,
+                http_options=types.HttpOptions(timeout=ANSWER_TIMEOUT_MS),
+            ),
         )
         for chunk in stream:
             if chunk.text:
                 yield chunk.text
     except Exception as exc:  # noqa: BLE001 - convert everything into a user-facing message
-        raise _friendly(exc) from exc
+        raise _friendly(exc, model) from exc
 
 
 def _summary_request(book_title: str, title: str, style: str, material: list[types.Part]) -> tuple[list[types.Content], types.GenerateContentConfig]:
     instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["brief"])
     parts = list(material) + [types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}')]
-    cfg = types.GenerateContentConfig(system_instruction=SUMMARY_SYSTEM.format(book=book_title), temperature=0.3)
+    cfg = types.GenerateContentConfig(
+        system_instruction=SUMMARY_SYSTEM.format(book=book_title),
+        temperature=0.3,
+        http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
+    )
     return [types.Content(role="user", parts=parts)], cfg
 
 
@@ -226,10 +254,11 @@ def stream_summary(
     style: str,
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
+    model: str | None = None,
 ) -> Iterator[str]:
     """Stream a summary of the given pages. Uses page images for scanned books."""
     client = _client()
-    model = config.get_model()
+    model = model or config.get_model()
     try:
         if page_images:
             material: list[types.Part] = []
@@ -251,7 +280,7 @@ def stream_summary(
                         contents=_pages_block(chunk)
                         + "\n\nWrite thorough, faithful notes on these pages (headings + bullets), "
                         "keeping every key concept, definition, example and formula.",
-                        config=types.GenerateContentConfig(temperature=0.2),
+                        config=types.GenerateContentConfig(temperature=0.2, http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS)),
                     )
                     notes.append(f"[Notes on pages {chunk[0][0]}-{chunk[-1][0]}]\n{resp.text or ''}")
                 material = [types.Part.from_text(text="\n\n".join(notes))]
@@ -261,7 +290,11 @@ def stream_summary(
             if chunk.text:
                 yield chunk.text
     except Exception as exc:  # noqa: BLE001
-        raise _friendly(exc) from exc
+        raise _friendly(exc, model) from exc
+
+
+# Models that can't write text answers (image, speech and embedding models).
+_NOT_FOR_TEXT = ("image", "banana", "tts", "embedding", "audio", "live")
 
 
 def list_models() -> list[dict]:
@@ -271,7 +304,7 @@ def list_models() -> list[dict]:
         for m in client.models.list():
             actions = getattr(m, "supported_actions", None) or []
             name = (m.name or "").removeprefix("models/")
-            if "generateContent" in actions and name.startswith("gemini"):
+            if "generateContent" in actions and name.startswith("gemini") and not any(x in name for x in _NOT_FOR_TEXT):
                 out.append({"name": name, "display_name": m.display_name or name})
         return sorted(out, key=lambda x: x["name"])
     except Exception as exc:  # noqa: BLE001

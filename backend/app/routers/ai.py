@@ -190,6 +190,8 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
     if cached and not body.force:
         def replay() -> Iterator[str]:
             yield sse({"meta": meta, "cached": True})
+            if cached.provider:
+                yield sse({"provider": cached.provider})
             yield sse({"t": cached.content})
             yield sse({"done": True, "summary": cached.model_dump(mode="json")})
 
@@ -210,10 +212,14 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
     def run() -> Iterator[str]:
         yield sse({"meta": meta, "cached": False})
         parts = []
+        provider = None
         try:
-            for piece in gem.stream_summary(book.title, title, style, pages, page_images):
-                parts.append(piece)
-                yield sse({"t": piece})
+            for event in tutor.stream_summary(book.title, title, style, pages, page_images):
+                if "t" in event:
+                    parts.append(event["t"])
+                else:
+                    provider = event.get("provider")
+                yield sse(event)
         except gem.GeminiError as exc:
             yield sse({"error": str(exc)})
             return
@@ -222,7 +228,7 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
                 old = s.get(Summary, cached_id)
                 if old:
                     s.delete(old)
-            summary = Summary(book_id=book_id, chapter_id=chapter_id, title=title, start_page=start, end_page=end, style=style, content="".join(parts))
+            summary = Summary(book_id=book_id, chapter_id=chapter_id, title=title, start_page=start, end_page=end, style=style, content="".join(parts), provider=provider)
             s.add(summary)
             s.commit()
             s.refresh(summary)

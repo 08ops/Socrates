@@ -15,7 +15,7 @@ def init_db() -> None:
 
 
 # Columns added after v1. create_all() only makes new tables, so older databases get them here.
-_NEW_COLUMNS = {"chatmessage": {"provider": "VARCHAR"}}
+_NEW_COLUMNS = {"chatmessage": {"provider": "VARCHAR"}, "summary": {"provider": "VARCHAR"}}
 
 
 def _add_missing_columns() -> None:

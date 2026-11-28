@@ -69,12 +69,14 @@ export interface Settings {
   has_key: boolean
   key_hint: string
   model: string
+  deep_model: string
   local: LocalStatus
 }
 
 export interface SettingsUpdate {
   api_key?: string
   model?: string
+  deep_model?: string
   local_model?: string
   local_easy?: boolean
   local_fallback?: boolean

@@ -22,7 +22,10 @@ FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 
 # Flash-Lite has by far the largest free daily quota; switch to Flash or Pro in Settings.
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_OLLAMA_URL = "http://localhost:11434"
+# The "deep" model handles summaries, Socratic mode and snips. A smarter Flash is free (with a
+# small daily quota); with AI Pro API credits, pick a Pro model in Settings.
+DEFAULT_DEEP_MODEL = "gemini-3.6-flash"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows that tries IPv6 first and is slower
 DEFAULT_LOCAL_MODEL = "qwen3:4b"
 
 load_dotenv(ROOT_DIR / ".env")
@@ -46,6 +49,14 @@ def get_api_key() -> str:
 
 def get_model() -> str:
     return (_read_settings_file().get("model") or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL).strip()
+
+
+def get_deep_model() -> str:
+    """The Gemini model for heavy tasks. An empty string means 'just use the everyday model'."""
+    data = _read_settings_file()
+    if "deep_model" in data:
+        return str(data["deep_model"] or "").strip()
+    return os.environ.get("GEMINI_DEEP_MODEL", DEFAULT_DEEP_MODEL).strip()
 
 
 def get_ollama_url() -> str:
