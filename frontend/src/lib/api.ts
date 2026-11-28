@@ -31,6 +31,7 @@ export interface ChatMessage {
   selection: string | null
   image: string | null
   page: number | null
+  provider?: string | null
   created_at: string
 }
 
@@ -54,10 +55,29 @@ export interface Summary {
 
 export type SummaryStyle = 'brief' | 'detailed' | 'keypoints'
 
+export interface LocalStatus {
+  running: boolean
+  ready: boolean
+  models: string[]
+  model: string
+  url: string
+  easy: boolean
+  fallback: boolean
+}
+
 export interface Settings {
   has_key: boolean
   key_hint: string
   model: string
+  local: LocalStatus
+}
+
+export interface SettingsUpdate {
+  api_key?: string
+  model?: string
+  local_model?: string
+  local_easy?: boolean
+  local_fallback?: boolean
 }
 
 export interface Snip {
@@ -124,7 +144,7 @@ export const api = {
   },
 
   settings: () => request<Settings>('/api/settings'),
-  saveSettings: (s: { api_key?: string; model?: string }) => request<Settings>('/api/settings', json('PUT', s)),
+  saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
   models: () => request<{ name: string; display_name: string }[]>('/api/settings/models'),
 }
 

@@ -1,10 +1,12 @@
-import { ExternalLink, KeyRound, Loader2 } from 'lucide-react'
+import { Cpu, ExternalLink, KeyRound, Loader2, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, type Settings } from '../lib/api'
+import { api, type LocalStatus, type Settings } from '../lib/api'
 import Modal from './Modal'
 import { useToast } from './Toast'
 
-const SUGGESTED = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite']
+const SUGGESTED = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite']
+// Sizes that suit a laptop GPU. 4b is a good balance on a 6 GB card.
+const LOCAL_SUGGESTED = ['qwen3:4b', 'qwen3:1.7b', 'qwen3:8b']
 
 export default function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (s: Settings) => void }) {
   const toast = useToast()
@@ -12,7 +14,11 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
   const [models, setModels] = useState<string[]>(SUGGESTED)
+  const [localModel, setLocalModel] = useState('')
+  const [easy, setEasy] = useState(true)
+  const [fallback, setFallback] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [modelsNote, setModelsNote] = useState('')
 
   const loadModels = () =>
@@ -24,19 +30,42 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
       })
       .catch((e: Error) => setModelsNote(e.message))
 
+  const apply = (s: Settings) => {
+    setSettings(s)
+    setModel(s.model)
+    setLocalModel(s.local.model)
+    setEasy(s.local.easy)
+    setFallback(s.local.fallback)
+  }
+
   useEffect(() => {
     api.settings().then((s) => {
-      setSettings(s)
-      setModel(s.model)
+      apply(s)
       if (s.has_key) loadModels()
     })
   }, [])
 
+  const recheck = async () => {
+    setChecking(true)
+    try {
+      const s = await api.settings()
+      setSettings(s)
+    } finally {
+      setChecking(false)
+    }
+  }
+
   const save = async () => {
     setSaving(true)
     try {
-      const s = await api.saveSettings({ ...(key.trim() ? { api_key: key.trim() } : {}), model: model.trim() })
-      setSettings(s)
+      const s = await api.saveSettings({
+        ...(key.trim() ? { api_key: key.trim() } : {}),
+        model: model.trim(),
+        local_model: localModel.trim(),
+        local_easy: easy,
+        local_fallback: fallback,
+      })
+      apply(s)
       setKey('')
       onSaved(s)
       toast('Settings saved')
@@ -48,10 +77,13 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     }
   }
 
+  const local = settings?.local
+  const localChoices = [...new Set([...(local?.models ?? []), ...LOCAL_SUGGESTED])]
+
   return (
     <Modal
       title="Settings"
-      subtitle="Socrates uses Google's Gemini models."
+      subtitle="Gemini does the heavy lifting; free local Qwen can take the easy jobs."
       onClose={onClose}
       footer={
         <>
@@ -82,14 +114,14 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
               aistudio.google.com/apikey <ExternalLink size={11} />
             </a>
-            . A Gemini app subscription (like the student Pro plan) does not include an API key. The free API tier has rate limits,
-            and Google may use free-tier prompts to improve its products. Your key is stored only on this computer in{' '}
+            . A Gemini app subscription (like the student Pro plan) does not include an API key. The free API tier has daily limits,
+            and Google may use free-tier prompts to improve its products. A key typed here is stored only on this computer, in{' '}
             <code>data/settings.json</code>.
           </span>
         </label>
 
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Model</span>
+          <span className="mb-1.5 block text-sm font-medium">Gemini model</span>
           <input className="input font-mono" list="socrates-models" value={model} onChange={(e) => setModel(e.target.value)} />
           <datalist id="socrates-models">
             {models.map((m) => (
@@ -97,11 +129,69 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             ))}
           </datalist>
           <span className="mt-1.5 block text-xs text-muted">
-            Flash models are fast and have the most generous free quota. Pro models reason more deeply but have tighter limits.
+            Flash-Lite has the biggest free daily quota. Flash is smarter but allows far fewer free requests per day, and Pro models
+            usually need billing turned on.
             {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
           </span>
         </label>
+
+        <div className="rounded-lg border border-line p-3.5">
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+            <Cpu size={14} /> Local Qwen <span className="font-normal text-muted">(free, unlimited, runs on this computer)</span>
+            <button className="btn-icon ml-auto" title="Check again" onClick={recheck} disabled={checking}>
+              <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
+            </button>
+          </div>
+          {local && <LocalBadge local={local} model={localModel} />}
+
+          <label className="mt-3 block">
+            <span className="mb-1 block text-xs font-medium">Local model</span>
+            <input className="input font-mono" list="socrates-local-models" value={localModel} onChange={(e) => setLocalModel(e.target.value)} />
+            <datalist id="socrates-local-models">
+              {localChoices.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={easy} onChange={(e) => setEasy(e.target.checked)} />
+            <span>
+              Use local Qwen for <b>Define</b> and <b>Simplify</b>
+              <span className="block text-xs text-muted">Saves your Gemini quota for harder questions.</span>
+            </span>
+          </label>
+          <label className="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
+            <span>
+              Use local Qwen when Gemini's free limit runs out
+              <span className="block text-xs text-muted">Text questions only: snips and summaries still need Gemini.</span>
+            </span>
+          </label>
+        </div>
       </div>
     </Modal>
+  )
+}
+
+function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
+  const name = model.trim() || local.model
+  const downloaded = local.models.includes(name) || local.models.includes(`${name}:latest`)
+  if (local.running && downloaded)
+    return <p className="text-xs text-emerald-700 dark:text-emerald-400">● Ready: Ollama is running and {name} is downloaded.</p>
+  if (local.running)
+    return (
+      <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-400">
+        ● Ollama is running, but {name} isn't downloaded. In a terminal run <code>ollama pull {name}</code>, then press ↻.
+      </p>
+    )
+  return (
+    <p className="text-xs leading-relaxed text-muted">
+      ● Not set up. Install{' '}
+      <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
+        Ollama <ExternalLink size={11} />
+      </a>
+      , then in a terminal run <code>ollama pull {name}</code> (about 2.5 GB) and press ↻. Until then, Gemini answers everything.
+    </p>
   )
 }

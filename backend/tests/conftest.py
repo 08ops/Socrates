@@ -9,6 +9,8 @@ import pytest
 _TMP = tempfile.mkdtemp(prefix="socrates-test-")
 os.environ["SOCRATES_DATA_DIR"] = _TMP
 os.environ["GEMINI_API_KEY"] = ""
+# Nothing listens here, so a real Ollama on this computer never affects the tests.
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 
 
 def make_pdf(path: Path, pages: int = 8, toc: bool = True) -> Path:

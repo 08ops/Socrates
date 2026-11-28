@@ -1,8 +1,8 @@
-"""Paths and user settings (Gemini key + model).
+"""Paths and user settings (Gemini key and model, local Qwen via Ollama).
 
 Settings come from, in order of priority:
   1. data/settings.json  (written by the in-app Settings dialog)
-  2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL)
+  2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL, OLLAMA_URL, OLLAMA_MODEL)
 """
 from __future__ import annotations
 
@@ -20,7 +20,10 @@ DB_PATH = DATA_DIR / "socrates.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+# Flash-Lite has by far the largest free daily quota; switch to Flash or Pro in Settings.
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OLLAMA_URL = "http://localhost:11434"
+DEFAULT_LOCAL_MODEL = "qwen3:4b"
 
 load_dotenv(ROOT_DIR / ".env")
 
@@ -45,10 +48,24 @@ def get_model() -> str:
     return (_read_settings_file().get("model") or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL).strip()
 
 
-def save_settings(api_key: str | None = None, model: str | None = None) -> None:
+def get_ollama_url() -> str:
+    return (_read_settings_file().get("ollama_url") or os.environ.get("OLLAMA_URL") or DEFAULT_OLLAMA_URL).strip().rstrip("/")
+
+
+def get_local_model() -> str:
+    return (_read_settings_file().get("local_model") or os.environ.get("OLLAMA_MODEL") or DEFAULT_LOCAL_MODEL).strip()
+
+
+def get_flag(name: str, default: bool = True) -> bool:
+    """On/off settings: local_easy (Qwen does Define/Simplify), local_fallback (Qwen steps in at Gemini's limit)."""
+    value = _read_settings_file().get(name)
+    return default if value is None else bool(value)
+
+
+def save_settings(**values: str | bool | None) -> None:
+    """Save the given settings; None means 'leave unchanged'."""
     data = _read_settings_file()
-    if api_key is not None:
-        data["api_key"] = api_key.strip()
-    if model is not None:
-        data["model"] = model.strip()
+    for name, value in values.items():
+        if value is not None:
+            data[name] = value.strip() if isinstance(value, str) else value
     SETTINGS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")

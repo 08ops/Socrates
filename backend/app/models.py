@@ -52,6 +52,7 @@ class ChatMessage(SQLModel, table=True):
     selection: Optional[str] = None
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
+    provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"
     created_at: datetime = Field(default_factory=now)
 
 

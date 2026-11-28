@@ -13,7 +13,7 @@ from ..config import IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Summary
 from ..services import gemini_service as gem
-from ..services import pdf_service
+from ..services import pdf_service, tutor
 from .books import book_path, get_book
 
 router = APIRouter(prefix="/api/books", tags=["ai"])
@@ -125,10 +125,14 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     def run() -> Iterator[str]:
         yield sse({"user": user_msg.model_dump(mode="json")})
         answer = []
+        provider = None
         try:
-            for piece in gem.stream_answer(inp):
-                answer.append(piece)
-                yield sse({"t": piece})
+            for event in tutor.stream_answer(inp):
+                if "t" in event:
+                    answer.append(event["t"])
+                else:
+                    provider = event.get("provider")
+                yield sse(event)
         except gem.GeminiError as exc:
             with Session(engine) as s:
                 m = s.get(ChatMessage, user_id)
@@ -138,7 +142,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             yield sse({"error": str(exc)})
             return
         with Session(engine) as s:
-            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page)
+            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page, provider=provider)
             s.add(reply)
             s.commit()
             s.refresh(reply)

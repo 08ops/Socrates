@@ -17,7 +17,14 @@ MAX_SCANNED_PAGES = 30
 
 
 class GeminiError(Exception):
-    """An error with a message that is safe and useful to show the user."""
+    """An error with a message that is safe and useful to show the user.
+
+    `kind` lets callers react: "no_key" and "rate_limit" can be handed to local Qwen instead.
+    """
+
+    def __init__(self, message: str, kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
 
 
 BASE_SYSTEM = """You are Socrates, a patient and brilliant tutor built into a PDF reader.
@@ -94,7 +101,7 @@ class AskInput:
 def _client() -> genai.Client:
     key = config.get_api_key()
     if not key:
-        raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.")
+        raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.", "no_key")
     return genai.Client(api_key=key)
 
 
@@ -106,11 +113,13 @@ def _friendly(exc: Exception) -> GeminiError:
         msg = (getattr(exc, "message", None) or str(exc))[:300]
         if code == 429:
             return GeminiError(
-                "Gemini's rate limit was reached (free tier). Wait a minute and try again, "
-                "or switch to a Flash model in Settings."
+                "Gemini's free limit was reached. If it's the per-minute limit, wait a minute; daily limits "
+                "reset at midnight Pacific time. Flash-Lite has the biggest free quota (Settings), and local "
+                "Qwen can answer text questions for free.",
+                "rate_limit",
             )
         if code in (400, 401, 403) and "key" in msg.lower():
-            return GeminiError("Gemini rejected the API key. Check it in Settings.")
+            return GeminiError("Gemini rejected the API key. Check it in Settings.", "bad_key")
         if code == 404:
             return GeminiError(f"Model '{config.get_model()}' was not found. Pick another model in Settings.")
         if code and code >= 500:
@@ -138,18 +147,31 @@ def visible_prompt(inp: AskInput) -> str:
     return "\n\n".join(parts)
 
 
+def system_prompt(inp: AskInput) -> str:
+    system = BASE_SYSTEM.format(book=inp.book_title)
+    if inp.mode == "socratic":
+        system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    return system
+
+
+def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
+    """The surrounding book pages as one text block ("" if there is no text)."""
+    if not inp.context_pages:
+        return ""
+    first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
+    chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
+    body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:per_page_chars]}" for p, t in inp.context_pages if t.strip())
+    return f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>" if body else ""
+
+
 def _build_contents(inp: AskInput) -> list[types.Content]:
     contents: list[types.Content] = []
     for role, text in inp.history:
         contents.append(types.Content(role="model" if role == "model" else "user", parts=[types.Part.from_text(text=text)]))
 
     parts: list[types.Part] = []
-    if inp.context_pages:
-        first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
-        chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
-        body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:6000]}" for p, t in inp.context_pages if t.strip())
-        if body:
-            parts.append(types.Part.from_text(text=f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>"))
+    if context := context_block(inp):
+        parts.append(types.Part.from_text(text=context))
     for p, png in inp.context_images:
         parts.append(types.Part.from_text(text=f"[Scanned image of page {p}]"))
         parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
@@ -162,14 +184,11 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
 
 def stream_answer(inp: AskInput) -> Iterator[str]:
     client = _client()
-    system = BASE_SYSTEM.format(book=inp.book_title)
-    if inp.mode == "socratic":
-        system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
     try:
         stream = client.models.generate_content_stream(
             model=config.get_model(),
             contents=_build_contents(inp),
-            config=types.GenerateContentConfig(system_instruction=system, temperature=0.6),
+            config=types.GenerateContentConfig(system_instruction=system_prompt(inp), temperature=0.6),
         )
         for chunk in stream:
             if chunk.text:

@@ -63,6 +63,7 @@ export default function SocratesPanel({
   const toast = useToast()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [streamText, setStreamText] = useState<string | null>(null)
+  const [streamProvider, setStreamProvider] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('ask')
   const [input, setInput] = useState('')
   const [attachment, setAttachment] = useState<Attachment | null>(null)
@@ -105,8 +106,10 @@ export default function SocratesPanel({
       const ctrl = new AbortController()
       abort.current = ctrl
       let text = ''
+      let provider: string | null = null
       let failed = false
       let realId: number | null = null
+      setStreamProvider(null)
       try {
         await streamPost(
           `/api/books/${book.id}/ask`,
@@ -118,6 +121,11 @@ export default function SocratesPanel({
                 realId = (ev.user as ChatMessage).id
                 setMessages((ms) => ms.map((m) => (m.id === tempId ? (ev.user as ChatMessage) : m)))
               }
+              if (typeof ev.provider === 'string') {
+                provider = ev.provider
+                setStreamProvider(provider)
+              }
+              if (typeof ev.note === 'string') toast(ev.note)
               if (typeof ev.t === 'string') {
                 text += ev.t
                 setStreamText(text)
@@ -139,7 +147,7 @@ export default function SocratesPanel({
           if (text)
             setMessages((ms) => [
               ...ms,
-              { ...temp, id: tempId - 1, role: 'model', content: text + '\n\n*(stopped)*', selection: null, image: null },
+              { ...temp, id: tempId - 1, role: 'model', content: text + '\n\n*(stopped)*', selection: null, image: null, provider },
             ])
         } else {
           failed = true
@@ -212,6 +220,11 @@ export default function SocratesPanel({
                       {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
                     </button>
                     <CopyButton text={m.content} />
+                    {m.provider && (
+                      <span className="ml-auto truncate pl-2 text-[11px] text-muted" title="The model that wrote this answer">
+                        {m.provider}
+                      </span>
+                    )}
                   </div>
                 </div>
               ),
@@ -222,7 +235,8 @@ export default function SocratesPanel({
                   <Markdown text={streamText} />
                 ) : (
                   <div className="flex items-center gap-2 text-sm text-muted">
-                    <Loader2 size={14} className="animate-spin" /> Socrates is thinking…
+                    <Loader2 size={14} className="animate-spin" />{' '}
+                    {streamProvider?.endsWith('(local)') ? `Socrates is thinking with ${streamProvider}…` : 'Socrates is thinking…'}
                   </div>
                 )}
               </div>

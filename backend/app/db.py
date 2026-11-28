@@ -11,6 +11,20 @@ def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+# Columns added after v1. create_all() only makes new tables, so older databases get them here.
+_NEW_COLUMNS = {"chatmessage": {"provider": "VARCHAR"}}
+
+
+def _add_missing_columns() -> None:
+    with engine.begin() as conn:
+        for table, columns in _NEW_COLUMNS.items():
+            existing = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            for name, sql_type in columns.items():
+                if name not in existing:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 def get_session() -> Iterator[Session]:
