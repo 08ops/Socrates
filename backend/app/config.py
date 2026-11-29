@@ -3,7 +3,7 @@
 Settings come from, in order of priority:
   1. data/settings.json  (written by the in-app Settings dialog)
   2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL, GEMINI_DEEP_MODEL,
-     GEMINI_BACKUP_MODELS, OLLAMA_URL, OLLAMA_MODEL)
+     GEMINI_BACKUP_MODELS, GROQ_API_KEY, GROQ_MODELS, OLLAMA_URL, OLLAMA_MODEL)
 """
 from __future__ import annotations
 
@@ -29,6 +29,8 @@ DEFAULT_DEEP_MODEL = "gemini-3.6-flash"
 # Each Gemini model has its own free daily quota, so these step in (in order) when the ones above
 # are used up. Both were checked on the free tier in Nov 2026.
 DEFAULT_BACKUP_MODELS = ["gemini-2.5-flash", "gemini-4-hydrogen"]
+# Groq's free plan (text only): ~1,000 requests and 200,000 tokens a day for each model.
+DEFAULT_GROQ_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows that tries IPv6 first and is slower
 DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 
@@ -75,6 +77,18 @@ def get_backup_models() -> list[str]:
         return _model_list(data["backup_models"])
     env = os.environ.get("GEMINI_BACKUP_MODELS")
     return _model_list(env) if env is not None else list(DEFAULT_BACKUP_MODELS)
+
+
+def get_groq_key() -> str:
+    return (_read_settings_file().get("groq_key") or os.environ.get("GROQ_API_KEY") or "").strip()
+
+
+def get_groq_models() -> list[str]:
+    data = _read_settings_file()
+    if "groq_models" in data:
+        return _model_list(data["groq_models"])
+    env = os.environ.get("GROQ_MODELS")
+    return _model_list(env) if env is not None else list(DEFAULT_GROQ_MODELS)
 
 
 def get_ollama_url() -> str:

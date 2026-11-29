@@ -53,8 +53,8 @@ def label() -> str:
     return f"{config.get_local_model()} (local)"
 
 
-class _ThinkFilter:
-    """Qwen 3 can 'think out loud' in <think>...</think> before answering; hide that part."""
+class ThinkFilter:
+    """Qwen models can 'think out loud' in <think>...</think> before answering; hide that part."""
 
     def __init__(self) -> None:
         self.buf = ""
@@ -98,7 +98,7 @@ def _stream(url: str, body: dict) -> Iterator[str]:
             if "not found" in detail.lower():
                 raise GeminiError(f"The local model '{model}' isn't downloaded yet. In a terminal run:  ollama pull {model}", "local")
             raise GeminiError(f"Local Qwen error: {detail[:300]}", "local")
-        filt = _ThinkFilter()
+        filt = ThinkFilter()
         for line in r.iter_lines():
             if not line.strip():
                 continue

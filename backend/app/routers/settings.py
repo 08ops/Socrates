@@ -11,11 +11,16 @@ from ..services import tutor
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
+def _hint(key: str) -> str:
+    return f"…{key[-4:]}" if len(key) >= 8 else ""
+
+
 def _status(fresh: bool = False) -> dict:
-    key = config.get_api_key()
+    key, groq_key = config.get_api_key(), config.get_groq_key()
     return {
         "has_key": bool(key),
-        "key_hint": f"…{key[-4:]}" if len(key) >= 8 else "",
+        "key_hint": _hint(key),
+        "groq": {"has_key": bool(groq_key), "key_hint": _hint(groq_key), "models": config.get_groq_models()},
         "model": config.get_model(),
         "deep_model": config.get_deep_model(),
         "backup_models": config.get_backup_models(),
@@ -38,6 +43,8 @@ class SettingsIn(BaseModel):
     model: str | None = None
     deep_model: str | None = None  # "" turns the deep model off
     backup_models: list[str] | None = None  # [] turns the backups off
+    groq_key: str | None = None
+    groq_models: list[str] | None = None
     local_model: str | None = None
     ollama_url: str | None = None
     local_easy: bool | None = None

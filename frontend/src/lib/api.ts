@@ -71,6 +71,7 @@ export interface Settings {
   model: string
   deep_model: string
   backup_models: string[]
+  groq: { has_key: boolean; key_hint: string; models: string[] }
   local: LocalStatus
 }
 
@@ -79,6 +80,8 @@ export interface SettingsUpdate {
   model?: string
   deep_model?: string
   backup_models?: string[]
+  groq_key?: string
+  groq_models?: string[]
   local_model?: string
   local_easy?: boolean
   local_fallback?: boolean

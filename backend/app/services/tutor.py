@@ -1,12 +1,13 @@
 """Decides who answers a question, and who steps in when that one can't.
 
 The chain, in order:
-1. Easy text tasks (Define, Simplify) go to local Qwen first when it is ready, to save Gemini's quota.
+1. Easy text tasks (Define, Simplify) go first to local Qwen when it is ready, or else to Groq, to
+   save Gemini's quota for harder questions.
 2. Gemini: the deep model for deep tasks (summaries, Socratic mode, snips), then the everyday model,
    then the backup models. Each Gemini model has its own free daily quota, so a used-up model just
    hands over to the next one.
-3. Text questions only: local Qwen as the last resort (it can't see images, and summaries are too
-   long for it).
+3. Text questions only: Groq's free models, then local Qwen as the last resort. Neither can see
+   images, and a whole chapter is too long for both, so summaries stay with Gemini.
 
 A model that fails before it starts answering hands over to the next step, and the answer carries a
 note saying why. A model that ran out of quota or isn't on the plan is "parked" (skipped) for a
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 
 from .. import config
 from . import gemini_service as gem
+from . import groq_service as groq
 from . import local_service as local
 
 EASY_MODES = {"define", "simplify"}
@@ -42,7 +44,7 @@ _parked_until: dict[str, float] = {}
 
 @dataclass
 class Step:
-    family: str  # "gemini" | "local"
+    family: str  # "gemini" | "groq" | "local"
     model: str  # what gets parked
     label: str  # shown with the answer
     name: str  # used in notes ("so <name> answered")
@@ -87,6 +89,15 @@ def _gemini_steps(models: list[str], make: Callable[[str], Iterator[str]]) -> li
     return [Step("gemini", m, f"Gemini ({m})", m, lambda m=m: make(m)) for m in models]
 
 
+def _groq_steps(inp: gem.AskInput) -> list[Step]:
+    if not config.get_groq_key():
+        return []
+    return [
+        Step("groq", f"groq:{m}", f"Groq ({m})", groq.short_name(m), lambda m=m: groq.stream_answer(inp, m))
+        for m in dict.fromkeys(config.get_groq_models())
+    ]
+
+
 def _local_step(inp: gem.AskInput, check: bool = True) -> Step:
     return Step(
         "local",
@@ -99,7 +110,7 @@ def _local_step(inp: gem.AskInput, check: bool = True) -> Step:
 
 
 def _reason(step: Step, exc: gem.GeminiError) -> str:
-    who = {"gemini": "Gemini", "local": "Local Qwen"}.get(step.family, step.family.title())
+    who = {"gemini": "Gemini", "groq": "Groq", "local": "Local Qwen"}[step.family]
     if exc.kind == "no_key":
         return f"No {who} key is set"
     if exc.kind == "offline":
@@ -152,13 +163,19 @@ def _run(steps: list[Step]) -> Iterator[dict]:
 def stream_answer(inp: gem.AskInput) -> Iterator[dict]:
     """Yields {"provider": name, "note"?: str} once, then {"t": text} pieces."""
     text_only = not inp.snip_png and not inp.context_images
-    easy_local = text_only and inp.mode in EASY_MODES and config.get_flag("local_easy") and _local_ready()
+    gemini = _gemini_steps(gemini_models(is_deep(inp)), lambda model: gem.stream_answer(inp, model))
+    if not text_only:
+        yield from _run(gemini)
+        return
 
-    steps = [_local_step(inp, check=False)] if easy_local else []
-    steps += _gemini_steps(gemini_models(is_deep(inp)), lambda model: gem.stream_answer(inp, model))
-    if text_only and not easy_local:
-        steps.append(_local_step(inp))
-    yield from _run(steps)
+    groq_steps = _groq_steps(inp)
+    if inp.mode in EASY_MODES and config.get_flag("local_easy"):
+        if _local_ready():
+            yield from _run([_local_step(inp, check=False), *groq_steps, *gemini])
+        else:
+            yield from _run([*groq_steps, *gemini, _local_step(inp)])
+        return
+    yield from _run([*gemini, *groq_steps, _local_step(inp)])
 
 
 def stream_summary(

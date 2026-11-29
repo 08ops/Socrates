@@ -1,4 +1,4 @@
-import { Cpu, ExternalLink, KeyRound, Loader2, RefreshCw } from 'lucide-react'
+import { Cpu, ExternalLink, KeyRound, Loader2, RefreshCw, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, type LocalStatus, type Settings } from '../lib/api'
 import Modal from './Modal'
@@ -8,6 +8,12 @@ const SUGGESTED = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flas
 // Sizes that suit a laptop GPU. 4b is a good balance on a 6 GB card.
 const LOCAL_SUGGESTED = ['qwen3.5:4b', 'qwen3:4b', 'qwen3:1.7b']
 
+const splitList = (s: string) =>
+  s
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+
 export default function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (s: Settings) => void }) {
   const toast = useToast()
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -15,6 +21,8 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [model, setModel] = useState('')
   const [deepModel, setDeepModel] = useState('')
   const [backupModels, setBackupModels] = useState('')
+  const [groqKey, setGroqKey] = useState('')
+  const [groqModels, setGroqModels] = useState('')
   const [models, setModels] = useState<string[]>(SUGGESTED)
   const [localModel, setLocalModel] = useState('')
   const [easy, setEasy] = useState(true)
@@ -37,6 +45,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     setModel(s.model)
     setDeepModel(s.deep_model)
     setBackupModels(s.backup_models.join(', '))
+    setGroqModels(s.groq.models.join(', '))
     setLocalModel(s.local.model)
     setEasy(s.local.easy)
     setFallback(s.local.fallback)
@@ -64,18 +73,18 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     try {
       const s = await api.saveSettings({
         ...(key.trim() ? { api_key: key.trim() } : {}),
+        ...(groqKey.trim() ? { groq_key: groqKey.trim() } : {}),
         model: model.trim(),
         deep_model: deepModel.trim(),
-        backup_models: backupModels
-          .split(',')
-          .map((m) => m.trim())
-          .filter(Boolean),
+        backup_models: splitList(backupModels),
+        groq_models: splitList(groqModels),
         local_model: localModel.trim(),
         local_easy: easy,
         local_fallback: fallback,
       })
       apply(s)
       setKey('')
+      setGroqKey('')
       onSaved(s)
       toast('Settings saved')
       if (s.has_key) await loadModels()
@@ -92,7 +101,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   return (
     <Modal
       title="Settings"
-      subtitle="Gemini does the heavy lifting; free local Qwen can take the easy jobs."
+      subtitle="Gemini does the heavy lifting; free Groq and local Qwen step in when it runs out."
       onClose={onClose}
       footer={
         <>
@@ -178,6 +187,37 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
 
         <div className="rounded-lg border border-line p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+            <Zap size={14} /> Groq <span className="font-normal text-muted">(free, very fast, text only)</span>
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            Answers text questions when Gemini runs out, before local Qwen. The free plan allows about 200,000 tokens a day for each
+            model, roughly 50 to 100 questions. Get a free key at{' '}
+            <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
+              console.groq.com/keys <ExternalLink size={11} />
+            </a>
+            ; no card needed.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium">Groq API key</span>
+              <input
+                className="input font-mono"
+                type="password"
+                autoComplete="off"
+                placeholder={settings?.groq.has_key ? `Saved (${settings.groq.key_hint})` : 'Paste your key here'}
+                value={groqKey}
+                onChange={(e) => setGroqKey(e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium">Groq models (tried in order)</span>
+              <input className="input font-mono" placeholder="Off" value={groqModels} onChange={(e) => setGroqModels(e.target.value)} />
+            </label>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-line p-3.5">
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
             <Cpu size={14} /> Local Qwen <span className="font-normal text-muted">(free, unlimited, runs on this computer)</span>
             <button className="btn-icon ml-auto" title="Check again" onClick={recheck} disabled={checking}>
               <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
@@ -198,14 +238,14 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
           <label className="mt-3 flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={easy} onChange={(e) => setEasy(e.target.checked)} />
             <span>
-              Use local Qwen for <b>Define</b> and <b>Simplify</b>
+              Send <b>Define</b> and <b>Simplify</b> to local Qwen first (or Groq until Qwen is set up)
               <span className="block text-xs text-muted">Saves your Gemini quota for harder questions.</span>
             </span>
           </label>
           <label className="mt-2 flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
             <span>
-              Use local Qwen when Gemini runs out or can't be reached
+              Use local Qwen when Gemini and Groq run out or can't be reached
               <span className="block text-xs text-muted">Text questions only: snips and summaries still need Gemini.</span>
             </span>
           </label>

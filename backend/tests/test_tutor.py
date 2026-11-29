@@ -1,41 +1,53 @@
-"""Who answers: the Gemini chain, or local Qwen."""
+"""Who answers: the Gemini chain, Groq, or local Qwen."""
+import httpx
 import pytest
 
 from app import config
 from app.services import gemini_service as gem
+from app.services import groq_service as groq
 from app.services import local_service as local
 from app.services import tutor
 
 
 @pytest.fixture
 def fake(monkeypatch):
-    """Fake every model. state["errors"][model] = kind makes that model fail ("local" for Qwen)."""
-    state = {"ready": True, "errors": {}, "daily": True, "deep_model": "", "backups": [], "calls": []}
+    """Fake every model. state["errors"][model] = kind makes that model fail.
 
-    def fail_if_set(model):
+    "*gemini" / "*groq" make every model of that family fail; Qwen is called "local".
+    """
+    state = {"ready": True, "errors": {}, "daily": True, "deep_model": "", "backups": [], "groq_key": "", "groq_models": ["groq-big"], "calls": []}
+
+    def fail_if_set(model, family):
         state["calls"].append(model)
-        if kind := state["errors"].get(model) or state["errors"].get("*gemini" if model != "local" else ""):
+        if kind := state["errors"].get(model) or state["errors"].get(f"*{family}"):
             err = gem.GeminiError(f"{model} failed", kind)
             err.daily = state["daily"]
             raise err
 
     def fake_gemini(inp, model=None):
-        fail_if_set(model)
+        fail_if_set(model, "gemini")
         yield f"from {model}"
 
     def fake_summary(book_title, title, style, pages, page_images=None, model=None):
         return fake_gemini(None, model)
 
+    def fake_groq(inp, model):
+        fail_if_set(model, "groq")
+        yield f"from {model}"
+
     def fake_local(inp):
-        fail_if_set("local")
+        fail_if_set("local", "local")
         yield "from qwen"
 
     monkeypatch.setattr(gem, "stream_answer", fake_gemini)
     monkeypatch.setattr(gem, "stream_summary", fake_summary)
+    monkeypatch.setattr(groq, "stream_answer", fake_groq)
     monkeypatch.setattr(local, "stream_answer", fake_local)
     monkeypatch.setattr(config, "get_model", lambda: "everyday-lite")
     monkeypatch.setattr(config, "get_deep_model", lambda: state["deep_model"])
     monkeypatch.setattr(config, "get_backup_models", lambda: state["backups"])
+    monkeypatch.setattr(config, "get_groq_key", lambda: state["groq_key"])
+    monkeypatch.setattr(config, "get_groq_models", lambda: state["groq_models"])
     monkeypatch.setattr(local, "status", lambda fresh=False: {"ready": state["ready"]})
     monkeypatch.setattr(config, "get_flag", lambda name, default=True: state.get(name, default))
     tutor.reset_cooldowns()
@@ -114,7 +126,7 @@ def test_no_fallback_for_images_other_errors_or_when_disabled(fake):
     ],
 )
 def test_think_filter_hides_reasoning(pieces, expected):
-    f = local._ThinkFilter()
+    f = local.ThinkFilter()
     assert "".join(f.feed(p) for p in pieces) == expected
 
 
@@ -228,3 +240,89 @@ def test_backup_models_setting(monkeypatch, tmp_path):
     assert config.get_backup_models() == ["gemma-4-31b-it", "gemini-2.5-flash"]
     config.save_settings(backup_models=[])
     assert config.get_backup_models() == []  # an empty list in Settings turns them off
+
+
+# --------------------------------------------------------------------------- Groq
+def test_groq_steps_in_after_gemini_and_before_local(fake):
+    fake["groq_key"] = "gsk_test"
+    fake["groq_models"] = ["groq-big", "groq-small"]
+    fake["errors"] = {"*gemini": "rate_limit", "groq-big": "rate_limit"}
+    first, text = run(mode="explain", selection="x")
+    assert text == "from groq-small" and fake["calls"] == ["everyday-lite", "groq-big", "groq-small"]
+    assert first["provider"] == "Groq (groq-small)" and first["note"].endswith("so Groq (groq-small) answered.")
+    fake["errors"]["*groq"] = "rate_limit"
+    tutor.reset_cooldowns()
+    assert run(mode="explain", selection="x")[1] == "from qwen"
+
+
+def test_groq_is_skipped_without_a_key_and_never_sees_images(fake):
+    fake["errors"] = {"*gemini": "rate_limit"}
+    assert run(mode="explain", selection="x")[1] == "from qwen"
+    assert "groq-big" not in fake["calls"]
+    fake["groq_key"] = "gsk_test"
+    with pytest.raises(gem.GeminiError):
+        run(mode="explain", snip_png=b"png")
+    assert "groq-big" not in fake["calls"]
+
+
+def test_easy_tasks_go_to_groq_when_local_qwen_is_missing(fake):
+    fake["groq_key"] = "gsk_test"
+    fake["ready"] = False
+    first, text = run(mode="define", selection="osmosis")
+    assert text == "from groq-big" and fake["calls"] == ["groq-big"]
+    fake["ready"] = True  # once Qwen is installed it takes the easy jobs, with Groq behind it
+    fake["errors"] = {"local": "local"}
+    assert run(mode="define", selection="osmosis")[1] == "from groq-big"
+
+
+def test_a_too_long_question_moves_on_without_parking_groq(fake):
+    fake["groq_key"] = "gsk_test"
+    fake["errors"] = {"*gemini": "rate_limit", "groq-big": "too_large"}
+    first, text = run(mode="explain", selection="x")
+    assert text == "from qwen" and "Groq (groq-big) can't take a question this long" in first["note"]
+    fake["errors"] = {"*gemini": "rate_limit"}
+    fake["calls"].clear()
+    assert run(mode="explain", selection="x")[1] == "from groq-big"  # not parked
+
+
+def _response(code, message="", headers=None):
+    return httpx.Response(code, json={"error": {"message": message, "type": "x"}}, headers=headers or {})
+
+
+def test_groq_errors_are_classified():
+    assert groq._error(_response(401, "Invalid API Key"), "m").kind == "bad_key"
+    day = groq._error(_response(429, "Rate limit reached for model `m` on tokens per day (TPD): Limit 200000"), "m")
+    assert day.kind == "rate_limit" and day.daily
+    minute = groq._error(_response(429, "Rate limit reached on requests per minute (RPM)", {"retry-after": "7"}), "m")
+    assert minute.kind == "rate_limit" and not minute.daily
+    assert groq._error(_response(429, "slow down", {"retry-after": "900"}), "m").daily
+    assert groq._error(_response(413, "Request too large on tokens per minute (TPM)"), "m").kind == "too_large"
+    assert groq._error(_response(400, "The model `m` has been decommissioned"), "m").kind == "not_found"
+    assert groq._error(_response(503, "busy"), "m").kind == "unavailable"
+
+
+def test_groq_stream_is_parsed_and_thinking_is_hidden():
+    def event(text):
+        return 'data: {"choices": [{"delta": {"content": %s}}]}' % __import__("json").dumps(text)
+
+    lines = [event("<think>let me"), event(" see</think>"), "", event("\n\nWater"), event(" moves."), "data: [DONE]", event("ignored")]
+    assert "".join(groq.parse_stream(lines)) == "Water moves."
+    with pytest.raises(gem.GeminiError):
+        list(groq.parse_stream(['data: {"error": {"message": "boom"}}']))
+
+
+def test_groq_requests_are_trimmed_to_fit_the_free_plan():
+    inp = gem.AskInput(
+        mode="explain",
+        book_title="Bio",
+        selection="osmosis",
+        context_pages=[(1, "a" * 9000), (2, "b" * 9000)],
+        history=[("user", "q" * 5000), ("model", "r" * 5000)] * 6,
+    )
+    body = groq._body(inp, "openai/gpt-oss-120b")
+    assert body["include_reasoning"] is False and body["stream"] is True
+    msgs = body["messages"]
+    assert len(msgs) == 1 + groq.HISTORY_TURNS + 1  # system + trimmed history + question
+    assert all(len(m["content"]) <= groq.HISTORY_CHARS for m in msgs[1:-1])
+    assert len(msgs[-1]["content"]) < 2 * groq.PAGE_CHARS + 1000
+    assert groq._body(inp, "qwen/qwen3.8-27b")["reasoning_effort"] == "none"
