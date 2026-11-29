@@ -120,7 +120,7 @@ export default function SummaryDialog({
         <>
           {(provider || (state === 'done' && cached)) && (
             <span className="mr-auto text-xs text-muted">
-              {state === 'done' && cached ? 'Saved summary. Regenerate for a fresh one.' : ''}
+              {state === 'done' && cached ? 'Saved summary' : ''}
               {provider && <span className="block">Written by {provider}</span>}
             </span>
           )}

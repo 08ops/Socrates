@@ -64,10 +64,10 @@ export default function Notebook({
         <Loader2 className="animate-spin" size={18} />
       </div>
     )
-  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} shared={!!folderId} />
+  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} />
 }
 
-function NotebookEditor({ ref, nb, bookTitle, shared }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string; shared: boolean }) {
+function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string }) {
   const toast = useToast()
   const [title, setTitle] = useState(nb.title)
   const [saveState, setSaveState] = useState<SaveState>('saved')
@@ -140,9 +140,7 @@ function NotebookEditor({ ref, nb, bookTitle, shared }: { ref?: Ref<NotebookHand
       StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
       Image.configure({ allowBase64: false }),
       Placeholder.configure({
-        placeholder: shared
-          ? 'Notes shared by every book in this folder. Type here, or add answers, quotes and snips while reading any of them.'
-          : 'Your notes. Type here, or add answers, summaries and snips from the book.',
+        placeholder: 'Start writing…',
       }),
     ],
     content: safeParse(nb.content),

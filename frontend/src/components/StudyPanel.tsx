@@ -125,13 +125,10 @@ function Home({
         </button>
       </div>
 
-      <h3 className="mt-5 mb-1 text-xs font-semibold tracking-wider text-muted uppercase">Study sets by chapter</h3>
-      <p className="mb-2 text-xs text-muted">
-        One AI request per chapter makes flashcards, a quiz and its key terms. Reviewing and quizzing are free.
-      </p>
+      <h3 className="mt-5 mb-2 text-xs font-semibold tracking-wider text-muted uppercase">Study sets by chapter</h3>
       {list.length === 0 && (
         <p className="rounded-md border border-line p-3 text-sm text-muted">
-          This book has no chapters. Add a page range under <strong className="text-ink">Contents → ＋</strong>, then make a set for it here.
+          No chapters. Add a page range under <strong className="text-ink">Contents → ＋</strong>.
         </p>
       )}
       <ul className="space-y-1">
@@ -304,7 +301,7 @@ function Review({ bookId, active, onJump, onExit }: { bookId: number; active: bo
           <Check size={28} className="text-accent" />
           <div className="font-serif text-lg">All done for now</div>
           <p className="text-sm text-muted">
-            You reviewed {done} card{done === 1 ? '' : 's'}. Each one comes back just before you'd forget it.
+            You reviewed {done} card{done === 1 ? '' : 's'}.
           </p>
           <button className="btn mt-2" onClick={onExit}>
             Back to study
@@ -418,8 +415,7 @@ function Quiz({ bookId, chapter, onJump, onExit }: { bookId: number; chapter: Ch
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           <div className="font-serif text-4xl tabular-nums">{Math.round((100 * score) / items.length)}%</div>
           <p className="text-sm text-muted">
-            {score} of {items.length} right.{' '}
-            {score === items.length ? 'Perfect.' : wrong.length ? 'Go over the ones you missed, then try again.' : ''}
+            {score} of {items.length} right.
           </p>
           <div className="mt-2 flex gap-2">
             {wrong.length > 0 && (

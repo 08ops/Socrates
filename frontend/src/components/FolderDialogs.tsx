@@ -24,7 +24,6 @@ export function FolderNameDialog({ folder, onClose, onSaved }: { folder?: Folder
   return (
     <Modal
       title={folder ? 'Rename folder' : 'New folder'}
-      subtitle={folder ? undefined : 'Group books for one course or topic. They share notes and you can search them together.'}
       onClose={onClose}
       footer={
         <>
@@ -46,7 +45,6 @@ export function FolderNameDialog({ folder, onClose, onSaved }: { folder?: Folder
         value={name}
         autoFocus
         maxLength={80}
-        placeholder="e.g. Organic chemistry, Year 2 law, Thesis reading"
         onChange={(e) => {
           setName(e.target.value)
           setError('')
@@ -98,7 +96,6 @@ export function AddBooksDialog({
   return (
     <Modal
       title={`Add books to “${folder.name}”`}
-      subtitle="A book can be in one folder at a time; picking one from another folder moves it here."
       onClose={onClose}
       footer={
         <>
@@ -112,7 +109,7 @@ export function AddBooksDialog({
       }
     >
       {choices.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted">Every book in your library is already in this folder.</p>
+        <p className="py-6 text-center text-sm text-muted">All your books are already in this folder.</p>
       ) : (
         <ul className="-mx-2 space-y-0.5">
           {choices.map((b) => {

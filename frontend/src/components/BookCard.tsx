@@ -156,7 +156,7 @@ export function BookCard({
   )
 }
 
-export function AddTile({ uploading, onPick, hint = 'or drop PDFs anywhere' }: { uploading: boolean; onPick: () => void; hint?: string }) {
+export function AddTile({ uploading, onPick }: { uploading: boolean; onPick: () => void }) {
   return (
     <button
       onClick={onPick}
@@ -165,7 +165,6 @@ export function AddTile({ uploading, onPick, hint = 'or drop PDFs anywhere' }: {
     >
       {uploading ? <Loader2 size={24} className="animate-spin" /> : <Plus size={24} />}
       <span className="text-sm font-medium">{uploading ? 'Reading…' : 'Add a book'}</span>
-      <span className="px-2 text-center text-xs">{hint}</span>
     </button>
   )
 }

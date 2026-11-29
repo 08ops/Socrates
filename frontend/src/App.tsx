@@ -52,7 +52,6 @@ export default function App() {
                 <img src="/favicon.svg" alt="" className="h-7 w-7" />
                 <span className="font-serif text-xl tracking-tight">Socrates</span>
               </button>
-              <span className="ml-1 hidden text-sm text-muted sm:inline">· read, ask, understand</span>
               <div className="ml-auto flex items-center gap-1">
                 <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
                   {dark ? <Sun size={17} /> : <Moon size={17} />}

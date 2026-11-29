@@ -66,22 +66,16 @@ export function Snippet({ text, lines = 3 }: { text: string; lines?: 2 | 3 }) {
   )
 }
 
-/** A big "ask Socrates" row on top of search results. */
-export function AskRow({ q, where, onAsk, compact }: { q: string; where: string; onAsk: () => void; compact?: boolean }) {
-  const oneBook = where === 'the whole book'
+/** "Ask Socrates" on top of search results. */
+export function AskRow({ q, onAsk, compact }: { q: string; onAsk: () => void; compact?: boolean }) {
   return (
     <button
-      className={`group flex w-full items-start gap-2.5 rounded-lg border border-accent/30 bg-accent-soft/60 text-left transition hover:border-accent/60 hover:bg-accent-soft ${compact ? 'p-2 text-xs' : 'p-3 text-sm'}`}
+      className={`group flex w-full items-center gap-2.5 rounded-lg border border-accent/30 bg-accent-soft/60 text-left transition hover:border-accent/60 hover:bg-accent-soft ${compact ? 'px-2 py-1.5 text-xs' : 'px-3 py-2.5 text-sm'}`}
       onClick={onAsk}
     >
-      <Sparkles size={compact ? 14 : 16} className="mt-0.5 shrink-0 text-accent" />
-      <span className="min-w-0 flex-1">
-        <strong className="text-accent">Ask Socrates: “{q}”</strong>
-        <span className="block text-muted">
-          Answers from the best-matching pages of {where}, {oneBook ? 'with page references' : 'citing each book and page'}.
-        </span>
-      </span>
-      {!compact && <ArrowRight size={16} className="mt-0.5 shrink-0 text-accent transition group-hover:translate-x-0.5" />}
+      <Sparkles size={compact ? 14 : 16} className="shrink-0 text-accent" />
+      <span className="min-w-0 flex-1 truncate font-medium text-accent">Ask Socrates: “{q}”</span>
+      {!compact && <ArrowRight size={16} className="shrink-0 text-accent transition group-hover:translate-x-0.5" />}
     </button>
   )
 }
@@ -113,7 +107,7 @@ export function LibraryResults({
         {result.books.length
           ? `${pages} page${pages === 1 ? '' : 's'} in ${result.books.length} book${result.books.length === 1 ? '' : 's'}`
           : result.best
-            ? 'No page has all of these words. Socrates can still look for the closest matches.'
+            ? 'No page has all of these words.'
             : result.searched
               ? `None of these words appear in ${where}.`
               : `There's nothing to search in ${where} yet.`}

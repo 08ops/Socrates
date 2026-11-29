@@ -10,7 +10,6 @@ import {
   Loader2,
   MessageCircle,
   NotebookPen,
-  Scissors,
   SendHorizonal,
   Smile,
   Square,
@@ -260,18 +259,16 @@ export default function SocratesPanel({
 
   const busy = streamText !== null
   const canSend = !busy && (input.trim().length > 0 || !!attachment)
-  const scopes: { id: Scope; label: string; title: string }[] = [
-    { id: 'book', label: 'This book', title: 'Search every page of this book' },
-    ...(folder ? [{ id: 'folder' as const, label: folder.name, title: `Search the ${folder.books} books in “${folder.name}”` }] : []),
-    { id: 'library', label: 'All books', title: 'Search every book in your library' },
+  const scopes: { id: Scope; label: string }[] = [
+    { id: 'book', label: 'This book' },
+    ...(folder ? [{ id: 'folder' as const, label: folder.name }] : []),
+    { id: 'library', label: 'All books' },
   ]
 
   return (
     <div className="flex h-full flex-col">
       <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {messages.length === 0 && !busy ? (
-          <EmptyState />
-        ) : (
+        {(messages.length > 0 || busy) && (
           <div className="space-y-5">
             {messages.map((m) =>
               m.role === 'user' ? (
@@ -336,9 +333,6 @@ export default function SocratesPanel({
             <Trash2 size={14} />
           </button>
         </div>
-        {mode === 'socratic' && (
-          <p className="mb-2 text-xs text-muted">Socratic mode: Socrates guides you with questions. Answer in your own words; it’s fine to be unsure.</p>
-        )}
         {mode === 'book' && (
           <div className="mb-2">
             <div className="flex items-center gap-2">
@@ -350,7 +344,7 @@ export default function SocratesPanel({
                     role="radio"
                     aria-checked={scope === s.id}
                     onClick={() => setScope(s.id)}
-                    title={s.title}
+                    title={s.label}
                     className={`min-w-0 flex-1 truncate rounded px-1.5 py-0.5 text-[11px] font-medium transition ${
                       scope === s.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'
                     }`}
@@ -360,11 +354,6 @@ export default function SocratesPanel({
                 ))}
               </div>
             </div>
-            <p className="mt-1.5 text-xs text-muted">
-              {scope === 'book'
-                ? 'Socrates searches every page of this book and answers from the best matches, with page references you can click.'
-                : `Socrates searches ${scope === 'folder' ? 'the books in this folder' : 'all your books'} and answers from the best pages, citing each book. Click a citation to open it.`}
-            </p>
           </div>
         )}
         {attachment && (
@@ -499,31 +488,5 @@ function CopyButton({ text }: { text: string }) {
     >
       {done ? <Check size={12} /> : <Copy size={12} />}
     </button>
-  )
-}
-
-function EmptyState() {
-  const tips: { icon: ReactNode; title: string; body: string }[] = [
-    { icon: <Highlighter size={16} />, title: 'Highlight text', body: 'Select any passage in the book and choose Explain, Simplify, Socratic or Define.' },
-    { icon: <Scissors size={16} />, title: 'Snip a figure', body: 'Press S or use the scissors, drag over a diagram or equation, and ask about it.' },
-    { icon: <Library size={16} />, title: 'Ask across your books', body: 'Choose Books to search this book, its folder or your whole library, with sources you can open.' },
-    { icon: <NotebookPen size={16} />, title: 'Keep what helps', body: 'Add any answer to your notes, then export them as a PDF or Word file.' },
-  ]
-  return (
-    <div className="px-2 pt-6">
-      <h3 className="font-serif text-xl">What would you like to understand?</h3>
-      <p className="mt-1 text-sm text-muted">Socrates knows which page you’re on and reads the surrounding text, so you don’t have to copy anything.</p>
-      <ul className="mt-5 space-y-3.5">
-        {tips.map(({ icon, title, body }) => (
-          <li key={title} className="flex gap-3 text-sm">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">{icon}</span>
-            <span>
-              <strong className="block font-medium">{title}</strong>
-              <span className="text-muted">{body}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }

@@ -18,9 +18,9 @@ export function StatTiles({ progress }: { progress: Progress }) {
   const { streak, today, week, due } = progress
   return (
     <div className="grid grid-cols-2 gap-3" aria-label="Your progress">
-      <Tile icon={<Flame size={14} />} label="Study streak" value={streak} unit={streak === 1 ? 'day' : 'days'} sub={streak ? 'Read or review today to keep it' : 'Read or review today to start one'} />
+      <Tile icon={<Flame size={14} />} label="Study streak" value={streak} unit={streak === 1 ? 'day' : 'days'} sub={today.minutes || today.reviews ? 'Done today' : 'Not yet today'} />
       <Tile icon={<Clock size={14} />} label="Read today" value={today.minutes} unit="min" sub={`${plural(today.reviews, 'card')} reviewed`} />
-      <Tile icon={<Layers size={14} />} label="Cards due" value={due} sub={due ? 'In your books’ Study tabs' : 'All caught up'} />
+      <Tile icon={<Layers size={14} />} label="Cards due" value={due} sub={due ? `in ${plural(progress.books.filter((b) => b.due > 0).length, 'book')}` : 'All caught up'} />
       <Tile icon={<CalendarCheck size={14} />} label="This week" value={week.minutes} unit="min" sub={`${plural(week.pages, 'page')} · ${plural(week.reviews, 'card')}`} />
     </div>
   )
@@ -39,7 +39,7 @@ export function GroupTiles({ totals: t }: { totals: GroupTotals }) {
         unit={hours ? 'h' : 'min'}
         sub={`${t.minutes_week.toLocaleString()} min this week`}
       />
-      <Tile icon={<Layers size={14} />} label="Cards due" value={t.due} sub={t.cards ? `${plural(t.cards, 'card')} in all` : 'Make cards in a book’s Study tab'} />
+      <Tile icon={<Layers size={14} />} label="Cards due" value={t.due} sub={t.cards ? `${plural(t.cards, 'card')} in all` : 'No cards yet'} />
       <Tile
         icon={<Trophy size={14} />}
         label="Quiz average"
@@ -125,7 +125,7 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
                 <div key={t} className="absolute inset-x-0 h-px bg-line" style={{ top: y(t) }} aria-hidden />
               ))}
               {empty && (
-                <p className="absolute inset-x-0 top-1/3 text-center text-xs text-muted">No reading yet. Time spent in a book shows up here.</p>
+                <p className="absolute inset-x-0 top-1/3 text-center text-xs text-muted">No reading yet.</p>
               )}
               <div className="absolute inset-0 flex items-end" role="list" aria-label="Minutes reading per day">
                 {days.map((d, i) => {

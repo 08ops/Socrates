@@ -624,7 +624,6 @@ export default function Reader({
                     className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-xs font-medium transition ${
                       notesTarget === 'book' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
                     }`}
-                    title="Notes for this book only"
                   >
                     This book
                   </button>
@@ -635,7 +634,6 @@ export default function Reader({
                     className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition ${
                       notesTarget === 'folder' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
                     }`}
-                    title={`One set of notes shared by the ${folder.books} books in “${folder.name}”`}
                   >
                     <FolderIcon size={12} className="shrink-0" /> <span className="truncate">{folder.name}</span>
                     <span className="shrink-0 font-normal text-muted">· shared</span>

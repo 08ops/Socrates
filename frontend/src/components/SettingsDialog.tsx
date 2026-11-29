@@ -129,7 +129,6 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   return (
     <Modal
       title="Settings"
-      subtitle="Everything is saved on this computer."
       onClose={onClose}
       footer={
         <>
@@ -182,11 +181,11 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             onChange={(e) => setKey(e.target.value)}
           />
           <span className="mt-1.5 block text-xs leading-relaxed text-muted">
-            Free from{' '}
+            Get a key at{' '}
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
               aistudio.google.com/apikey <ExternalLink size={11} />
             </a>
-            . It's kept only on this computer. On the free tier Google may use your questions to improve its products.
+            . On the free tier, Google may use your questions to improve its products.
           </span>
         </label>
 
@@ -200,7 +199,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             <span className="mb-1.5 block text-sm font-medium">Everyday model</span>
             <input className="input font-mono" list="socrates-models" value={model} onChange={(e) => setModel(e.target.value)} />
             <span className="mt-1.5 block text-xs leading-relaxed text-muted">
-              Explain and Ask questions. Flash-Lite has the biggest free daily quota.
+              For Explain and Ask.
             </span>
           </label>
           <label className="block">
@@ -213,7 +212,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
               onChange={(e) => setDeepModel(e.target.value)}
             />
             <span className="mt-1.5 block text-xs leading-relaxed text-muted">
-              Summaries, Socratic mode and snips. Pick a Pro model if you have API credits.
+              For summaries, Socratic mode and snips.
             </span>
           </label>
         </div>
@@ -226,13 +225,11 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             onChange={(e) => setBackupModels(e.target.value)}
           />
           <span className="mt-1.5 block text-xs leading-relaxed text-muted">
-            Comma-separated, tried in order. Each Gemini model has its own free daily quota, so these keep answering after the
-            models above are used up.
+            Comma-separated, tried in order.
           </span>
         </label>
         <p className="rounded-md bg-sunken px-3 py-2 text-xs leading-relaxed text-muted">
-          When a model runs out of free quota, the next one answers: deep → everyday → backups → Groq → local Qwen. With Google AI
-          Pro's monthly API credits (claimed in AI Studio), Pro models work here too.
+          When one runs out: deep → everyday → backups → Groq → local Qwen.
           {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
         </p>
         </div>
@@ -240,14 +237,13 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
 
         {section === 'backups' && (
         <div className="space-y-4">
-        <p className="text-sm text-muted">Both are free. They answer text questions when Gemini's free quota runs out, so you're never stuck.</p>
         <div className="rounded-lg border border-line p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-            <Zap size={14} /> Groq <span className="font-normal text-muted">(very fast, text only)</span>
+            <Zap size={14} /> Groq <span className="font-normal text-muted">(text only)</span>
             {settings && <Pill ok={settings.groq.has_key}>{settings.groq.has_key ? 'Key saved' : 'Not set up'}</Pill>}
           </div>
           <p className="text-xs leading-relaxed text-muted">
-            About 50 to 100 questions a day per model. Free key, no card:{' '}
+            Get a key at{' '}
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
               console.groq.com/keys <ExternalLink size={11} />
             </a>
@@ -273,7 +269,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
 
         <div className="rounded-lg border border-line p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-            <Cpu size={14} /> Local Qwen <span className="font-normal text-muted">(free, unlimited, runs on this computer)</span>
+            <Cpu size={14} /> Local Qwen
             <button className="btn-icon ml-auto" title="Check again" onClick={recheck} disabled={checking}>
               <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
             </button>
@@ -295,14 +291,12 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={easy} onChange={(e) => setEasy(e.target.checked)} />
             <span>
               Send <b>Define</b> and <b>Simplify</b> to local Qwen first (or Groq until Qwen is set up)
-              <span className="block text-xs text-muted">Saves your Gemini quota for harder questions.</span>
             </span>
           </label>
           <label className="mt-2 flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
             <span>
               Use local Qwen when Gemini and Groq run out or can't be reached
-              <span className="block text-xs text-muted">Text questions only: snips and summaries still need Gemini.</span>
             </span>
           </label>
         </div>
@@ -320,11 +314,11 @@ function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
   const name = model.trim() || local.model
   const downloaded = local.models.includes(name) || local.models.includes(`${name}:latest`)
   if (local.running && downloaded)
-    return <p className="text-xs text-emerald-700 dark:text-emerald-400">● Ready: Ollama is running and {name} is downloaded.</p>
+    return <p className="text-xs text-emerald-700 dark:text-emerald-400">● Ready: {name}</p>
   if (local.running)
     return (
       <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-400">
-        ● Ollama is running, but {name} isn't downloaded yet. Download it below, then press ↻.
+        ● Ollama is running; {name} isn't downloaded yet.
       </p>
     )
   const ollama = (
@@ -335,13 +329,12 @@ function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
   if (local.download.installed)
     return (
       <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-400">
-        ● {local.download.model} is downloaded. Install {ollama} (about 2 GB) and it works straight away; press ↻ after.
+        ● {local.download.model} is downloaded. Install {ollama} (about 2 GB), then press ↻.
       </p>
     )
   return (
     <p className="text-xs leading-relaxed text-muted">
-      ● Not set up yet. Two free downloads: {ollama} (about 2 GB, the program that runs it) and the model below. Do them in any
-      order. Until then, Gemini and Groq answer everything.
+      ● Not set up. Needs {ollama} (about 2 GB) and the model below.
     </p>
   )
 }
@@ -381,7 +374,7 @@ function ReadAloudSettings() {
   return (
     <div className="rounded-lg border border-line p-3.5">
       <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-        <Volume2 size={14} /> Read aloud <span className="font-normal text-muted">(free, uses this computer's voices)</span>
+        <Volume2 size={14} /> Read aloud
       </div>
       <div className="grid gap-3 sm:grid-cols-[1fr_11rem_auto] sm:items-end">
         <label className="block">
@@ -438,8 +431,7 @@ function DownloadRow({ dl, onToggle }: { dl: ModelDownload; onToggle: () => void
       )}
       {dl.error && <p className="mt-1.5 text-xs text-danger">{dl.error}</p>}
       <p className="mt-1.5 text-xs leading-relaxed text-muted">
-        Pause whenever you like; it carries on from the same spot later, even after closing Socrates. Every file is checked
-        before use. From a terminal: <code>python start.py --get-qwen</code>
+        Resumes where it stopped. From a terminal: <code>python start.py --get-qwen</code>
       </p>
     </div>
   )

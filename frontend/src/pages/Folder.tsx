@@ -81,7 +81,6 @@ export default function FolderPage({ folderId }: { folderId: number }) {
       <div className="mx-auto max-w-md px-6 py-24 text-center">
         <FolderIcon size={32} className="mx-auto text-muted" />
         <h1 className="mt-3 font-serif text-2xl">This folder isn’t here any more</h1>
-        <p className="mt-1 text-sm text-muted">It may have been deleted. Its books are still in your library.</p>
         <button className="btn-primary mt-6" onClick={openLibrary}>
           <LibraryIcon size={15} /> Back to your library
         </button>
@@ -125,10 +124,10 @@ export default function FolderPage({ folderId }: { folderId: number }) {
                 <BookOpen size={15} /> Continue reading
               </button>
             )}
-            <button className="btn" onClick={() => setAdding(true)} title="Put books that are already in your library in this folder">
+            <button className="btn" onClick={() => setAdding(true)}>
               <FolderInput size={15} /> Add books
             </button>
-            <button className="btn" onClick={upload.pick} disabled={upload.uploading} title="Add new PDFs straight into this folder">
+            <button className="btn" onClick={upload.pick} disabled={upload.uploading}>
               {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Upload PDFs
             </button>
             <button className="btn-icon" onClick={(e) => setMenu(e.currentTarget)} aria-label="Folder options" aria-haspopup="menu" title="Rename or delete">
@@ -155,7 +154,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
             value={q}
             onChange={setQ}
             busy={search.busy}
-            placeholder={`Search the ${plural(folder.books, 'book')} in this folder`}
+            placeholder="Search this folder"
             className="mb-2 ml-auto w-full sm:w-80"
           />
         </div>
@@ -167,7 +166,6 @@ export default function FolderPage({ folderId }: { folderId: number }) {
                 <div className="mb-5">
                   <AskRow
                     q={q.trim()}
-                    where="the books in this folder"
                     onAsk={() => openBook(search.result!.best!.book_id, { page: search.result!.best!.page, ask: q.trim(), scope: 'folder' })}
                   />
                 </div>
@@ -181,10 +179,6 @@ export default function FolderPage({ folderId }: { folderId: number }) {
             </section>
           ) : tab === 'notes' ? (
             <section aria-label="Shared notes">
-              <p className="mb-3 text-sm text-muted">
-                One set of notes for every book in this folder. While reading any of them, pick <strong className="font-medium text-ink">{folder.name}</strong> in
-                the Notes tab to add to these.
-              </p>
               <div className="h-[70vh] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface">
                 <Notebook folderId={folder.id} bookTitle={folder.name} />
               </div>
@@ -197,7 +191,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
                 {books.map((b) => (
                   <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
                 ))}
-                <AddTile uploading={upload.uploading} onPick={upload.pick} hint="or drop PDFs on this page" />
+                <AddTile uploading={upload.uploading} onPick={upload.pick} />
               </div>
               {progress && (
                 <section className="mt-14">
@@ -284,11 +278,7 @@ function EmptyFolder({ uploading, canAdd, onAdd, onUpload }: { uploading: boolea
   return (
     <div className="rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-14 text-center">
       <FolderIcon size={30} className="mx-auto text-accent" strokeWidth={1.5} />
-      <h2 className="mt-3 font-serif text-2xl">Nothing in this folder yet</h2>
-      <p className="mx-auto mt-1 max-w-md text-sm text-muted">
-        Put the books for one course or topic here. You’ll see their progress together, share one set of notes, and can search or ask
-        across all of them.
-      </p>
+      <h2 className="mt-3 font-serif text-2xl">This folder is empty</h2>
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         {canAdd && (
           <button className="btn-primary" onClick={onAdd}>
@@ -299,7 +289,6 @@ function EmptyFolder({ uploading, canAdd, onAdd, onUpload }: { uploading: boolea
           {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Upload PDFs
         </button>
       </div>
-      <p className="mt-3 text-xs text-muted">You can also drop PDFs anywhere on this page.</p>
     </div>
   )
 }

@@ -23,10 +23,10 @@ export default function SearchPanel({
   const scope: Scope = picked === 'folder' && !folder ? 'book' : picked
   const words = q.trim()
 
-  const scopes: { id: Scope; label: string; title: string }[] = [
-    { id: 'book', label: 'This book', title: 'Search this book' },
-    ...(folder ? [{ id: 'folder' as const, label: folder.name, title: `Search the ${folder.books} books in “${folder.name}”` }] : []),
-    { id: 'library', label: 'All books', title: 'Search every book in your library' },
+  const scopes: { id: Scope; label: string }[] = [
+    { id: 'book', label: 'This book' },
+    ...(folder ? [{ id: 'folder' as const, label: folder.name }] : []),
+    { id: 'library', label: 'All books' },
   ]
   const where = scope === 'folder' && folder ? `the books in “${folder.name}”` : 'all your books'
 
@@ -46,7 +46,7 @@ export default function SearchPanel({
               role="radio"
               aria-checked={scope === s.id}
               onClick={() => setScope(s.id)}
-              title={s.title}
+              title={s.label}
               className={`min-w-0 flex-1 truncate rounded px-1.5 py-1 text-[11px] font-medium transition ${
                 scope === s.id ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
               }`}
@@ -98,13 +98,13 @@ function BookResults({ bookId, q, onJump, onAsk }: { bookId: number; q: string; 
   }, [bookId, q])
 
   if (result?.searchable === 0)
-    return <p className="px-2 pt-1 text-xs text-muted">This book is scanned (no text layer), so it can't be searched. You can still snip pages to ask about them.</p>
+    return <p className="px-2 pt-1 text-xs text-muted">This book is scanned, so it can't be searched.</p>
   if (!q || !result || result.q !== q) return null
   const hits = result.hits
   return (
     <>
       <div className="mb-2">
-        <AskRow q={q} where="the whole book" onAsk={onAsk} compact />
+        <AskRow q={q} onAsk={onAsk} compact />
       </div>
       <div className="px-1 pb-1 text-[11px] text-muted">
         {hits.length ? `${hits.length} page${hits.length === 1 ? '' : 's'}${hits.length === 50 ? ' (first 50)' : ''}` : 'No matches.'}
@@ -141,12 +141,12 @@ function ManyResults({
   onThisBook: () => void
 }) {
   const { result } = useLibrarySearch(q, folderId)
-  if (!q) return <p className="px-2 pt-1 text-xs text-muted">Type a word or a question to search {where} at once.</p>
+  if (!q) return null
   return (
     <>
       {result && (result.books.length > 0 || result.best) && (
         <div className="mb-3">
-          <AskRow q={q} where={where} onAsk={onAsk} compact />
+          <AskRow q={q} onAsk={onAsk} compact />
         </div>
       )}
       <LibraryResults

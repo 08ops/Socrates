@@ -1,4 +1,4 @@
-import { Highlighter, NotebookPen } from 'lucide-react'
+import { NotebookPen } from 'lucide-react'
 import { useState } from 'react'
 import type { Highlight, HighlightColor } from '../lib/api'
 import { colorCss, HIGHLIGHT_COLORS } from '../lib/highlights'
@@ -19,9 +19,7 @@ export default function HighlightList({
   if (!highlights.length)
     return (
       <div className="px-4 py-4 text-sm text-muted">
-        <Highlighter size={18} className="mb-2 text-accent" />
-        Select text in the book and choose <strong className="text-ink">Highlight</strong> (or press H). Your highlights stay on the page
-        and are listed here.
+        No highlights yet.
       </div>
     )
 

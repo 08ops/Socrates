@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, FileUp, Folder as FolderIcon, FolderPlus, Highlighter, KeyRound, Layers, Library as LibraryIcon, Loader2, Plus, Sparkles } from 'lucide-react'
+import { ArrowRight, BookOpen, FileUp, Folder as FolderIcon, FolderPlus, KeyRound, Layers, Loader2, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
 import { AddTile, BookCard, Cover, CoverFan } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
@@ -59,8 +59,7 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
           >
             <KeyRound size={18} className="shrink-0 text-accent" />
             <span>
-              <strong>Add your free Gemini API key</strong> so Socrates can answer questions, summarize and make flashcards. You can read,
-              highlight and take notes without one.
+              <strong>Add a Gemini API key</strong> to ask Socrates questions.
             </span>
             <ArrowRight size={16} className="ml-auto shrink-0 text-accent" />
           </button>
@@ -85,7 +84,6 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
                   <div className="mb-5">
                     <AskRow
                       q={q.trim()}
-                      where="all your books"
                       onAsk={() => openBook(search.result!.best!.book_id, { page: search.result!.best!.page, ask: q.trim(), scope: 'library' })}
                     />
                   </div>
@@ -139,7 +137,7 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
                     </span>
                     <div className="ml-auto flex gap-2">
                       {folders.length === 0 && (
-                        <button className="btn" onClick={() => setCreating(true)} title="Group books for one course or topic">
+                        <button className="btn" onClick={() => setCreating(true)}>
                           <FolderPlus size={15} /> New folder
                         </button>
                       )}
@@ -148,9 +146,6 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
                       </button>
                     </div>
                   </div>
-                  {folders.length > 0 && loose.length > 0 && (
-                    <p className="-mt-3 mb-5 text-sm text-muted">Drag a book onto a folder to file it, or use its ⋯ menu.</p>
-                  )}
                   <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                     {loose.map((b) => (
                       <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
@@ -292,37 +287,17 @@ function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folde
 }
 
 function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void }) {
-  const points: { Icon: typeof Highlighter; title: string; body: string }[] = [
-    { Icon: Highlighter, title: 'Read and highlight', body: 'Your highlights and notes stay with the book.' },
-    { Icon: Sparkles, title: 'Ask about any passage', body: 'Explain, simplify, define, or let Socrates question you.' },
-    { Icon: LibraryIcon, title: 'Study what you read', body: 'Flashcards, quizzes and a glossary for each chapter.' },
-  ]
   return (
-    <div className="mx-auto max-w-3xl pt-6 text-center">
-      <h1 className="font-serif text-4xl tracking-tight">Read, ask, understand</h1>
-      <p className="mx-auto mt-3 max-w-xl text-muted">Add a PDF and study it with a patient tutor beside the page. Textbooks, papers and novels all work, scanned ones too.</p>
+    <div className="mx-auto max-w-3xl pt-2">
+      <h1 className="font-serif text-3xl tracking-tight">{greeting()}</h1>
       <button
         onClick={onPick}
         disabled={uploading}
-        className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-14 transition hover:border-accent hover:bg-surface"
+        className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-16 transition hover:border-accent hover:bg-surface"
       >
-        {uploading ? <Loader2 className="animate-spin text-accent" size={30} /> : <FileUp className="text-accent" size={30} />}
-        <span className="text-lg font-medium">{uploading ? 'Reading your book…' : 'Drop PDFs here, or click to choose'}</span>
-        <span className="text-sm text-muted">They stay on this computer.</span>
+        {uploading ? <Loader2 className="animate-spin text-accent" size={28} /> : <FileUp className="text-accent" size={28} />}
+        <span className="text-base font-medium">{uploading ? 'Adding…' : 'Drop PDFs here, or click to choose'}</span>
       </button>
-      <ul className="mt-10 grid gap-4 text-left sm:grid-cols-3">
-        {points.map(({ Icon, title, body }) => (
-          <li key={title} className="flex gap-3">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              <Icon size={16} />
-            </span>
-            <span className="text-sm">
-              <strong className="block font-medium">{title}</strong>
-              <span className="text-muted">{body}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
     </div>
   )
 }

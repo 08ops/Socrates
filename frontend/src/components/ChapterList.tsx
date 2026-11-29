@@ -63,7 +63,7 @@ export default function ChapterList({
               setAdding(false)
             }}
           >
-            <input className="input py-1.5" placeholder="Name (e.g. Lecture 3 reading)" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input className="input py-1.5" placeholder="Name" value={title} onChange={(e) => setTitle(e.target.value)} />
             <div className="flex items-center gap-2 text-sm">
               <span className="text-muted">Pages</span>
               <input className="input w-16 px-2 py-1" type="number" min={1} max={book.page_count} value={from} onChange={(e) => setFrom(+e.target.value)} />
@@ -81,11 +81,10 @@ export default function ChapterList({
 
         {outline.length === 0 && ranges.length === 0 && !adding && (
           <div className="px-2 py-3 text-sm text-muted">
-            This PDF has no table of contents.{' '}
+            No table of contents.{' '}
             <button className="text-accent underline" onClick={openForm}>
               Add a page range
-            </button>{' '}
-            to summarize it chapter by chapter.
+            </button>
           </div>
         )}
 
