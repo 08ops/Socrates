@@ -26,7 +26,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ChapterList from '../components/ChapterList'
 import HighlightList from '../components/HighlightList'
 import Notebook, { type NotebookHandle } from '../components/Notebook'
@@ -37,7 +37,7 @@ import StudyPanel from '../components/StudyPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
-import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
+import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { escapeHtml } from '../lib/markdown'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
@@ -131,6 +131,13 @@ export default function Reader({
   )
 
   const jump = useCallback((p: number) => viewer.current?.scrollToPage(p, false), [])
+
+  // The deepest outline entry that contains the current page (shown beside the title).
+  const currentChapter = useMemo(() => {
+    let best: Chapter | null = null
+    for (const c of chapters) if (!c.manual && c.start_page <= page && c.end_page >= page && (!best || c.level >= best.level)) best = c
+    return best
+  }, [chapters, page])
 
   // ---- read the book aloud, page after page, turning pages as it goes
   const speaking = useSpeaking()
@@ -361,17 +368,18 @@ export default function Reader({
 
   return (
     <div className={`flex h-full flex-col ${invert ? 'invert-pages' : ''}`}>
-      {/* Top bar */}
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
+      {/* Top bar: navigation · title · page · zoom · tools · view · panel. The line along the bottom is your place in the book. */}
+      <header className="relative flex h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
         <button className="btn-icon" onClick={onBack} title="Back to library">
           <ArrowLeft size={17} />
         </button>
-        <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents">
+        <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
           <PanelLeft size={17} />
         </button>
-        <h1 className="mx-2 min-w-0 flex-1 truncate font-serif text-[15px]" title={book.title}>
-          {book.title}
-          {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 font-sans text-[11px] text-muted">scanned: snip to ask</span>}
+        <h1 className="mx-2 min-w-0 flex-1 truncate text-[15px]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
+          <span className="font-serif">{book.title}</span>
+          {currentChapter && <span className="text-[13px] text-muted"> · {currentChapter.title}</span>}
+          {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[11px] text-muted">scanned: snip to ask</span>}
         </h1>
 
         <form
@@ -392,10 +400,11 @@ export default function Reader({
             onBlur={() => setPageInput(String(page))}
             aria-label="Page number"
           />
-          <span className="text-muted tabular-nums">/ {book.page_count}</span>
+          <span className="text-muted tabular-nums">of {book.page_count}</span>
         </form>
+        <Sep />
 
-        <div className="mx-2 flex items-center">
+        <div className="flex items-center">
           <button className="btn-icon" onClick={() => setZoom((z) => [...ZOOMS].reverse().find((x) => x < z) ?? z)} title="Zoom out (-)">
             <ZoomOut size={16} />
           </button>
@@ -406,6 +415,7 @@ export default function Reader({
             <ZoomIn size={16} />
           </button>
         </div>
+        <Sep />
 
         <button
           className={`btn-icon ${snipMode ? 'active' : ''}`}
@@ -426,6 +436,7 @@ export default function Reader({
             <Headphones size={16} />
           </button>
         )}
+        <Sep />
         {dark && (
           <button className={`btn-icon ${invert ? 'active' : ''}`} onClick={() => setInvert((v) => !v)} title="Dark pages">
             <SunMoon size={16} />
@@ -437,21 +448,25 @@ export default function Reader({
         <button className="btn-icon" onClick={onOpenSettings} title="Settings">
           <SettingsIcon size={16} />
         </button>
-        <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title="Socrates & notes">
+        <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title="Socrates, notes and study">
           <PanelRight size={17} />
         </button>
+        <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5" aria-hidden>
+          <div className="h-full bg-accent/60 transition-[width] duration-300" style={{ width: `${(100 * page) / Math.max(1, book.page_count)}%` }} />
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
         {showOutline && (
-          <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
+          <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-surface">
             <div className="flex shrink-0 border-b border-line px-1">
               <TabButton active={sideTab === 'contents'} onClick={() => setSideTab('contents')} icon={<ListTree size={14} />} label="Contents" small />
               <TabButton
                 active={sideTab === 'highlights'}
                 onClick={() => setSideTab('highlights')}
                 icon={<Highlighter size={14} />}
-                label={highlights.length ? `Highlights ${highlights.length}` : 'Highlights'}
+                label="Highlights"
+                count={highlights.length}
                 small
               />
               <TabButton active={sideTab === 'search'} onClick={() => setSideTab('search')} icon={<Search size={14} />} label="Search" small />
@@ -507,7 +522,19 @@ export default function Reader({
           >
             {selection && !snipMode && (
               <FloatingBar x={selection.x} y={selection.y < 56 ? selection.bottom + 8 : selection.y - 48}>
-                <BarButton icon={<Highlighter size={14} />} label="Highlight" title="Highlight (H)" onClick={() => onSelectionAction('highlight')} />
+                <BarButton
+                  icon={
+                    <span className="relative">
+                      <Highlighter size={15} />
+                      <span
+                        className="absolute -right-1 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[#1f1b16]"
+                        style={{ background: colorCss((localStorage.getItem('socrates-highlight-color') as HighlightColor | null) || 'yellow') }}
+                      />
+                    </span>
+                  }
+                  title="Highlight (H)"
+                  onClick={() => onSelectionAction('highlight')}
+                />
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
                 <BarButton icon={<Lightbulb size={14} />} label="Explain" onClick={() => onSelectionAction('explain')} />
                 <BarButton icon={<Smile size={14} />} label="Simplify" onClick={() => onSelectionAction('simplify')} />
@@ -515,10 +542,8 @@ export default function Reader({
                 <BarButton icon={<BookA size={14} />} label="Define" onClick={() => onSelectionAction('define')} />
                 <BarButton icon={<MessageCircle size={14} />} label="Ask…" onClick={() => onSelectionAction('ask')} />
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
-                <BarButton icon={<Quote size={14} />} label="Quote" title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />
-                {speechSupported && (
-                  <BarButton icon={<Volume2 size={14} />} label="Listen" title="Read the selection aloud" onClick={() => onSelectionAction('listen')} />
-                )}
+                <BarButton icon={<Quote size={15} />} title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />
+                {speechSupported && <BarButton icon={<Volume2 size={15} />} title="Read aloud" onClick={() => onSelectionAction('listen')} />}
               </FloatingBar>
             )}
             {snipState && (
@@ -555,7 +580,7 @@ export default function Reader({
           <div className="flex shrink-0 border-b border-line px-2">
             <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} icon={<GraduationCap size={15} />} label="Socrates" />
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
-            <TabButton active={tab === 'study'} onClick={() => setTab('study')} icon={<Layers size={15} />} label={due ? `Study ${due}` : 'Study'} />
+            <TabButton active={tab === 'study'} onClick={() => setTab('study')} icon={<Layers size={15} />} label="Study" count={due} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
             <SocratesPanel book={book} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
@@ -594,9 +619,28 @@ export default function Reader({
   )
 }
 
+const Sep = () => <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+
+/** Keep a centred popup inside its container: returns a ref that nudges it sideways after layout. */
+function useKeepInside<T extends HTMLElement>(x: number, y: number) {
+  const ref = useRef<T>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    const box = el?.offsetParent as HTMLElement | null
+    if (!el || !box) return
+    const half = el.offsetWidth / 2
+    const min = box.scrollLeft + half + 8
+    const max = box.scrollLeft + box.clientWidth - half - 8
+    el.style.left = `${Math.max(min, Math.min(Math.max(min, max), x))}px`
+  }, [x, y])
+  return ref
+}
+
 function FloatingBar({ x, y, children }: { x: number; y: number; children: ReactNode }) {
+  const ref = useKeepInside<HTMLDivElement>(x, y)
   return (
     <div
+      ref={ref}
       className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-lg bg-[#1f1b16] p-1 text-white shadow-xl ring-1 ring-black/20"
       style={{ left: x, top: y }}
       onMouseDown={(e) => e.preventDefault()}
@@ -607,9 +651,14 @@ function FloatingBar({ x, y, children }: { x: number; y: number; children: React
   )
 }
 
-function BarButton({ icon, label, title, onClick }: { icon: ReactNode; label: string; title?: string; onClick: () => void }) {
+function BarButton({ icon, label, title, onClick }: { icon: ReactNode; label?: string; title?: string; onClick: () => void }) {
   return (
-    <button className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-white/15" onClick={onClick} title={title ?? label}>
+    <button
+      className={`flex items-center gap-1 rounded-md py-1.5 text-xs font-medium whitespace-nowrap hover:bg-white/15 ${label ? 'px-2' : 'px-2.5'}`}
+      onClick={onClick}
+      title={title ?? label}
+      aria-label={title ?? label}
+    >
       {icon} {label}
     </button>
   )
@@ -634,13 +683,15 @@ function HighlightPopover({
 }) {
   const h = hit.highlight
   const [note, setNote] = useState(h.note)
+  const ref = useKeepInside<HTMLDivElement>(hit.x, hit.bottom)
   const saveNote = () => {
     if (note.trim() !== h.note) onNote(note)
   }
   return (
     <div
+      ref={ref}
       className="absolute z-30 w-72 -translate-x-1/2 rounded-lg border border-line bg-surface p-2.5 shadow-2xl"
-      style={{ left: Math.max(150, hit.x), top: hit.bottom + 8 }}
+      style={{ left: hit.x, top: hit.bottom + 8 }}
       onMouseUp={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -693,6 +744,7 @@ function TabButton({
   onClick,
   icon,
   label,
+  count,
   dot,
   small,
 }: {
@@ -700,17 +752,23 @@ function TabButton({
   onClick: () => void
   icon: ReactNode
   label: string
+  count?: number
   dot?: boolean
   small?: boolean
 }) {
   return (
     <button
       onClick={onClick}
-      className={`relative flex items-center gap-1.5 border-b-2 font-medium whitespace-nowrap transition ${small ? 'px-2 py-2 text-xs' : 'px-3 py-2.5 text-sm'} ${
-        active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
-      }`}
+      className={`relative flex items-center gap-1.5 border-b-2 font-medium whitespace-nowrap transition ${
+        small ? 'flex-1 justify-center px-1.5 py-2 text-xs' : 'px-3 py-2.5 text-sm'
+      } ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}
     >
       {icon} {label}
+      {!!count && (
+        <span className={`rounded-full px-1.5 text-[10px] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>
+          {count}
+        </span>
+      )}
       {dot && <span className="absolute top-2 right-1 h-1.5 w-1.5 rounded-full bg-accent" />}
     </button>
   )

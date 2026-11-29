@@ -40,13 +40,13 @@ interface Attachment {
   snip?: Snip
 }
 
-export const MODES: { id: Mode; label: string; icon: ReactNode; hint: string }[] = [
+export const MODES: { id: Mode; label: string; short?: string; icon: ReactNode; hint: string }[] = [
   { id: 'ask', label: 'Ask', icon: <MessageCircle size={13} />, hint: 'Ask anything about the book' },
   { id: 'explain', label: 'Explain', icon: <Lightbulb size={13} />, hint: 'Clear explanation with an example' },
   { id: 'simplify', label: 'Simplify', icon: <Smile size={13} />, hint: "Explain like I'm 12" },
   { id: 'socratic', label: 'Socratic', icon: <GraduationCap size={13} />, hint: 'Guides you with questions instead of answers' },
   { id: 'define', label: 'Define', icon: <BookA size={13} />, hint: 'Define a term in this book’s context' },
-  { id: 'book', label: 'Whole book', icon: <Library size={13} />, hint: 'Searches the whole book and answers with page references' },
+  { id: 'book', label: 'Whole book', short: 'Book', icon: <Library size={13} />, hint: 'Searches the whole book and answers with page references' },
 ]
 const modeLabel = (m: Mode | null) => MODES.find((x) => x.id === m)?.label ?? 'Ask'
 
@@ -254,13 +254,24 @@ export default function SocratesPanel({
       </div>
 
       <div className="border-t border-line bg-surface px-3 pt-2.5 pb-3">
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          {MODES.map((m) => (
-            <button key={m.id} className={`chip ${mode === m.id ? 'active' : ''}`} onClick={() => setMode(m.id)} title={m.hint}>
-              {m.icon} {m.label}
-            </button>
-          ))}
-          <button className="btn-icon ml-auto h-7 w-7" onClick={clear} title="Clear conversation" disabled={!messages.length || busy}>
+        <div className="mb-2 flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 rounded-lg bg-sunken p-0.5" role="radiogroup" aria-label="What Socrates should do">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                role="radio"
+                aria-checked={mode === m.id}
+                className={`min-w-0 flex-1 truncate rounded-md px-1 py-1 text-xs font-medium whitespace-nowrap transition ${
+                  mode === m.id ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
+                }`}
+                onClick={() => setMode(m.id)}
+                title={m.hint}
+              >
+                {m.short ?? m.label}
+              </button>
+            ))}
+          </div>
+          <button className="btn-icon h-7 w-7" onClick={clear} title="Clear conversation" disabled={!messages.length || busy}>
             <Trash2 size={14} />
           </button>
         </div>
