@@ -5,9 +5,9 @@ import { api, type Settings } from './lib/api'
 import Library from './pages/Library'
 import Reader from './pages/Reader'
 
-function parseRoute(): { bookId: number | null } {
-  const m = window.location.hash.match(/^#\/book\/(\d+)/)
-  return { bookId: m ? Number(m[1]) : null }
+function parseRoute(): { bookId: number | null; tab?: 'study' } {
+  const m = window.location.hash.match(/^#\/book\/(\d+)(\/study)?/)
+  return { bookId: m ? Number(m[1]) : null, tab: m?.[2] ? 'study' : undefined }
 }
 
 export default function App() {
@@ -52,6 +52,7 @@ export default function App() {
         <Reader
           key={route.bookId}
           bookId={route.bookId}
+          initialTab={route.tab}
           dark={dark}
           onToggleTheme={toggleTheme}
           onBack={() => go('')}
@@ -74,7 +75,7 @@ export default function App() {
               </div>
             </div>
           </header>
-          <Library settings={settings} onOpen={(id) => go(`/book/${id}`)} onOpenSettings={openSettings} />
+          <Library settings={settings} onOpen={(id, tab) => go(`/book/${id}${tab ? `/${tab}` : ''}`)} onOpenSettings={openSettings} />
         </div>
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={setSettings} />}

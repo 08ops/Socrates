@@ -105,6 +105,14 @@ def render_page_png(path: Path, page: int, zoom: float = 1.5) -> bytes:
         return pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("png")
 
 
+def render_page_width_png(path: Path, page: int, width: int) -> bytes:
+    """A page scaled to the given width in pixels (for thumbnails)."""
+    with pymupdf.open(path) as doc:
+        pg = doc[page - 1]
+        z = width / max(pg.rect.width, 1)
+        return pg.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")
+
+
 def render_clip_png(path: Path, page: int, x0: float, y0: float, x1: float, y1: float, zoom: float = 3.0) -> bytes:
     """Render part of a page. Coordinates are fractions (0..1) of the page as displayed."""
     with pymupdf.open(path) as doc:

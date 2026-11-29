@@ -17,6 +17,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.environ.get("SOCRATES_DATA_DIR", ROOT_DIR / "data"))
 BOOKS_DIR = DATA_DIR / "books"
 IMAGES_DIR = DATA_DIR / "images"
+COVERS_DIR = DATA_DIR / "covers"
 DB_PATH = DATA_DIR / "socrates.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
@@ -36,7 +37,7 @@ DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 
 load_dotenv(ROOT_DIR / ".env")
 
-for _d in (DATA_DIR, BOOKS_DIR, IMAGES_DIR):
+for _d in (DATA_DIR, BOOKS_DIR, IMAGES_DIR, COVERS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 

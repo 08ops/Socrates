@@ -1,5 +1,5 @@
-import { BarChart3, Table2 } from 'lucide-react'
-import { useState } from 'react'
+import { BarChart3, CalendarCheck, Clock, Flame, Layers, Table2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import type { Progress, ProgressDay } from '../lib/api'
 
 const CHART_HEIGHT = 140
@@ -13,37 +13,37 @@ function niceMax(v: number) {
   return steps.find((s) => s >= v) ?? Math.ceil(v / 60) * 60
 }
 
-/** The study summary at the top of the library: streak, today, cards due, this week, and reading per day. */
-export default function ProgressDashboard({ progress }: { progress: Progress }) {
+/** Streak, today, cards due and this week, as a 2 × 2 block of stat tiles. */
+export function StatTiles({ progress }: { progress: Progress }) {
   const { streak, today, week, due } = progress
   return (
-    <section className="mb-10" aria-label="Your progress">
-      <h2 className="mb-3 text-xs font-semibold tracking-wider text-muted uppercase">Your progress</h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Study streak" value={streak} unit={streak === 1 ? 'day' : 'days'} sub={streak ? 'Read or review today to keep it' : 'Read or review today to start one'} />
-        <Tile label="Read today" value={today.minutes} unit="min" sub={`${plural(today.reviews, 'card')} reviewed`} />
-        <Tile label="Cards due" value={due} sub={due ? 'Open a book, then Study' : 'All caught up'} />
-        <Tile label="This week" value={week.minutes} unit="min" sub={`${plural(week.pages, 'page')} · ${plural(week.reviews, 'card')} reviewed`} />
-      </div>
-      <ReadingChart days={progress.days} />
-    </section>
-  )
-}
-
-function Tile({ label, value, unit, sub }: { label: string; value: number; unit?: string; sub: string }) {
-  return (
-    <div className="rounded-lg border border-line bg-surface p-4">
-      <div className="text-xs text-muted">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1">
-        <span className="text-3xl font-semibold">{value.toLocaleString()}</span>
-        {unit && <span className="text-sm text-muted">{unit}</span>}
-      </div>
-      <div className="mt-1 text-xs text-muted">{sub}</div>
+    <div className="grid grid-cols-2 gap-3" aria-label="Your progress">
+      <Tile icon={<Flame size={14} />} label="Study streak" value={streak} unit={streak === 1 ? 'day' : 'days'} sub={streak ? 'Read or review today to keep it' : 'Read or review today to start one'} />
+      <Tile icon={<Clock size={14} />} label="Read today" value={today.minutes} unit="min" sub={`${plural(today.reviews, 'card')} reviewed`} />
+      <Tile icon={<Layers size={14} />} label="Cards due" value={due} sub={due ? 'In your books’ Study tabs' : 'All caught up'} />
+      <Tile icon={<CalendarCheck size={14} />} label="This week" value={week.minutes} unit="min" sub={`${plural(week.pages, 'page')} · ${plural(week.reviews, 'card')}`} />
     </div>
   )
 }
 
-function ReadingChart({ days }: { days: ProgressDay[] }) {
+function Tile({ icon, label, value, unit, sub }: { icon: ReactNode; label: string; value: number; unit?: string; sub: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-surface px-4 py-3">
+      <div className="flex items-center gap-1.5 text-xs text-muted">
+        <span className="text-accent">{icon}</span> {label}
+      </div>
+      <div className="mt-1 flex items-baseline gap-1">
+        <span className="text-2xl font-semibold">{value.toLocaleString()}</span>
+        {unit && <span className="text-sm text-muted">{unit}</span>}
+      </div>
+      <div className="mt-0.5 truncate text-xs text-muted" title={sub}>
+        {sub}
+      </div>
+    </div>
+  )
+}
+
+export function ReadingChart({ days }: { days: ProgressDay[] }) {
   const [table, setTable] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
   const top = niceMax(Math.max(0, ...days.map((d) => d.minutes)))
@@ -52,7 +52,7 @@ function ReadingChart({ days }: { days: ProgressDay[] }) {
   const y = (v: number) => CHART_HEIGHT - (v / top) * CHART_HEIGHT
 
   return (
-    <div className="mt-3 rounded-lg border border-line bg-surface p-4">
+    <div className="rounded-xl border border-line bg-surface p-4">
       <div className="mb-3 flex items-baseline gap-2">
         <h3 className="text-sm font-medium">Minutes reading per day</h3>
         <span className="text-xs text-muted">last {days.length} days</span>

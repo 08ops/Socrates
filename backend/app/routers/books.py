@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
-from ..config import BOOKS_DIR, IMAGES_DIR
+from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Card, Chapter, ChatMessage, Highlight, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
 from ..services import pdf_service, search_service
@@ -101,6 +101,7 @@ def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
     session.commit()
     search_service.drop_book(engine, book_id)
     try:
+        cover_path(book).unlink(missing_ok=True)
         book_path(book).unlink(missing_ok=True)
     except OSError:
         pass  # file still open somewhere; harmless leftover in data/books
@@ -111,6 +112,26 @@ def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
 def book_file(book_id: int, session: Session = Depends(get_session)) -> FileResponse:
     book = get_book(book_id, session)
     return FileResponse(book_path(book), media_type="application/pdf")
+
+
+COVER_WIDTH = 360  # px; covers show at about 180 px, so this stays sharp on high-DPI screens
+
+
+def cover_path(book: Book) -> Path:
+    return COVERS_DIR / f"{book.id}-{Path(book.filename).stem}.png"
+
+
+@router.get("/{book_id}/cover")
+def book_cover(book_id: int, session: Session = Depends(get_session)) -> FileResponse:
+    """A thumbnail of the first page, made once and kept."""
+    book = get_book(book_id, session)
+    path = cover_path(book)
+    if not path.exists():
+        try:
+            path.write_bytes(pdf_service.render_page_width_png(book_path(book), 1, COVER_WIDTH))
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(404, "No cover for this book.") from exc
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=604800"})
 
 
 @router.get("/{book_id}/pages/{page}/text")

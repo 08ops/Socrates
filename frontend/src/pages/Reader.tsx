@@ -58,12 +58,14 @@ interface SnipState {
 
 export default function Reader({
   bookId,
+  initialTab,
   dark,
   onToggleTheme,
   onBack,
   onOpenSettings,
 }: {
   bookId: number
+  initialTab?: 'study'
   dark: boolean
   onToggleTheme: () => void
   onBack: () => void
@@ -81,7 +83,7 @@ export default function Reader({
   const [snipState, setSnipState] = useState<SnipState | null>(null)
   const [selection, setSelection] = useState<SelectionInfo | null>(null)
   const [request, setRequest] = useState<AskRequest | null>(null)
-  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>('socrates')
+  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>(initialTab ?? 'socrates')
   const [due, setDue] = useState(0)
   const [notesDot, setNotesDot] = useState(false)
   const [showOutline, setShowOutline] = useState(() => localStorage.getItem('socrates-outline') !== '0')

@@ -16,6 +16,9 @@ def test_end_to_end_without_ai(client, sample_pdf):
     assert [c["title"] for c in chapters][:2] == ["Chapter 1", "Section 1.1"]
 
     assert client.get(f"/api/books/{book['id']}/file").content[:4] == b"%PDF"
+    cover = client.get(f"/api/books/{book['id']}/cover")
+    assert cover.status_code == 200 and cover.content[:4] == b"\x89PNG"
+    assert client.get(f"/api/books/{book['id']}/cover").content == cover.content  # made once, then kept
     assert "Page 3: photosynthesis" in client.get(f"/api/books/{book['id']}/pages/3/text").json()["text"]
     assert client.get(f"/api/books/{book['id']}/pages/99/text").status_code == 404
 
