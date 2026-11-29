@@ -18,6 +18,7 @@ def _status(fresh: bool = False) -> dict:
         "key_hint": f"…{key[-4:]}" if len(key) >= 8 else "",
         "model": config.get_model(),
         "deep_model": config.get_deep_model(),
+        "backup_models": config.get_backup_models(),
         "local": {
             **local.status(fresh=fresh),
             "url": config.get_ollama_url(),
@@ -36,6 +37,7 @@ class SettingsIn(BaseModel):
     api_key: str | None = None
     model: str | None = None
     deep_model: str | None = None  # "" turns the deep model off
+    backup_models: list[str] | None = None  # [] turns the backups off
     local_model: str | None = None
     ollama_url: str | None = None
     local_easy: bool | None = None

@@ -2,7 +2,8 @@
 
 Settings come from, in order of priority:
   1. data/settings.json  (written by the in-app Settings dialog)
-  2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL, OLLAMA_URL, OLLAMA_MODEL)
+  2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL, GEMINI_DEEP_MODEL,
+     GEMINI_BACKUP_MODELS, OLLAMA_URL, OLLAMA_MODEL)
 """
 from __future__ import annotations
 
@@ -25,6 +26,9 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # The "deep" model handles summaries, Socratic mode and snips. A smarter Flash is free (with a
 # small daily quota); with AI Pro API credits, pick a Pro model in Settings.
 DEFAULT_DEEP_MODEL = "gemini-3.6-flash"
+# Each Gemini model has its own free daily quota, so these step in (in order) when the ones above
+# are used up. Both were checked on the free tier in Nov 2026.
+DEFAULT_BACKUP_MODELS = ["gemini-2.5-flash", "gemini-4-hydrogen"]
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows that tries IPv6 first and is slower
 DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 
@@ -59,6 +63,20 @@ def get_deep_model() -> str:
     return os.environ.get("GEMINI_DEEP_MODEL", DEFAULT_DEEP_MODEL).strip()
 
 
+def _model_list(value: object) -> list[str]:
+    items = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else []
+    return [str(m).strip() for m in items if str(m).strip()]
+
+
+def get_backup_models() -> list[str]:
+    """Extra free Gemini models to try when the everyday model is used up. [] turns them off."""
+    data = _read_settings_file()
+    if "backup_models" in data:
+        return _model_list(data["backup_models"])
+    env = os.environ.get("GEMINI_BACKUP_MODELS")
+    return _model_list(env) if env is not None else list(DEFAULT_BACKUP_MODELS)
+
+
 def get_ollama_url() -> str:
     return (_read_settings_file().get("ollama_url") or os.environ.get("OLLAMA_URL") or DEFAULT_OLLAMA_URL).strip().rstrip("/")
 
@@ -73,10 +91,10 @@ def get_flag(name: str, default: bool = True) -> bool:
     return default if value is None else bool(value)
 
 
-def save_settings(**values: str | bool | None) -> None:
+def save_settings(**values: str | bool | list[str] | None) -> None:
     """Save the given settings; None means 'leave unchanged'."""
     data = _read_settings_file()
     for name, value in values.items():
         if value is not None:
-            data[name] = value.strip() if isinstance(value, str) else value
+            data[name] = value.strip() if isinstance(value, str) else _model_list(value) if isinstance(value, list) else value
     SETTINGS_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")

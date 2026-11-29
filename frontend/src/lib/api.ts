@@ -70,6 +70,7 @@ export interface Settings {
   key_hint: string
   model: string
   deep_model: string
+  backup_models: string[]
   local: LocalStatus
 }
 
@@ -77,6 +78,7 @@ export interface SettingsUpdate {
   api_key?: string
   model?: string
   deep_model?: string
+  backup_models?: string[]
   local_model?: string
   local_easy?: boolean
   local_fallback?: boolean

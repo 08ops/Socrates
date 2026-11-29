@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import httpx
 
 from .. import config
-from .gemini_service import AskInput, GeminiError, context_block, system_prompt, visible_prompt
+from .gemini_service import AskInput, GeminiError, chat_messages
 
 # Small local models have small context windows, so send less of the surrounding pages.
 LOCAL_PAGE_CHARS = 2500
@@ -84,15 +84,6 @@ class _ThinkFilter:
         return out
 
 
-def _messages(inp: AskInput) -> list[dict]:
-    messages = [{"role": "system", "content": system_prompt(inp)}]
-    for role, text in inp.history:
-        messages.append({"role": "assistant" if role == "model" else "user", "content": text})
-    user = "\n\n".join(x for x in (context_block(inp, LOCAL_PAGE_CHARS), visible_prompt(inp)) if x)
-    messages.append({"role": "user", "content": user})
-    return messages
-
-
 def _stream(url: str, body: dict) -> Iterator[str]:
     model = body["model"]
     with httpx.stream("POST", f"{url}/api/chat", json=body, timeout=httpx.Timeout(10.0, read=300.0)) as r:
@@ -122,7 +113,7 @@ def stream_answer(inp: AskInput) -> Iterator[str]:
     url = config.get_ollama_url()
     body = {
         "model": config.get_local_model(),
-        "messages": _messages(inp),
+        "messages": chat_messages(inp, LOCAL_PAGE_CHARS),
         "stream": True,
         "think": False,  # answer straight away; thinking is slow on a laptop GPU
         "options": {"temperature": 0.6, "num_ctx": NUM_CTX},

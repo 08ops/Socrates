@@ -14,6 +14,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
   const [deepModel, setDeepModel] = useState('')
+  const [backupModels, setBackupModels] = useState('')
   const [models, setModels] = useState<string[]>(SUGGESTED)
   const [localModel, setLocalModel] = useState('')
   const [easy, setEasy] = useState(true)
@@ -35,6 +36,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     setSettings(s)
     setModel(s.model)
     setDeepModel(s.deep_model)
+    setBackupModels(s.backup_models.join(', '))
     setLocalModel(s.local.model)
     setEasy(s.local.easy)
     setFallback(s.local.fallback)
@@ -64,6 +66,10 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
         ...(key.trim() ? { api_key: key.trim() } : {}),
         model: model.trim(),
         deep_model: deepModel.trim(),
+        backup_models: backupModels
+          .split(',')
+          .map((m) => m.trim())
+          .filter(Boolean),
         local_model: localModel.trim(),
         local_easy: easy,
         local_fallback: fallback,
@@ -150,9 +156,23 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             </span>
           </label>
         </div>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium">Backup models</span>
+          <input
+            className="input font-mono"
+            placeholder="Off"
+            value={backupModels}
+            onChange={(e) => setBackupModels(e.target.value)}
+          />
+          <span className="mt-1.5 block text-xs leading-relaxed text-muted">
+            Comma-separated, tried in order. Each Gemini model has its own free daily quota, so these keep answering after the
+            models above are used up.
+          </span>
+        </label>
         <p className="-mt-2 text-xs leading-relaxed text-muted">
-          If the deep model isn't on your plan or its quota runs out, the everyday model answers instead. Google AI Pro includes
-          monthly Gemini API credits that you can claim in AI Studio (it needs billing set up); with them, Pro models work here.
+          If a model isn't on your plan or its quota runs out, the next one answers instead: deep, then everyday, then the backups.
+          Google AI Pro includes monthly Gemini API credits that you can claim in AI Studio (it needs billing set up); with them,
+          Pro models work here.
           {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
         </p>
 

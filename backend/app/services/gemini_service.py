@@ -109,7 +109,8 @@ def _client() -> genai.Client:
     key = config.get_api_key()
     if not key:
         raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.", "no_key")
-    return genai.Client(api_key=key)
+    # v1beta: some models (e.g. gemini-2.5-flash) reject system instructions on the v1 API.
+    return genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
 
 
 def _friendly(exc: Exception, model: str | None = None) -> GeminiError:
@@ -140,7 +141,7 @@ def _friendly(exc: Exception, model: str | None = None) -> GeminiError:
         if code and code >= 500:
             return GeminiError(f"Gemini ({model}) is overloaded or having trouble right now. Please try again in a moment.", "unavailable")
         return GeminiError(f"Gemini error ({code}): {msg}")
-    if isinstance(exc, httpx.TimeoutException):
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)) or "timed out" in str(exc).lower():
         return GeminiError(f"Gemini ({model}) didn't respond in time. It may be busy; try again or pick another model in Settings.", "unavailable")
     if isinstance(exc, httpx.ConnectError):
         return GeminiError("Could not reach Gemini. Check your internet connection.", "offline")
@@ -181,6 +182,19 @@ def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
     chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
     body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:per_page_chars]}" for p, t in inp.context_pages if t.strip())
     return f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>" if body else ""
+
+
+def chat_messages(inp: AskInput, per_page_chars: int, history_chars: int = 4000) -> list[dict]:
+    """The question as OpenAI-style chat messages, for text-only models (Groq, local Qwen).
+
+    These models have tighter limits than Gemini, so book pages and old turns are trimmed.
+    """
+    messages = [{"role": "system", "content": system_prompt(inp)}]
+    for role, text in inp.history:
+        messages.append({"role": "assistant" if role == "model" else "user", "content": text[:history_chars]})
+    user = "\n\n".join(x for x in (context_block(inp, per_page_chars), visible_prompt(inp)) if x)
+    messages.append({"role": "user", "content": user})
+    return messages
 
 
 def _build_contents(inp: AskInput) -> list[types.Content]:
@@ -304,7 +318,7 @@ def list_models() -> list[dict]:
         for m in client.models.list():
             actions = getattr(m, "supported_actions", None) or []
             name = (m.name or "").removeprefix("models/")
-            if "generateContent" in actions and name.startswith("gemini") and not any(x in name for x in _NOT_FOR_TEXT):
+            if "generateContent" in actions and name.startswith(("gemini", "gemma")) and not any(x in name for x in _NOT_FOR_TEXT):
                 out.append({"name": name, "display_name": m.display_name or name})
         return sorted(out, key=lambda x: x["name"])
     except Exception as exc:  # noqa: BLE001

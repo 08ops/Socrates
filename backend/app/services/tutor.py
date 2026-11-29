@@ -1,16 +1,22 @@
-"""Decides who answers: the deep Gemini model, the everyday Gemini model, or local Qwen.
+"""Decides who answers a question, and who steps in when that one can't.
 
-- Easy text tasks (Define, Simplify) go to local Qwen when it is ready, to save Gemini's quota.
-- Deep tasks (summaries, Socratic mode, snips) go to the deep model (e.g. a Pro model).
-- Everything else goes to the everyday model.
-- Each step falls back to the next one: if the deep model isn't on your plan or its quota is used
-  up, the everyday model answers. If Gemini has no key or hits its limit, local Qwen answers
-  (text questions only: it can't see images, and summaries are too long for it).
+The chain, in order:
+1. Easy text tasks (Define, Simplify) go to local Qwen first when it is ready, to save Gemini's quota.
+2. Gemini: the deep model for deep tasks (summaries, Socratic mode, snips), then the everyday model,
+   then the backup models. Each Gemini model has its own free daily quota, so a used-up model just
+   hands over to the next one.
+3. Text questions only: local Qwen as the last resort (it can't see images, and summaries are too
+   long for it).
+
+A model that fails before it starts answering hands over to the next step, and the answer carries a
+note saying why. A model that ran out of quota or isn't on the plan is "parked" (skipped) for a
+while, so every question doesn't pay for a failed call first.
 """
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 from .. import config
 from . import gemini_service as gem
@@ -18,46 +24,55 @@ from . import local_service as local
 
 EASY_MODES = {"define", "simplify"}
 DEEP_MODES = {"socratic"}
-# Deep model problems that the everyday model can cover for.
-NEXT_MODEL_KINDS = {"rate_limit", "not_found", "denied", "unavailable"}
-# Gemini problems that local Qwen can cover for.
-LOCAL_KINDS = {"no_key", "rate_limit", "unavailable", "offline"}
-LOCAL_NOTES = {
-    "no_key": "No Gemini key is set, so local Qwen answered.",
-    "rate_limit": "Gemini's free limit was reached, so local Qwen answered.",
-    "unavailable": "Gemini isn't responding right now, so local Qwen answered.",
-    "offline": "Gemini can't be reached (are you offline?), so local Qwen answered.",
-}
-DEEP_REASONS = {
-    "rate_limit": "used up its quota for now",
+# Problems the next step in the chain can cover for. Anything else (a bad key, a bug) is shown as is.
+MOVE_ON_KINDS = {"no_key", "rate_limit", "not_found", "denied", "unavailable", "offline", "too_large", "local"}
+# Problems that last a while, so the model is skipped for that long.
+PARK_SECONDS = {"not_found": 3600, "denied": 3600, "unavailable": 300}
+REASONS = {
+    "rate_limit": "used up its free quota for now",
     "not_found": "isn't available to your key",
     "denied": "isn't included in your plan",
     "unavailable": "isn't responding right now",
+    "too_large": "can't take a question this long",
+    "local": "isn't working right now",
 }
-PARK_SECONDS = {"not_found": 3600, "denied": 3600, "unavailable": 600}
 
-# After the deep model fails, skip it for a while so every question doesn't pay for a failed call.
-_skip_until: dict[str, float] = {}
+_parked_until: dict[str, float] = {}
+
+
+@dataclass
+class Step:
+    family: str  # "gemini" | "local"
+    model: str  # what gets parked
+    label: str  # shown with the answer
+    name: str  # used in notes ("so <name> answered")
+    make: Callable[[], Iterator[str]]
+    ready: Callable[[], bool] = lambda: True  # checked only when the chain gets this far
 
 
 def reset_cooldowns() -> None:
     """Called when settings change, so a newly chosen model is tried straight away."""
-    _skip_until.clear()
+    _parked_until.clear()
 
 
 def _park(model: str, exc: gem.GeminiError) -> None:
     if exc.kind == "rate_limit":
         seconds = 3600 if exc.daily else 60
+    elif exc.kind in PARK_SECONDS:
+        seconds = PARK_SECONDS[exc.kind]
     else:
-        seconds = PARK_SECONDS.get(exc.kind, 600)
-    _skip_until[model] = time.monotonic() + seconds
+        return
+    _parked_until[model] = time.monotonic() + seconds
+
+
+def _is_parked(model: str) -> bool:
+    return time.monotonic() < _parked_until.get(model, 0)
 
 
 def gemini_models(deep: bool) -> list[str]:
     everyday, deep_model = config.get_model(), config.get_deep_model()
-    if deep and deep_model and deep_model != everyday and time.monotonic() >= _skip_until.get(deep_model, 0):
-        return [deep_model, everyday]
-    return [everyday]
+    chain = ([deep_model] if deep and deep_model else []) + [everyday] + config.get_backup_models()
+    return list(dict.fromkeys(m for m in chain if m))  # drop repeats, keep the order
 
 
 def is_deep(inp: gem.AskInput) -> bool:
@@ -68,48 +83,82 @@ def _local_ready() -> bool:
     return local.status()["ready"]
 
 
-def _run(models: list[str], make: Callable[[str], Iterator[str]], local_fallback: Callable[[], Iterator[str]] | None) -> Iterator[dict]:
-    note = None
-    for i, model in enumerate(models):
+def _gemini_steps(models: list[str], make: Callable[[str], Iterator[str]]) -> list[Step]:
+    return [Step("gemini", m, f"Gemini ({m})", m, lambda m=m: make(m)) for m in models]
+
+
+def _local_step(inp: gem.AskInput, check: bool = True) -> Step:
+    return Step(
+        "local",
+        "local",
+        local.label(),
+        "local Qwen",
+        lambda: local.stream_answer(inp),
+        (lambda: config.get_flag("local_fallback") and _local_ready()) if check else (lambda: True),
+    )
+
+
+def _reason(step: Step, exc: gem.GeminiError) -> str:
+    who = {"gemini": "Gemini", "local": "Local Qwen"}.get(step.family, step.family.title())
+    if exc.kind == "no_key":
+        return f"No {who} key is set"
+    if exc.kind == "offline":
+        return f"{who} can't be reached (are you offline?)"
+    if exc.kind == "rate_limit" and exc.not_free:
+        return f"{step.name} isn't on the free tier (it needs API credits)"
+    return f"{step.name} {REASONS.get(exc.kind, 'had a problem')}"
+
+
+def _run(steps: list[Step]) -> Iterator[dict]:
+    """Try each step in turn. Yields {"provider", "note"?} once, then {"t": text} pieces."""
+    # Parked steps go last: tried only if nothing else can answer (their quota may be back by now,
+    # and if not, the student sees the real reason instead of a vague one).
+    order = [s for s in steps if not _is_parked(s.model)] + [s for s in steps if _is_parked(s.model)]
+    failures: list[gem.GeminiError] = []
+    reasons: list[str] = []
+    dead: set[str] = set()  # families that can't work for this question (no key, offline)
+    for step in order:
+        if step.family in dead or not step.ready():
+            continue
         started = False
         try:
-            for piece in make(model):
+            for piece in step.make():
                 if not started:
                     started = True
-                    yield {"provider": f"Gemini ({model})", **({"note": note} if note else {})}
+                    note = {"note": f"{'; '.join(reasons)}, so {step.name} answered."} if reasons else {}
+                    yield {"provider": step.label, **note}
                 yield {"t": piece}
             return
         except gem.GeminiError as exc:
-            if started:
+            if started or exc.kind not in MOVE_ON_KINDS:
                 raise
-            if i < len(models) - 1 and exc.kind in NEXT_MODEL_KINDS:
-                _park(model, exc)
-                reason = "isn't on the free tier (it needs API credits)" if exc.not_free else DEEP_REASONS[exc.kind]
-                note = f"The deep model ({model}) {reason}, so {models[i + 1]} answered."
-                continue
-            if local_fallback and exc.kind in LOCAL_KINDS and config.get_flag("local_fallback") and _local_ready():
-                yield {"provider": local.label(), "note": LOCAL_NOTES[exc.kind]}
-                for piece in local_fallback():
-                    yield {"t": piece}
-                return
-            raise
+            _park(step.model, exc)
+            if exc.kind in ("no_key", "offline"):
+                dead.add(step.family)
+            failures.append(exc)
+            reasons.append(_reason(step, exc))
+    if len(failures) == 1:
+        raise failures[0]
+    if not failures:
+        raise gem.GeminiError("No AI is set up yet. Open Settings (gear icon) and add a free Gemini key.", "no_key")
+    hint = (
+        " Per-minute limits clear within a minute; daily limits reset at midnight Pacific time."
+        if any(f.kind == "rate_limit" for f in failures)
+        else " Please try again in a moment."
+    )
+    raise gem.GeminiError(f"No model could answer right now: {'; '.join(reasons)}.{hint}", failures[0].kind)
 
 
 def stream_answer(inp: gem.AskInput) -> Iterator[dict]:
     """Yields {"provider": name, "note"?: str} once, then {"t": text} pieces."""
     text_only = not inp.snip_png and not inp.context_images
+    easy_local = text_only and inp.mode in EASY_MODES and config.get_flag("local_easy") and _local_ready()
 
-    if text_only and inp.mode in EASY_MODES and config.get_flag("local_easy") and _local_ready():
-        yield {"provider": local.label()}
-        for piece in local.stream_answer(inp):
-            yield {"t": piece}
-        return
-
-    yield from _run(
-        gemini_models(is_deep(inp)),
-        lambda model: gem.stream_answer(inp, model),
-        (lambda: local.stream_answer(inp)) if text_only else None,
-    )
+    steps = [_local_step(inp, check=False)] if easy_local else []
+    steps += _gemini_steps(gemini_models(is_deep(inp)), lambda model: gem.stream_answer(inp, model))
+    if text_only and not easy_local:
+        steps.append(_local_step(inp))
+    yield from _run(steps)
 
 
 def stream_summary(
@@ -119,9 +168,10 @@ def stream_summary(
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
 ) -> Iterator[dict]:
-    """Summaries always want the deep model. Same events as stream_answer."""
+    """Summaries always want the deep model, and only Gemini can take a whole chapter."""
     yield from _run(
-        gemini_models(deep=True),
-        lambda model: gem.stream_summary(book_title, title, style, pages, page_images, model=model),
-        None,
+        _gemini_steps(
+            gemini_models(deep=True),
+            lambda model: gem.stream_summary(book_title, title, style, pages, page_images, model=model),
+        )
     )
