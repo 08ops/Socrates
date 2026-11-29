@@ -13,6 +13,7 @@ import {
   Heading3,
   ImagePlus,
   Italic,
+  LayoutTemplate,
   List,
   ListOrdered,
   Loader2,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, type Notebook as NotebookT } from '../lib/api'
+import { renderTemplate, TEMPLATES } from '../lib/templates'
 import { useToast } from './Toast'
 
 export interface NotebookHandle {
@@ -34,7 +36,7 @@ export interface NotebookHandle {
 
 type SaveState = 'saved' | 'saving' | 'dirty' | 'error'
 
-export default function Notebook({ ref, bookId }: { ref?: Ref<NotebookHandle>; bookId: number }) {
+export default function Notebook({ ref, bookId, bookTitle }: { ref?: Ref<NotebookHandle>; bookId: number; bookTitle: string }) {
   const [nb, setNb] = useState<NotebookT | null>(null)
   const toast = useToast()
   useEffect(() => {
@@ -47,14 +49,15 @@ export default function Notebook({ ref, bookId }: { ref?: Ref<NotebookHandle>; b
         <Loader2 className="animate-spin" size={18} />
       </div>
     )
-  return <NotebookEditor ref={ref} nb={nb} />
+  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} />
 }
 
-function NotebookEditor({ ref, nb }: { ref?: Ref<NotebookHandle>; nb: NotebookT }) {
+function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string }) {
   const toast = useToast()
   const [title, setTitle] = useState(nb.title)
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [exportOpen, setExportOpen] = useState(false)
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<{ title?: string; content?: unknown }>({})
   const scrollBox = useRef<HTMLDivElement>(null)
@@ -165,6 +168,19 @@ function NotebookEditor({ ref, nb }: { ref?: Ref<NotebookHandle>; nb: NotebookT 
     [appendAtEnd],
   )
 
+  // Insert at the cursor if the student has placed one, otherwise at the end.
+  const insertTemplate = (id: string) => {
+    setTemplatesOpen(false)
+    const t = TEMPLATES.find((x) => x.id === id)
+    if (!t || !editor) return
+    const html = renderTemplate(t, bookTitle)
+    if (editor.isEmpty || editor.state.selection.from <= 1) appendAtEnd(html)
+    else {
+      editor.chain().focus().insertContent(html).run()
+      schedule({ content: editor.getJSON() })
+    }
+  }
+
   const download = async (format: 'pdf' | 'docx') => {
     setExportOpen(false)
     await flush()
@@ -189,6 +205,25 @@ function NotebookEditor({ ref, nb }: { ref?: Ref<NotebookHandle>; nb: NotebookT 
           aria-label="Notebook title"
         />
         <SaveBadge state={saveState} onRetry={flush} />
+        <div className="relative">
+          <button className="btn-icon" onClick={() => setTemplatesOpen((o) => !o)} title="Insert a note template">
+            <LayoutTemplate size={15} />
+          </button>
+          {templatesOpen && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setTemplatesOpen(false)} />
+              <div className="absolute right-0 z-30 mt-1 w-72 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-xl">
+                <div className="px-3 pt-1.5 pb-1 text-xs font-semibold text-muted">Insert a template</div>
+                {TEMPLATES.map((t) => (
+                  <button key={t.id} className="block w-full px-3 py-1.5 text-left hover:bg-sunken" onClick={() => insertTemplate(t.id)}>
+                    <span className="block text-sm">{t.label}</span>
+                    <span className="block text-xs text-muted">{t.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         <div className="relative">
           <button className="btn py-1" onClick={() => setExportOpen((o) => !o)}>
             <Download size={14} /> Export

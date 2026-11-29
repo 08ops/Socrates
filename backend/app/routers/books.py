@@ -108,6 +108,15 @@ def book_file(book_id: int, session: Session = Depends(get_session)) -> FileResp
     return FileResponse(book_path(book), media_type="application/pdf")
 
 
+@router.get("/{book_id}/pages/{page}/text")
+def page_text(book_id: int, page: int, session: Session = Depends(get_session)) -> dict:
+    """The text of one page (for reading aloud)."""
+    book = get_book(book_id, session)
+    if page < 1 or page > book.page_count:
+        raise HTTPException(404, "There is no such page.")
+    return {"page": page, "text": pdf_service.page_text(book_path(book), page)}
+
+
 @router.get("/{book_id}/chapters")
 def list_chapters(book_id: int, session: Session = Depends(get_session)) -> list[dict]:
     get_book(book_id, session)

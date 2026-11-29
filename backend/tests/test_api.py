@@ -9,6 +9,8 @@ def test_end_to_end_without_ai(client, sample_pdf):
     assert [c["title"] for c in chapters][:2] == ["Chapter 1", "Section 1.1"]
 
     assert client.get(f"/api/books/{book['id']}/file").content[:4] == b"%PDF"
+    assert "Page 3: photosynthesis" in client.get(f"/api/books/{book['id']}/pages/3/text").json()["text"]
+    assert client.get(f"/api/books/{book['id']}/pages/99/text").status_code == 404
 
     snip = client.post(f"/api/books/{book['id']}/snip", json={"page": 2, "x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.5}).json()
     assert client.get(snip["url"]).status_code == 200

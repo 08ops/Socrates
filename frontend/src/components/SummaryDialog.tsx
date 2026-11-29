@@ -2,6 +2,8 @@ import { Check, Copy, Loader2, NotebookPen, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { streamPost, type Book, type Chapter, type SummaryStyle } from '../lib/api'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { markdownToSpeech } from '../lib/speech'
+import ListenButton from './ListenButton'
 import Markdown from './Markdown'
 import Modal from './Modal'
 import { useToast } from './Toast'
@@ -128,6 +130,7 @@ export default function SummaryDialog({
           <button className="btn" onClick={() => navigator.clipboard.writeText(text).then(() => toast('Copied'))} disabled={!text || busy}>
             <Copy size={14} /> Copy
           </button>
+          <ListenButton className="btn" size={14} id={`summary-${chapter.id}`} text={() => markdownToSpeech(text)} label="Listen" disabled={!text || busy} />
           <button className="btn-primary" onClick={insert} disabled={state !== 'done' || inserted}>
             {inserted ? <Check size={14} /> : <NotebookPen size={14} />} {inserted ? 'Added to notes' : 'Add to notes'}
           </button>

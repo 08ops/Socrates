@@ -138,6 +138,7 @@ export const api = {
     request<Book>(`/api/books/${id}`, json('PATCH', patch)),
   deleteBook: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
   fileUrl: (id: number) => `/api/books/${id}/file`,
+  pageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/books/${id}/pages/${page}/text`),
 
   chapters: (id: number) => request<Chapter[]>(`/api/books/${id}/chapters`),
   addChapter: (id: number, c: { title: string; start_page: number; end_page: number }) =>

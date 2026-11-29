@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   BookA,
   GraduationCap,
+  Headphones,
   Lightbulb,
   Loader2,
   MessageCircle,
@@ -15,6 +16,7 @@ import {
   Smile,
   Sun,
   SunMoon,
+  Volume2,
   X,
   ZoomIn,
   ZoomOut,
@@ -28,6 +30,10 @@ import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Mode, type Snip } from '../lib/api'
 import { escapeHtml } from '../lib/markdown'
+import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
+
+// Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
+const MAX_SILENT_PAGES = 5
 
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]
 
@@ -106,6 +112,48 @@ export default function Reader({
 
   const jump = useCallback((p: number) => viewer.current?.scrollToPage(p, false), [])
 
+  // ---- read the book aloud, page after page, turning pages as it goes
+  const speaking = useSpeaking()
+  const readingBook = speaking?.startsWith('book-') ?? false
+  const readToken = useRef(0)
+  const readFrom = useCallback(
+    async (p: number, silent = 0) => {
+      if (!book) return
+      const token = ++readToken.current
+      try {
+        const { text } = await api.pageText(bookId, p)
+        if (token !== readToken.current) return // stopped while loading
+        const clean = pdfTextToSpeech(text)
+        if (clean.length < 20) {
+          if (p < book.page_count && silent < MAX_SILENT_PAGES) return readFrom(p + 1, silent + 1)
+          stopSpeaking()
+          toast(book.has_text ? 'Nothing more to read here.' : 'This book is scanned, so there is no text to read aloud.')
+          return
+        }
+        jump(p)
+        speak(`book-${p}`, clean, () => {
+          if (p < book.page_count) readFrom(p + 1)
+        })
+      } catch (e) {
+        toast((e as Error).message, 'error')
+      }
+    },
+    [book, bookId, jump, toast],
+  )
+  const toggleReadAloud = () => {
+    if (readingBook) {
+      readToken.current++
+      stopSpeaking()
+    } else readFrom(page)
+  }
+  useEffect(
+    () => () => {
+      readToken.current++
+      stopSpeaking()
+    },
+    [],
+  )
+
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {
       notebook.current?.insertHtml(html)
@@ -122,9 +170,12 @@ export default function Reader({
   }
 
   // ---- selection toolbar
-  const onSelectionAction = (mode: Mode | 'quote') => {
+  const onSelectionAction = (mode: Mode | 'quote' | 'listen') => {
     if (!selection || !book) return
-    if (mode === 'quote') {
+    if (mode === 'listen') {
+      readToken.current++
+      speak('selection', selection.text)
+    } else if (mode === 'quote') {
       addToNotes(`<blockquote><p>${escapeHtml(selection.text)}</p></blockquote><p><em>${escapeHtml(book.title)}, p. ${selection.page}</em></p>`, 'Quote added to notes')
     } else {
       ask(mode, selection.page, { selection: selection.text })
@@ -274,6 +325,15 @@ export default function Reader({
         >
           <Scissors size={16} />
         </button>
+        {speechSupported && (
+          <button
+            className={`btn-icon ${readingBook ? 'active' : ''}`}
+            onClick={toggleReadAloud}
+            title={readingBook ? 'Stop reading aloud' : 'Read the book aloud from this page'}
+          >
+            <Headphones size={16} />
+          </button>
+        )}
         {dark && (
           <button className={`btn-icon ${invert ? 'active' : ''}`} onClick={() => setInvert((v) => !v)} title="Dark pages">
             <SunMoon size={16} />
@@ -337,6 +397,9 @@ export default function Reader({
                 <BarButton icon={<MessageCircle size={14} />} label="Ask…" onClick={() => onSelectionAction('ask')} />
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
                 <BarButton icon={<Quote size={14} />} label="Quote" title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />
+                {speechSupported && (
+                  <BarButton icon={<Volume2 size={14} />} label="Listen" title="Read the selection aloud" onClick={() => onSelectionAction('listen')} />
+                )}
               </FloatingBar>
             )}
             {snipState && (
@@ -360,7 +423,7 @@ export default function Reader({
             <SocratesPanel book={book} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
-            <Notebook ref={notebook} bookId={bookId} />
+            <Notebook ref={notebook} bookId={bookId} bookTitle={book.title} />
           </div>
         </aside>
       </div>

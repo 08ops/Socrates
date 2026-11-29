@@ -18,6 +18,8 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, streamPost, type Book, type ChatMessage, type Mode, type Snip } from '../lib/api'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { markdownToSpeech } from '../lib/speech'
+import ListenButton from './ListenButton'
 import Markdown from './Markdown'
 import { useToast } from './Toast'
 
@@ -220,6 +222,7 @@ export default function SocratesPanel({
                       {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
                     </button>
                     <CopyButton text={m.content} />
+                    <ListenButton id={`msg-${m.id}`} text={() => markdownToSpeech(m.content)} />
                     {m.provider && (
                       <span className="ml-auto truncate pl-2 text-[11px] text-muted" title="The model that wrote this answer">
                         {m.provider}

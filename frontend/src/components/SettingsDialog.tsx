@@ -1,6 +1,7 @@
-import { Cpu, Download, ExternalLink, KeyRound, Loader2, Pause, RefreshCw, Zap } from 'lucide-react'
+import { Cpu, Download, ExternalLink, KeyRound, Loader2, Pause, RefreshCw, Volume2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, type LocalStatus, type ModelDownload, type Settings } from '../lib/api'
+import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 import Modal from './Modal'
 import { useToast } from './Toast'
 
@@ -277,6 +278,8 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             </span>
           </label>
         </div>
+
+        {speechSupported && <ReadAloudSettings />}
       </div>
     </Modal>
   )
@@ -309,6 +312,63 @@ function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
       ● Not set up yet. Two free downloads: {ollama} (about 2 GB, the program that runs it) and the model below. Do them in any
       order. Until then, Gemini and Groq answer everything.
     </p>
+  )
+}
+
+/** Voice and speed for reading aloud. Saved on this computer straight away (not with the Save button). */
+function ReadAloudSettings() {
+  const [voiceList, setVoiceList] = useState<SpeechSynthesisVoice[]>(listVoices)
+  const [voice, setVoice] = useState(() => speechSettings().voice)
+  const [rate, setRate] = useState(() => speechSettings().rate)
+
+  // Browsers load their voices a moment after the page.
+  useEffect(() => {
+    const load = () => setVoiceList(listVoices())
+    window.speechSynthesis.addEventListener('voiceschanged', load)
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', load)
+  }, [])
+
+  const update = (next: { voice?: string; rate?: number }) => {
+    const s = { voice: next.voice ?? voice, rate: next.rate ?? rate }
+    setVoice(s.voice)
+    setRate(s.rate)
+    saveSpeechSettings(s)
+  }
+
+  return (
+    <div className="rounded-lg border border-line p-3.5">
+      <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+        <Volume2 size={14} /> Read aloud <span className="font-normal text-muted">(free, uses this computer's voices)</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[1fr_11rem_auto] sm:items-end">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium">Voice</span>
+          <select className="input py-1.5" value={voice} onChange={(e) => update({ voice: e.target.value })}>
+            <option value="">System default</option>
+            {voiceList.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium">Speed: {rate.toFixed(1)}×</span>
+          <input
+            type="range"
+            min={0.6}
+            max={1.8}
+            step={0.1}
+            value={rate}
+            onChange={(e) => update({ rate: Number(e.target.value) })}
+            className="w-full accent-[var(--accent)]"
+          />
+        </label>
+        <button className="btn" onClick={() => speak('settings-test', 'This is how Socrates will read your book to you.')}>
+          Test
+        </button>
+      </div>
+    </div>
   )
 }
 
