@@ -67,6 +67,12 @@ MODE_INSTRUCTIONS = {
         "explanation, an example, and 2-4 related terms the student should know."
     ),
     "ask": "Answer the student's question, using the passage and book context where relevant.",
+    "book": (
+        "Answer the question from the pages below, which were found by searching the whole book. "
+        "After each point, cite the page it comes from like this: (p. 12). If these pages don't answer the "
+        "question, say so plainly and suggest what to look up instead; don't fill the gap from memory "
+        "without saying that you are."
+    ),
 }
 
 SUMMARY_STYLES = {
@@ -181,6 +187,9 @@ def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
     first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
     chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
     body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:per_page_chars]}" for p, t in inp.context_pages if t.strip())
+    if inp.mode == "book":
+        found = ", ".join(str(p) for p, _t in inp.context_pages)
+        return f"[Pages found by searching the whole book: {found}]\n<<<\n{body}\n>>>" if body else ""
     return f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>" if body else ""
 
 

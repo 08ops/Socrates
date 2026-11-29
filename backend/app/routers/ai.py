@@ -13,13 +13,14 @@ from ..config import IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Summary
 from ..services import gemini_service as gem
-from ..services import pdf_service, tutor
+from ..services import pdf_service, search_service, tutor
 from .books import book_path, get_book
 
 router = APIRouter(prefix="/api/books", tags=["ai"])
 
 HISTORY_LIMIT = 12
 MODES = set(gem.MODE_INSTRUCTIONS)
+BOOK_PAGES = 6  # pages sent with a whole-book question
 
 
 def sse(payload: dict) -> str:
@@ -96,12 +97,24 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     page = max(1, min(book.page_count, body.page or book.last_page))
     path = book_path(book)
     chapter = chapter_for_page(session, book_id, page)
-    context_pages = pdf_service.range_text(path, page - 1, page + 1)
     context_images: list[tuple[int, bytes]] = []
-    current_text = next((t for p, t in context_pages if p == page), "")
-    if len(current_text.strip()) < pdf_service.MIN_TEXT_CHARS:
-        # Scanned page: let Gemini look at the page itself.
-        context_images.append((page, pdf_service.render_page_png(path, page, zoom=1.5)))
+    if mode == "book":
+        # Search the whole book and send only the best-matching pages.
+        if not body.question.strip():
+            raise HTTPException(400, "Type a question to search the whole book.")
+        if not search_service.ensure_indexed(engine, book_id, path):
+            raise HTTPException(400, "This book is scanned (no text layer), so it can't be searched. Ask about a page instead.")
+        found = search_service.best_pages(engine, book_id, f"{body.question} {body.selection}", k=BOOK_PAGES)
+        if not found:
+            raise HTTPException(400, "None of those words appear in the book. Try other words, or ask about the current page.")
+        context_pages = [(p, pdf_service.page_text(path, p)) for p in found]
+        chapter = None
+    else:
+        context_pages = pdf_service.range_text(path, page - 1, page + 1)
+        current_text = next((t for p, t in context_pages if p == page), "")
+        if len(current_text.strip()) < pdf_service.MIN_TEXT_CHARS:
+            # Scanned page: let Gemini look at the page itself.
+            context_images.append((page, pdf_service.render_page_png(path, page, zoom=1.5)))
 
     inp = gem.AskInput(
         mode=mode,

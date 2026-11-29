@@ -10,8 +10,11 @@ engine = create_engine(f"sqlite:///{DB_PATH}", connect_args={"check_same_thread"
 def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
+    from .services import search_service
+
     SQLModel.metadata.create_all(engine)
     _add_missing_columns()
+    search_service.init(engine)
 
 
 # Columns added after v1. create_all() only makes new tables, so older databases get them here.

@@ -9,9 +9,9 @@ from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
 from ..config import BOOKS_DIR, IMAGES_DIR
-from ..db import get_session
+from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Highlight, Notebook, Summary, now
-from ..services import pdf_service
+from ..services import pdf_service, search_service
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -57,6 +57,10 @@ async def upload_book(file: UploadFile = File(...), session: Session = Depends(g
         session.add(Chapter(book_id=book.id, title=ch.title, level=ch.level, start_page=ch.start_page, end_page=ch.end_page, order=i))
     session.commit()
     session.refresh(book)
+    try:
+        search_service.index_book(engine, book.id, dest)
+    except Exception:  # noqa: BLE001 - search is built again on first use
+        pass
     return book
 
 
@@ -95,6 +99,7 @@ def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
         session.exec(delete(model).where(model.book_id == book_id))  # type: ignore[attr-defined]
     session.delete(book)
     session.commit()
+    search_service.drop_book(engine, book_id)
     try:
         book_path(book).unlink(missing_ok=True)
     except OSError:
@@ -115,6 +120,14 @@ def page_text(book_id: int, page: int, session: Session = Depends(get_session)) 
     if page < 1 or page > book.page_count:
         raise HTTPException(404, "There is no such page.")
     return {"page": page, "text": pdf_service.page_text(book_path(book), page)}
+
+
+@router.get("/{book_id}/search")
+def search_book(book_id: int, q: str = "", session: Session = Depends(get_session)) -> dict:
+    """Find words anywhere in the book. Matches are marked [[like this]] in the snippets."""
+    book = get_book(book_id, session)
+    pages = search_service.ensure_indexed(engine, book_id, book_path(book))
+    return {"results": search_service.search(engine, book_id, q) if q.strip() else [], "searchable_pages": pages}
 
 
 @router.get("/{book_id}/chapters")

@@ -14,6 +14,7 @@ import {
   PanelRight,
   Quote,
   Scissors,
+  Search,
   Settings as SettingsIcon,
   Smile,
   Sun,
@@ -29,6 +30,7 @@ import ChapterList from '../components/ChapterList'
 import HighlightList from '../components/HighlightList'
 import Notebook, { type NotebookHandle } from '../components/Notebook'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
+import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
@@ -82,7 +84,7 @@ export default function Reader({
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
-  const [sideTab, setSideTab] = useState<'contents' | 'highlights'>('contents')
+  const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>('contents')
   const saveTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -197,7 +199,7 @@ export default function Reader({
     setHlHit(null)
   }
 
-  const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip }) => {
+  const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip; question?: string }) => {
     setRequest({ key: Date.now(), mode, page: p, ...extra, autoSend: mode !== 'ask' })
     setTab('socrates')
     setShowPanel(true)
@@ -261,6 +263,10 @@ export default function Reader({
       if ((e.key === 'h' || e.key === 'H') && selection) {
         e.preventDefault()
         onSelectionAction('highlight')
+      } else if (e.key === '/') {
+        e.preventDefault()
+        setShowOutline(true)
+        setSideTab('search')
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault()
         setSnipState(null)
@@ -402,6 +408,7 @@ export default function Reader({
                 label={highlights.length ? `Highlights ${highlights.length}` : 'Highlights'}
                 small
               />
+              <TabButton active={sideTab === 'search'} onClick={() => setSideTab('search')} icon={<Search size={14} />} label="Search" small />
             </div>
             <div className="min-h-0 flex-1">
               {sideTab === 'contents' ? (
@@ -421,12 +428,14 @@ export default function Reader({
                     setChapters((cs) => cs.filter((x) => x.id !== c.id))
                   }}
                 />
-              ) : (
+              ) : sideTab === 'highlights' ? (
                 <HighlightList
                   highlights={highlights}
                   onJump={(h) => viewer.current?.scrollToPage(h.page, true)}
                   onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
                 />
+              ) : (
+                <SearchPanel bookId={bookId} onJump={jump} onAskBook={(q) => ask('book', page, { question: q })} />
               )}
             </div>
           </aside>

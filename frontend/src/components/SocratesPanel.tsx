@@ -4,6 +4,7 @@ import {
   Copy,
   GraduationCap,
   Highlighter,
+  Library,
   Lightbulb,
   Loader2,
   MessageCircle,
@@ -29,6 +30,7 @@ export interface AskRequest {
   page: number
   selection?: string
   snip?: Snip
+  question?: string
   autoSend: boolean
 }
 
@@ -44,6 +46,7 @@ export const MODES: { id: Mode; label: string; icon: ReactNode; hint: string }[]
   { id: 'simplify', label: 'Simplify', icon: <Smile size={13} />, hint: "Explain like I'm 12" },
   { id: 'socratic', label: 'Socratic', icon: <GraduationCap size={13} />, hint: 'Guides you with questions instead of answers' },
   { id: 'define', label: 'Define', icon: <BookA size={13} />, hint: 'Define a term in this book’s context' },
+  { id: 'book', label: 'Whole book', icon: <Library size={13} />, hint: 'Searches the whole book and answers with page references' },
 ]
 const modeLabel = (m: Mode | null) => MODES.find((x) => x.id === m)?.label ?? 'Ask'
 
@@ -173,11 +176,13 @@ export default function SocratesPanel({
   useEffect(() => {
     if (!request || request.key === lastRequest.current) return
     lastRequest.current = request.key
-    const att: Attachment = { page: request.page, selection: request.selection, snip: request.snip }
+    const att: Attachment | null =
+      request.selection || request.snip ? { page: request.page, selection: request.selection, snip: request.snip } : null
     setMode(request.mode)
-    if (request.autoSend) send(request.mode, '', att)
+    if (request.autoSend) send(request.mode, request.question ?? '', att)
     else {
       setAttachment(att)
+      if (request.question) setInput(request.question)
       requestAnimationFrame(() => textarea.current?.focus())
     }
   }, [request, send])
@@ -216,7 +221,7 @@ export default function SocratesPanel({
                 <UserTurn key={m.id} m={m} onJump={onJump} />
               ) : (
                 <div key={m.id} className="group">
-                  <Markdown text={m.content} />
+                  <Markdown text={m.content} onPage={onJump} />
                   <div className="mt-2 flex items-center gap-1 opacity-70 transition group-hover:opacity-100">
                     <button className="btn py-0.5 text-xs" onClick={() => addToNotes(m)} disabled={added.has(m.id)}>
                       {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
@@ -235,7 +240,7 @@ export default function SocratesPanel({
             {busy && (
               <div>
                 {streamText ? (
-                  <Markdown text={streamText} />
+                  <Markdown text={streamText} onPage={onJump} />
                 ) : (
                   <div className="flex items-center gap-2 text-sm text-muted">
                     <Loader2 size={14} className="animate-spin" />{' '}
@@ -261,6 +266,9 @@ export default function SocratesPanel({
         </div>
         {mode === 'socratic' && (
           <p className="mb-2 text-xs text-muted">Socratic mode: Socrates guides you with questions. Answer in your own words; it’s fine to be unsure.</p>
+        )}
+        {mode === 'book' && (
+          <p className="mb-2 text-xs text-muted">Whole book: Socrates searches every page for your question and answers from the best matches, with page references you can click.</p>
         )}
         {attachment && (
           <div className="mb-2 flex items-start gap-2 rounded-md border border-line bg-paper p-2 text-xs">
@@ -295,7 +303,13 @@ export default function SocratesPanel({
             }}
             rows={1}
             placeholder={
-              mode === 'socratic' && messages.length ? 'Your answer…' : attachment ? 'Add a question (optional)…' : `Ask about page ${page}…`
+              mode === 'socratic' && messages.length
+                ? 'Your answer…'
+                : mode === 'book'
+                  ? 'Ask anything about the whole book…'
+                  : attachment
+                    ? 'Add a question (optional)…'
+                    : `Ask about page ${page}…`
             }
             className="input max-h-40 min-h-[38px] resize-none py-2"
           />
@@ -319,7 +333,7 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
     <div className="rounded-lg border-l-[3px] border-accent bg-accent-soft/60 px-3 py-2 text-sm">
       <div className="mb-1 flex items-center gap-2 text-xs text-muted">
         <span className="font-semibold text-accent">{modeLabel(m.mode)}</span>
-        {m.page && (
+        {m.page && m.mode !== 'book' && (
           <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
             p. {m.page}
           </button>

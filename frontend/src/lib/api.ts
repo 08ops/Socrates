@@ -20,7 +20,12 @@ export interface Chapter {
   has_summary?: boolean
 }
 
-export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask'
+export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'book'
+
+export interface SearchHit {
+  page: number
+  snippet: string // matches are marked [[like this]]
+}
 
 export interface ChatMessage {
   id: number
@@ -152,6 +157,8 @@ export const api = {
   deleteBook: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
   fileUrl: (id: number) => `/api/books/${id}/file`,
   pageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/books/${id}/pages/${page}/text`),
+  search: (id: number, q: string, signal?: AbortSignal) =>
+    request<{ results: SearchHit[]; searchable_pages: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
 
   chapters: (id: number) => request<Chapter[]>(`/api/books/${id}/chapters`),
   addChapter: (id: number, c: { title: string; start_page: number; end_page: number }) =>
