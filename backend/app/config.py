@@ -26,7 +26,7 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # small daily quota); with AI Pro API credits, pick a Pro model in Settings.
 DEFAULT_DEEP_MODEL = "gemini-3.6-flash"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows that tries IPv6 first and is slower
-DEFAULT_LOCAL_MODEL = "qwen3:4b"
+DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 
 load_dotenv(ROOT_DIR / ".env")
 

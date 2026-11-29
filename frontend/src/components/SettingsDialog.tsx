@@ -6,7 +6,7 @@ import { useToast } from './Toast'
 
 const SUGGESTED = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.1-flash-lite']
 // Sizes that suit a laptop GPU. 4b is a good balance on a 6 GB card.
-const LOCAL_SUGGESTED = ['qwen3:4b', 'qwen3:1.7b', 'qwen3:8b']
+const LOCAL_SUGGESTED = ['qwen3.5:4b', 'qwen3:4b', 'qwen3:1.7b']
 
 export default function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (s: Settings) => void }) {
   const toast = useToast()
