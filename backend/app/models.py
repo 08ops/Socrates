@@ -69,6 +69,58 @@ class Highlight(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class Card(SQLModel, table=True):
+    """A flashcard (kind "card") or a glossary term (kind "term": front = term, back = definition).
+
+    Both are reviewed with spaced repetition. Times are Unix timestamps (seconds).
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = Field(default=None, index=True)
+    kind: str = "card"
+    front: str
+    back: str
+    page: Optional[int] = None
+    ease: float = 2.5
+    interval: float = 0.0  # days until the next review
+    reps: int = 0  # successful reviews in a row
+    lapses: int = 0  # times forgotten
+    due: float = 0.0
+    last_reviewed: Optional[float] = None
+    created_at: datetime = Field(default_factory=now)
+
+
+class QuizQuestion(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = Field(default=None, index=True)
+    question: str
+    options: str  # JSON list of strings
+    answer: int  # index into options
+    explanation: str = ""
+    page: Optional[int] = None
+
+
+class QuizAttempt(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = None
+    score: int
+    total: int
+    created_at: datetime = Field(default_factory=now)
+
+
+class ReviewLog(SQLModel, table=True):
+    """One flashcard review, for the progress dashboard."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True)
+    card_id: int
+    grade: int  # 0 again, 1 hard, 2 good, 3 easy
+    at: float  # Unix timestamp
+
+
 class Summary(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     book_id: int = Field(index=True, foreign_key="book.id")

@@ -1,12 +1,14 @@
-"""Talking to Gemini: tutor prompts, streaming answers, chapter summaries."""
+"""Talking to Gemini: tutor prompts, streaming answers, chapter summaries, study sets."""
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import httpx
 from google import genai
 from google.genai import errors, types
+from pydantic import BaseModel, ValidationError
 
 from .. import config
 
@@ -312,6 +314,124 @@ def stream_summary(
         for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
             if chunk.text:
                 yield chunk.text
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc, model) from exc
+
+
+# --------------------------------------------------------------------------- study sets
+STUDY_SYSTEM = """You are Socrates, making study materials for a student reading "{book}".
+Base everything strictly on the pages provided; never add facts that are not in them.
+Write maths in LaTeX ($...$). Keep answers short and precise."""
+STUDY_MAX_CHARS = 120_000  # ~30k tokens of chapter text per request
+
+
+class StudyCard(BaseModel):
+    front: str
+    back: str
+    page: int | None = None
+
+
+class StudyQuestion(BaseModel):
+    question: str
+    options: list[str]
+    answer: int
+    explanation: str = ""
+    page: int | None = None
+
+
+class StudyTerm(BaseModel):
+    term: str
+    definition: str
+    page: int | None = None
+
+
+class StudySet(BaseModel):
+    cards: list[StudyCard] = []
+    quiz: list[StudyQuestion] = []
+    glossary: list[StudyTerm] = []
+
+
+def study_counts(pages: int) -> tuple[int, int, int]:
+    """How many cards, quiz questions and glossary terms to ask for, by chapter length."""
+    return max(6, min(20, round(pages * 1.5))), max(5, min(12, pages)), 15
+
+
+def _fit_pages(pages: list[tuple[int, str]], limit: int = STUDY_MAX_CHARS) -> list[tuple[int, str]]:
+    """Trim every page by the same share so a long chapter fits in one request."""
+    total = sum(len(t) for _p, t in pages)
+    if total <= limit:
+        return pages
+    share = limit / total
+    return [(p, t[: int(len(t) * share)]) for p, t in pages]
+
+
+def parse_study_set(raw: str) -> StudySet:
+    """Read the model's JSON, dropping anything malformed instead of failing the whole set."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
+    try:
+        data = StudySet.model_validate_json(raw)
+    except ValidationError as exc:
+        raise GeminiError("The AI's study set came back garbled. Please try again.") from exc
+    seen: set[str] = set()
+
+    def fresh(key: str) -> bool:
+        k = re.sub(r"\W+", " ", key.lower()).strip()
+        if not k or k in seen:
+            return False
+        seen.add(k)
+        return True
+
+    data.cards = [c for c in data.cards if c.back.strip() and fresh(c.front)]
+    data.quiz = [
+        q for q in data.quiz if 2 <= len(q.options) <= 6 and 0 <= q.answer < len(q.options) and fresh(q.question)
+    ]
+    data.glossary = [t for t in data.glossary if t.definition.strip() and fresh("term " + t.term)]
+    if not (data.cards or data.quiz or data.glossary):
+        raise GeminiError("The AI didn't make any study material from these pages. Please try again.")
+    return data
+
+
+def generate_study_set(
+    book_title: str,
+    title: str,
+    pages: list[tuple[int, str]],
+    page_images: list[tuple[int, bytes]] | None = None,
+    model: str | None = None,
+) -> StudySet:
+    """Flashcards, multiple-choice questions and key terms for one chapter, in a single request."""
+    client = _client()
+    model = model or config.get_model()
+    n_cards, n_quiz, n_terms = study_counts(len(page_images or pages))
+    if page_images:
+        material: list[types.Part] = []
+        for p, png in page_images[:MAX_SCANNED_PAGES]:
+            material += [types.Part.from_text(text=f"[page {p}]"), types.Part.from_bytes(data=png, mime_type="image/png")]
+    else:
+        if not any(t.strip() for _p, t in pages):
+            raise GeminiError("These pages have no extractable text.")
+        material = [types.Part.from_text(text=_pages_block(_fit_pages(pages)))]
+    task = (
+        f'From the pages of "{title}" above, make:\n'
+        f"- cards: {n_cards} flashcards. front = a question or prompt that tests ONE idea; back = a short answer "
+        "(under 40 words).\n"
+        f"- quiz: {n_quiz} multiple-choice questions with 4 options each, exactly one correct (answer = its index, "
+        "starting at 0), plausible wrong options, and a one-sentence explanation.\n"
+        f"- glossary: up to {n_terms} key terms with their meaning as used in this book.\n"
+        "Set page to the page number (from the page markers) where each item comes from."
+    )
+    try:
+        resp = client.models.generate_content(
+            model=model,
+            contents=[types.Content(role="user", parts=material + [types.Part.from_text(text=task)])],
+            config=types.GenerateContentConfig(
+                system_instruction=STUDY_SYSTEM.format(book=book_title),
+                temperature=0.4,
+                response_mime_type="application/json",
+                response_schema=StudySet,
+                http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
+            ),
+        )
+        return parse_study_set(resp.text or "")
     except Exception as exc:  # noqa: BLE001
         raise _friendly(exc, model) from exc
 

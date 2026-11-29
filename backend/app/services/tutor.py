@@ -178,6 +178,27 @@ def stream_answer(inp: gem.AskInput) -> Iterator[dict]:
     yield from _run([*gemini, *groq_steps, _local_step(inp)])
 
 
+def study_set(
+    book_title: str,
+    title: str,
+    pages: list[tuple[int, str]],
+    page_images: list[tuple[int, bytes]] | None = None,
+) -> tuple[gem.StudySet, str | None, str | None]:
+    """A chapter's flashcards, quiz and glossary from the Gemini chain. Returns (set, provider, note)."""
+
+    def make(model: str) -> Iterator[str]:
+        yield gem.generate_study_set(book_title, title, pages, page_images, model=model).model_dump_json()
+
+    provider = note = None
+    parts: list[str] = []
+    for event in _run(_gemini_steps(gemini_models(deep=True), make)):
+        if "t" in event:
+            parts.append(event["t"])
+        else:
+            provider, note = event.get("provider"), event.get("note")
+    return gem.StudySet.model_validate_json("".join(parts)), provider, note
+
+
 def stream_summary(
     book_title: str,
     title: str,

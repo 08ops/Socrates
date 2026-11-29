@@ -4,6 +4,7 @@ import {
   GraduationCap,
   Headphones,
   Highlighter,
+  Layers,
   Lightbulb,
   ListTree,
   Loader2,
@@ -32,6 +33,7 @@ import Notebook, { type NotebookHandle } from '../components/Notebook'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
+import StudyPanel from '../components/StudyPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
@@ -75,7 +77,8 @@ export default function Reader({
   const [snipState, setSnipState] = useState<SnipState | null>(null)
   const [selection, setSelection] = useState<SelectionInfo | null>(null)
   const [request, setRequest] = useState<AskRequest | null>(null)
-  const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
+  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>('socrates')
+  const [due, setDue] = useState(0)
   const [notesDot, setNotesDot] = useState(false)
   const [showOutline, setShowOutline] = useState(() => localStorage.getItem('socrates-outline') !== '0')
   const [showPanel, setShowPanel] = useState(true)
@@ -509,12 +512,24 @@ export default function Reader({
           <div className="flex shrink-0 border-b border-line px-2">
             <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} icon={<GraduationCap size={15} />} label="Socrates" />
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
+            <TabButton active={tab === 'study'} onClick={() => setTab('study')} icon={<Layers size={15} />} label={due ? `Study ${due}` : 'Study'} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
             <SocratesPanel book={book} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
             <Notebook ref={notebook} bookId={bookId} bookTitle={book.title} />
+          </div>
+          <div className={`min-h-0 flex-1 ${tab === 'study' ? 'block' : 'hidden'}`}>
+            <StudyPanel
+              book={book}
+              chapters={chapters}
+              active={tab === 'study' && showPanel}
+              onJump={jump}
+              onAddToNotes={addToNotes}
+              onNeedKey={onOpenSettings}
+              onDueChange={setDue}
+            />
           </div>
         </aside>
       </div>

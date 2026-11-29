@@ -117,6 +117,52 @@ export interface SettingsUpdate {
   local_fallback?: boolean
 }
 
+export interface StudyChapter {
+  chapter_id: number | null
+  cards: number
+  terms: number
+  questions: number
+  due: number
+  best: number | null // best quiz score, %
+  last: number | null
+}
+
+export interface StudyOverview {
+  chapters: StudyChapter[]
+  due: number
+  cards: number
+  questions: number
+}
+
+export interface StudyCard {
+  id: number
+  chapter_id: number | null
+  kind: 'card' | 'term'
+  front: string
+  back: string
+  page: number | null
+  reps: number
+  previews: string[] // what Again / Hard / Good / Easy would do, e.g. "10m", "1d"
+}
+
+export interface QuizQuestion {
+  id: number
+  chapter_id: number | null
+  question: string
+  options: string[]
+  answer: number
+  explanation: string
+  page: number | null
+}
+
+export interface GlossaryTerm {
+  id: number
+  term: string
+  definition: string
+  page: number | null
+  chapter_id: number | null
+}
+
 export interface Snip {
   name: string
   url: string
@@ -175,6 +221,20 @@ export const api = {
   updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
     request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
+
+  study: (id: number) => request<StudyOverview>(`/api/books/${id}/study`),
+  makeStudySet: (id: number, chapterId: number) =>
+    request<{ cards: number; questions: number; terms: number; provider: string | null; note: string | null }>(
+      `/api/books/${id}/study/generate`,
+      json('POST', { chapter_id: chapterId }),
+    ),
+  deleteStudySet: (id: number, chapterId: number) => request<{ ok: boolean }>(`/api/books/${id}/study/${chapterId}`, { method: 'DELETE' }),
+  dueCards: (id: number) => request<StudyCard[]>(`/api/books/${id}/cards/due`),
+  reviewCard: (cardId: number, grade: number) => request<StudyCard>(`/api/cards/${cardId}/review`, json('POST', { grade })),
+  glossary: (id: number) => request<GlossaryTerm[]>(`/api/books/${id}/glossary`),
+  quiz: (id: number, chapterId: number) => request<QuizQuestion[]>(`/api/books/${id}/quiz?chapter_id=${chapterId}`),
+  saveQuizAttempt: (id: number, a: { chapter_id: number | null; score: number; total: number }) =>
+    request<unknown>(`/api/books/${id}/quiz/attempts`, json('POST', a)),
 
   chat: (id: number) => request<ChatMessage[]>(`/api/books/${id}/chat`),
   clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),
