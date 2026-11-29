@@ -15,6 +15,7 @@
   --accent-soft: #e3e9f4;
   --danger: #b3261e;
   --pdf-bg: #e7e1d4;
+  --series-1: #257de0; /* chart marks; checked for lightness, chroma and contrast on this surface */
 }
 
 .dark {
@@ -29,6 +30,7 @@
   --accent-soft: #243450;
   --danger: #f2b8b5;
   --pdf-bg: #0f0e0b;
+  --series-1: #338ced;
 }
 
 @theme inline {
@@ -43,6 +45,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
   --color-pdfbg: var(--pdf-bg);
+  --color-series-1: var(--series-1);
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
 }

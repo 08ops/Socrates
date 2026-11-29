@@ -121,6 +121,16 @@ class ReviewLog(SQLModel, table=True):
     at: float  # Unix timestamp
 
 
+class ReadingDay(SQLModel, table=True):
+    """Time spent reading one book on one (local) day, and the pages read."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True)
+    day: str = Field(index=True)  # YYYY-MM-DD, this computer's local date
+    seconds: int = 0
+    pages: str = "[]"  # JSON list of page numbers read that day
+
+
 class Summary(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     book_id: int = Field(index=True, foreign_key="book.id")

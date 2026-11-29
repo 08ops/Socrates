@@ -163,6 +163,33 @@ export interface GlossaryTerm {
   chapter_id: number | null
 }
 
+export interface ProgressDay {
+  day: string // YYYY-MM-DD
+  minutes: number
+  reviews: number
+  pages: number
+}
+
+export interface BookProgress {
+  id: number
+  pages_read: number
+  percent: number
+  minutes: number
+  minutes_week: number
+  cards: number
+  due: number
+  quiz_average: number | null
+}
+
+export interface Progress {
+  streak: number
+  today: { minutes: number; reviews: number }
+  week: { minutes: number; reviews: number; pages: number }
+  days: ProgressDay[]
+  due: number
+  books: BookProgress[]
+}
+
 export interface Snip {
   name: string
   url: string
@@ -235,6 +262,11 @@ export const api = {
   quiz: (id: number, chapterId: number) => request<QuizQuestion[]>(`/api/books/${id}/quiz?chapter_id=${chapterId}`),
   saveQuizAttempt: (id: number, a: { chapter_id: number | null; score: number; total: number }) =>
     request<unknown>(`/api/books/${id}/quiz/attempts`, json('POST', a)),
+
+  progress: () => request<Progress>('/api/progress'),
+  /** keepalive lets the last report go out even while the page is closing. */
+  activity: (id: number, body: { seconds: number; pages: number[] }) =>
+    fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
 
   chat: (id: number) => request<ChatMessage[]>(`/api/books/${id}/chat`),
   clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),

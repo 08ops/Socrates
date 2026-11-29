@@ -43,6 +43,10 @@ import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } fr
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
 const MAX_SILENT_PAGES = 5
+// Progress tracking: report every 30 s while the student is active; a page counts as read after 4 s on it.
+const HEARTBEAT_MS = 30_000
+const IDLE_MS = 120_000
+const PAGE_DWELL_MS = 4_000
 
 const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]
 
@@ -170,6 +174,43 @@ export default function Reader({
     },
     [],
   )
+
+  // ---- reading time and pages read, for the progress dashboard
+  const seenPages = useRef(new Set<number>())
+  const listening = useRef(false)
+  useEffect(() => {
+    listening.current = readingBook
+  }, [readingBook])
+  useEffect(() => {
+    const t = window.setTimeout(() => seenPages.current.add(page), PAGE_DWELL_MS)
+    return () => window.clearTimeout(t)
+  }, [page])
+  useEffect(() => {
+    let lastActive = Date.now()
+    let lastBeat = Date.now()
+    const bump = () => {
+      lastActive = Date.now()
+    }
+    const events = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'scroll'] as const
+    events.forEach((ev) => window.addEventListener(ev, bump, { passive: true, capture: true }))
+    const report = () => {
+      const now = Date.now()
+      const active = document.visibilityState === 'visible' && (now - lastActive < IDLE_MS || listening.current)
+      const seconds = active ? Math.round(Math.min(now - lastBeat, HEARTBEAT_MS * 2) / 1000) : 0
+      lastBeat = now
+      const pages = [...seenPages.current]
+      seenPages.current.clear()
+      if (seconds > 0 || pages.length) api.activity(bookId, { seconds, pages })
+    }
+    const timer = window.setInterval(report, HEARTBEAT_MS)
+    window.addEventListener('pagehide', report)
+    return () => {
+      report()
+      window.clearInterval(timer)
+      window.removeEventListener('pagehide', report)
+      events.forEach((ev) => window.removeEventListener(ev, bump, { capture: true }))
+    }
+  }, [bookId])
 
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {

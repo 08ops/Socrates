@@ -1,7 +1,8 @@
-import { BookOpen, FileUp, KeyRound, Loader2, ScanLine, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { BookOpen, FileUp, KeyRound, Layers, Loader2, ScanLine, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import ProgressDashboard from '../components/ProgressDashboard'
 import { useToast } from '../components/Toast'
-import { api, type Book, type Settings } from '../lib/api'
+import { api, type Book, type Progress, type Settings } from '../lib/api'
 
 const COVER_COLORS = ['#2f4b7c', '#6b3f5c', '#3f6b4f', '#7c4f2f', '#3f5f6b', '#5c4f7c', '#6b5a2f', '#2f6b6b']
 
@@ -22,13 +23,17 @@ export default function Library({
 }) {
   const toast = useToast()
   const [books, setBooks] = useState<Book[] | null>(null)
+  const [progress, setProgress] = useState<Progress | null>(null)
   const [uploading, setUploading] = useState(false)
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api.books().then(setBooks).catch((e: Error) => toast(e.message, 'error'))
+    api.progress().then(setProgress).catch(() => setProgress(null))
   }, [toast])
+
+  const bookProgress = useMemo(() => new Map((progress?.books ?? []).map((b) => [b.id, b])), [progress])
 
   const upload = async (files: FileList | null) => {
     const file = files?.[0]
@@ -65,6 +70,8 @@ export default function Library({
           </span>
         </button>
       )}
+
+      {progress && books && books.length > 0 && <ProgressDashboard progress={progress} />}
 
       <section className="mb-10">
         <h1 className="font-serif text-4xl tracking-tight">Your library</h1>
@@ -105,6 +112,7 @@ export default function Library({
         <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
           {books.map((b) => {
             const progress = b.page_count > 1 ? Math.round(((b.last_page - 1) / (b.page_count - 1)) * 100) : 0
+            const p = bookProgress.get(b.id)
             return (
               <div key={b.id} className="group relative">
                 <button onClick={() => onOpen(b.id)} className="block w-full text-left">
@@ -114,8 +122,13 @@ export default function Library({
                   >
                     <div className="absolute inset-y-0 left-0 w-2 bg-black/20" />
                     <div className="line-clamp-5 pl-1 font-serif text-lg leading-snug">{b.title}</div>
-                    <div className="flex items-center justify-between pl-1 text-xs text-white/75">
+                    <div className="flex items-center justify-between gap-1 pl-1 text-xs text-white/75">
                       <span>{b.page_count} pages</span>
+                      {p && p.due > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-black/25 px-1.5 py-0.5" title="Flashcards due">
+                          <Layers size={11} /> {p.due} due
+                        </span>
+                      )}
                       {!b.has_text && (
                         <span className="inline-flex items-center gap-1 rounded bg-black/25 px-1.5 py-0.5">
                           <ScanLine size={11} /> scanned
@@ -128,6 +141,7 @@ export default function Library({
                   </div>
                   <div className="mt-1.5 flex items-center gap-1 text-xs text-muted">
                     <BookOpen size={12} /> {b.last_page > 1 ? `Page ${b.last_page} · ${progress}%` : 'Not started'}
+                    {p && p.pages_read > 0 && <span className="ml-auto" title="Pages you've spent time on">{p.percent}% read</span>}
                   </div>
                 </button>
                 <button
