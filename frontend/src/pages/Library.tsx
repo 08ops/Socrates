@@ -1,106 +1,55 @@
-import { ArrowRight, BookOpen, FileUp, Highlighter, KeyRound, Layers, Library as LibraryIcon, Loader2, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, BookOpen, FileUp, Folder as FolderIcon, FolderPlus, Highlighter, KeyRound, Layers, Library as LibraryIcon, Loader2, Plus, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { AddTile, BookCard, Cover, CoverFan } from '../components/BookCard'
+import { FolderNameDialog } from '../components/FolderDialogs'
+import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import { ReadingChart, StatTiles } from '../components/ProgressDashboard'
 import { useToast } from '../components/Toast'
-import { api, type Book, type BookProgress, type Progress, type Settings } from '../lib/api'
-
-const COVER_COLORS = ['#2f4b7c', '#6b3f5c', '#3f6b4f', '#7c4f2f', '#3f5f6b', '#5c4f7c', '#6b5a2f', '#2f6b6b']
-
-function coverColor(title: string) {
-  let h = 0
-  for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return COVER_COLORS[h % COVER_COLORS.length]
-}
-
-const position = (b: Book) => (b.page_count > 1 ? Math.round(((b.last_page - 1) / (b.page_count - 1)) * 100) : 0)
+import { DropOverlay } from '../components/Upload'
+import { api, type Book, type BookProgress, type Folder, type Progress, type Settings } from '../lib/api'
+import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
+import { openBook, openFolder } from '../lib/route'
 
 function greeting() {
   const h = new Date().getHours()
   return h < 5 ? 'Studying late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
-export default function Library({
-  settings,
-  onOpen,
-  onOpenSettings,
-}: {
-  settings: Settings | null
-  onOpen: (id: number, tab?: 'study') => void
-  onOpenSettings: () => void
-}) {
+export default function Library({ settings, onOpenSettings }: { settings: Settings | null; onOpenSettings: () => void }) {
   const toast = useToast()
   const [books, setBooks] = useState<Book[] | null>(null)
+  const [folders, setFolders] = useState<Folder[]>([])
   const [progress, setProgress] = useState<Progress | null>(null)
-  const [uploading, setUploading] = useState(false)
-  const [dragging, setDragging] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
-  const dragDepth = useRef(0)
+  const [creating, setCreating] = useState(false)
+  const [q, setQ] = useState('')
+  const search = useLibrarySearch(q, null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     api.books().then(setBooks).catch((e: Error) => toast(e.message, 'error'))
+    api.folders().then(setFolders).catch(() => setFolders([]))
     api.progress().then(setProgress).catch(() => setProgress(null))
   }, [toast])
+  useEffect(load, [load])
 
+  const upload = useBookUpload(null, load)
+  const { move, dialog: moveDialog } = useMoveBook(folders, load)
   const bookProgress = useMemo(() => new Map((progress?.books ?? []).map((b) => [b.id, b])), [progress])
-
-  const upload = async (files: FileList | null) => {
-    const file = files?.[0]
-    if (!file) return
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      toast('Socrates reads PDF files. Pick a .pdf.', 'error')
-      return
-    }
-    setUploading(true)
-    try {
-      const book = await api.upload(file)
-      onOpen(book.id)
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    } finally {
-      setUploading(false)
-      if (input.current) input.current.value = ''
-    }
-  }
+  const titles = useMemo(() => new Map((books ?? []).map((b) => [b.id, b.title])), [books])
 
   const remove = async (book: Book) => {
     if (!confirm(`Remove "${book.title}" from your library? Its notes, highlights, chat, summaries and flashcards will be deleted too.`)) return
     await api.deleteBook(book.id)
-    setBooks((bs) => bs?.filter((b) => b.id !== book.id) ?? null)
+    load()
   }
 
-  const pick = () => input.current?.click()
+  const loose = books?.filter((b) => !b.folder_id || !folders.some((f) => f.id === b.folder_id)) ?? []
   const latest = books?.[0]
+  const latestFolder = folders.find((f) => f.id === latest?.folder_id)
 
   return (
-    // Drop a PDF anywhere on the page.
-    <div
-      className="min-h-full"
-      onDragEnter={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
-        dragDepth.current++
-        setDragging(true)
-      }}
-      onDragOver={(e) => e.preventDefault()}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (!dragDepth.current) setDragging(false)
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        dragDepth.current = 0
-        setDragging(false)
-        upload(e.dataTransfer.files)
-      }}
-    >
-      <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => upload(e.target.files)} />
-      {dragging && (
-        <div className="pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-accent-soft/85 backdrop-blur-sm">
-          <div className="text-center">
-            <FileUp size={32} className="mx-auto mb-2 text-accent" />
-            <div className="font-serif text-2xl">Drop to add it to your library</div>
-          </div>
-        </div>
-      )}
+    <div className="min-h-full" {...upload.dropProps}>
+      {upload.fileInput}
+      {upload.dragging && <DropOverlay where="your library" />}
 
       <div className="mx-auto max-w-6xl px-6 pt-8 pb-20">
         {settings && !settings.has_key && (
@@ -121,70 +70,196 @@ export default function Library({
           <div className="flex justify-center py-24 text-muted">
             <Loader2 className="animate-spin" />
           </div>
-        ) : books.length === 0 || !latest ? (
-          <Welcome uploading={uploading} onPick={pick} />
+        ) : books.length === 0 && folders.length === 0 ? (
+          <Welcome uploading={upload.uploading} onPick={upload.pick} />
         ) : (
           <>
-            <h1 className="mb-5 font-serif text-3xl tracking-tight">{greeting()}</h1>
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
-              <ContinueCard book={latest} p={bookProgress.get(latest.id)} onOpen={onOpen} />
-              {progress && <StatTiles progress={progress} />}
+            <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+              <h1 className="font-serif text-3xl tracking-tight">{greeting()}</h1>
+              <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="ml-auto w-full sm:w-80" />
             </div>
 
-            <section className="mt-12">
-              <div className="mb-5 flex items-center gap-3">
-                <h2 className="font-serif text-2xl tracking-tight">Your library</h2>
-                <span className="text-sm text-muted">
-                  {books.length} book{books.length === 1 ? '' : 's'}
-                </span>
-                <button className="btn-primary ml-auto" onClick={pick} disabled={uploading}>
-                  {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                {books.map((b) => (
-                  <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} onOpen={onOpen} onRemove={remove} />
-                ))}
-                <AddTile uploading={uploading} onPick={pick} />
-              </div>
-            </section>
-
-            {progress && (
-              <section className="mt-14">
-                <h2 className="mb-4 font-serif text-2xl tracking-tight">Reading activity</h2>
-                <ReadingChart days={progress.days} />
+            {q.trim() ? (
+              <section aria-label="Search results" className="max-w-3xl">
+                {search.result?.best && (
+                  <div className="mb-5">
+                    <AskRow
+                      q={q.trim()}
+                      where="all your books"
+                      onAsk={() => openBook(search.result!.best!.book_id, { page: search.result!.best!.page, ask: q.trim(), scope: 'library' })}
+                    />
+                  </div>
+                )}
+                <LibraryResults
+                  result={search.result}
+                  where="your books"
+                  onOpen={(id, page) => openBook(id, { page, q: q.trim() })}
+                  onMore={(id) => openBook(id, { q: q.trim() })}
+                />
               </section>
+            ) : (
+              <>
+                {latest && (
+                  <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
+                    <ContinueCard book={latest} p={bookProgress.get(latest.id)} folder={latestFolder} />
+                    {progress && <StatTiles progress={progress} />}
+                  </div>
+                )}
+
+                {folders.length > 0 && (
+                  <section className="mt-12">
+                    <div className="mb-5 flex items-center gap-3">
+                      <h2 className="font-serif text-2xl tracking-tight">Folders</h2>
+                      <span className="text-sm text-muted">{folders.length}</span>
+                      <button className="btn ml-auto" onClick={() => setCreating(true)}>
+                        <FolderPlus size={15} /> New folder
+                      </button>
+                    </div>
+                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {folders.map((f) => (
+                        <FolderCard
+                          key={f.id}
+                          folder={f}
+                          titles={titles}
+                          onDropBook={(id) => {
+                            const b = books.find((x) => x.id === id)
+                            if (b && b.folder_id !== f.id) move(b, f.id)
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                <section className="mt-12">
+                  <div className="mb-5 flex flex-wrap items-center gap-3">
+                    <h2 className="font-serif text-2xl tracking-tight">{folders.length ? 'Not in a folder' : 'Your library'}</h2>
+                    <span className="text-sm text-muted">
+                      {plural(loose.length, 'book')}
+                    </span>
+                    <div className="ml-auto flex gap-2">
+                      {folders.length === 0 && (
+                        <button className="btn" onClick={() => setCreating(true)} title="Group books for one course or topic">
+                          <FolderPlus size={15} /> New folder
+                        </button>
+                      )}
+                      <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
+                        {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
+                      </button>
+                    </div>
+                  </div>
+                  {folders.length > 0 && loose.length > 0 && (
+                    <p className="-mt-3 mb-5 text-sm text-muted">Drag a book onto a folder to file it, or use its ⋯ menu.</p>
+                  )}
+                  <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {loose.map((b) => (
+                      <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
+                    ))}
+                    <AddTile uploading={upload.uploading} onPick={upload.pick} />
+                  </div>
+                </section>
+
+                {progress && (
+                  <section className="mt-14">
+                    <h2 className="mb-4 font-serif text-2xl tracking-tight">Reading activity</h2>
+                    <ReadingChart days={progress.days} />
+                  </section>
+                )}
+              </>
             )}
           </>
         )}
       </div>
+      {creating && (
+        <FolderNameDialog
+          onClose={() => setCreating(false)}
+          onSaved={(f) => {
+            setCreating(false)
+            openFolder(f.id)
+          }}
+        />
+      )}
+      {moveDialog}
     </div>
   )
 }
 
-/** A thumbnail of the first page, or a coloured cover with the title if there isn't one. */
-function Cover({ book, className = '' }: { book: Book; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  if (failed)
-    return (
-      <div className={`flex flex-col justify-between p-4 text-white ${className}`} style={{ background: coverColor(book.title) }}>
-        <div className="line-clamp-5 pl-1 font-serif text-lg leading-snug">{book.title}</div>
+function FolderCard({ folder: f, titles, onDropBook }: { folder: Folder; titles: Map<number, string>; onDropBook: (bookId: number) => void }) {
+  const [over, setOver] = useState(false)
+  const isBook = (e: DragEvent) => e.dataTransfer.types.includes(BOOK_DRAG)
+  return (
+    <button
+      onClick={() => openFolder(f.id)}
+      onDragOver={(e) => {
+        if (!isBook(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!isBook(e)) return
+        e.preventDefault()
+        setOver(false)
+        onDropBook(Number(e.dataTransfer.getData(BOOK_DRAG)))
+      }}
+      className={`group overflow-hidden rounded-xl border bg-surface text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+        over ? 'border-accent ring-2 ring-accent/40' : 'border-line'
+      }`}
+    >
+      <div className={`h-36 px-6 pt-5 transition-colors ${over ? 'bg-accent-soft' : 'bg-sunken/70'}`}>
+        <CoverFan ids={f.book_ids} titles={titles} />
       </div>
-    )
-  return <img src={`/api/books/${book.id}/cover`} alt="" loading="lazy" onError={() => setFailed(true)} className={`bg-white object-cover object-top ${className}`} />
+      <div className="border-t border-line px-4 pt-3 pb-4">
+        <div className="flex items-center gap-2">
+          <FolderIcon size={15} className="shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate font-serif text-lg leading-tight" title={f.name}>
+            {f.name}
+          </span>
+          {f.due > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
+              <Layers size={11} /> {f.due}
+            </span>
+          )}
+        </div>
+        <div className="mt-1 text-xs text-muted">
+          {over
+            ? 'Drop to move the book here'
+            : [plural(f.books, 'book'), f.books ? `${f.percent}% read` : '', f.minutes ? formatMinutes(f.minutes) : ''].filter(Boolean).join(' · ')}
+        </div>
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sunken">
+          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${f.percent}%` }} />
+        </div>
+      </div>
+    </button>
+  )
 }
 
-function ContinueCard({ book, p, onOpen }: { book: Book; p?: BookProgress; onOpen: (id: number, tab?: 'study') => void }) {
+function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folder?: Folder }) {
   const pct = position(book)
   const started = book.last_page > 1
   return (
     <div className="flex gap-5 rounded-xl border border-line bg-surface p-5">
-      <button onClick={() => onOpen(book.id)} className="relative w-28 shrink-0 self-start overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition hover:-translate-y-0.5 hover:shadow-lg" aria-label={`Open ${book.title}`}>
+      <button
+        onClick={() => openBook(book.id)}
+        className="relative w-28 shrink-0 self-start overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition hover:-translate-y-0.5 hover:shadow-lg"
+        aria-label={`Open ${book.title}`}
+      >
         <Cover book={book} className="aspect-[3/4] w-full" />
         <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
       </button>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="text-xs font-semibold tracking-wider text-muted uppercase">{started ? 'Continue reading' : 'Start reading'}</div>
+        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
+          {started ? 'Continue reading' : 'Start reading'}
+          {folder && (
+            <button
+              onClick={() => openFolder(folder.id)}
+              className="inline-flex min-w-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 font-medium tracking-normal normal-case hover:text-ink"
+            >
+              <FolderIcon size={11} /> <span className="truncate">{folder.name}</span>
+            </button>
+          )}
+        </div>
         <h2 className="mt-1 line-clamp-2 font-serif text-2xl leading-tight" title={book.title}>
           {book.title}
         </h2>
@@ -192,7 +267,7 @@ function ContinueCard({ book, p, onOpen }: { book: Book; p?: BookProgress; onOpe
           {[
             started ? `Page ${book.last_page} of ${book.page_count}` : `${book.page_count} pages`,
             p && p.pages_read > 0 ? `${p.percent}% read` : '',
-            p && p.minutes > 0 ? `${p.minutes >= 90 ? `${Math.round(p.minutes / 60)} h` : `${p.minutes} min`} so far` : '',
+            p && p.minutes > 0 ? `${formatMinutes(p.minutes)} so far` : '',
             p?.quiz_average != null ? `quiz average ${p.quiz_average}%` : '',
           ]
             .filter(Boolean)
@@ -202,76 +277,17 @@ function ContinueCard({ book, p, onOpen }: { book: Book; p?: BookProgress; onOpe
           <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
         </div>
         <div className="mt-auto flex flex-wrap gap-2 pt-4">
-          <button className="btn-primary" onClick={() => onOpen(book.id)}>
+          <button className="btn-primary" onClick={() => openBook(book.id)}>
             <BookOpen size={15} /> {started ? `Continue on page ${book.last_page}` : 'Open the book'}
           </button>
           {p && p.due > 0 && (
-            <button className="btn" onClick={() => onOpen(book.id, 'study')}>
-              <Layers size={15} /> Review {p.due} card{p.due === 1 ? '' : 's'}
+            <button className="btn" onClick={() => openBook(book.id, { tab: 'study' })}>
+              <Layers size={15} /> Review {plural(p.due, 'card')}
             </button>
           )}
         </div>
       </div>
     </div>
-  )
-}
-
-function BookCard({ book: b, p, onOpen, onRemove }: { book: Book; p?: BookProgress; onOpen: (id: number, tab?: 'study') => void; onRemove: (b: Book) => void }) {
-  const pct = position(b)
-  return (
-    <div className="group relative">
-      <button onClick={() => onOpen(b.id)} className="block w-full text-left">
-        <div className="relative overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-xl">
-          <Cover book={b} className="aspect-[3/4] w-full" />
-          <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
-          <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
-            {p && p.due > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink shadow">
-                <Layers size={11} /> {p.due} due
-              </span>
-            )}
-            {!b.has_text && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] text-white">
-                <ScanLine size={11} /> scanned
-              </span>
-            )}
-          </div>
-          {pct > 0 && (
-            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/10">
-              <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-            </div>
-          )}
-        </div>
-        <div className="mt-2.5 line-clamp-2 font-serif text-[15px] leading-snug" title={b.title}>
-          {b.title}
-        </div>
-        <div className="mt-0.5 text-xs text-muted">
-          {b.last_page > 1 ? `Page ${b.last_page} of ${b.page_count}` : `${b.page_count} pages · not started`}
-        </div>
-      </button>
-      <button
-        onClick={() => onRemove(b)}
-        className="absolute top-2 right-2 rounded-md bg-black/45 p-1.5 text-white opacity-0 transition group-hover:opacity-100 hover:bg-black/65 focus:opacity-100"
-        aria-label={`Remove ${b.title}`}
-        title="Remove from library"
-      >
-        <Trash2 size={14} />
-      </button>
-    </div>
-  )
-}
-
-function AddTile({ uploading, onPick }: { uploading: boolean; onPick: () => void }) {
-  return (
-    <button
-      onClick={onPick}
-      disabled={uploading}
-      className="flex aspect-[3/4] flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-line text-muted transition hover:border-accent hover:bg-surface hover:text-accent"
-    >
-      {uploading ? <Loader2 size={24} className="animate-spin" /> : <Plus size={24} />}
-      <span className="text-sm font-medium">{uploading ? 'Reading…' : 'Add a book'}</span>
-      <span className="text-xs">or drop a PDF anywhere</span>
-    </button>
   )
 }
 
@@ -291,8 +307,8 @@ function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void
         className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-14 transition hover:border-accent hover:bg-surface"
       >
         {uploading ? <Loader2 className="animate-spin text-accent" size={30} /> : <FileUp className="text-accent" size={30} />}
-        <span className="text-lg font-medium">{uploading ? 'Reading your book…' : 'Drop a PDF here, or click to choose one'}</span>
-        <span className="text-sm text-muted">It stays on this computer.</span>
+        <span className="text-lg font-medium">{uploading ? 'Reading your book…' : 'Drop PDFs here, or click to choose'}</span>
+        <span className="text-sm text-muted">They stay on this computer.</span>
       </button>
       <ul className="mt-10 grid gap-4 text-left sm:grid-cols-3">
         {points.map(({ Icon, title, body }) => (

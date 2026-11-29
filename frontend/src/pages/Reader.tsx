@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   BookA,
+  Folder as FolderIcon,
   GraduationCap,
   Headphones,
   Highlighter,
@@ -36,9 +37,10 @@ import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import StudyPanel from '../components/StudyPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
-import { api, type Book, type Chapter, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
+import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
 import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { escapeHtml } from '../lib/markdown'
+import { openFolder, openLibrary, settleBookRoute, type BookOptions } from '../lib/route'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
@@ -56,25 +58,30 @@ interface SnipState {
   error?: string
 }
 
+/**
+ * The reader. `options` come from the address (see lib/route): open at a page, search for words, or ask a
+ * question straight away. They are used once, when the reader opens.
+ */
 export default function Reader({
   bookId,
-  initialTab,
+  options,
   dark,
   onToggleTheme,
-  onBack,
   onOpenSettings,
 }: {
   bookId: number
-  initialTab?: 'study'
+  options: BookOptions
   dark: boolean
   onToggleTheme: () => void
-  onBack: () => void
   onOpenSettings: () => void
 }) {
   const toast = useToast()
   const viewer = useRef<PdfViewerHandle>(null)
-  const notebook = useRef<NotebookHandle>(null)
+  const bookNotes = useRef<NotebookHandle>(null)
+  const folderNotes = useRef<NotebookHandle>(null)
   const [book, setBook] = useState<Book | null>(null)
+  const [folder, setFolder] = useState<Folder | null>(null)
+  const [startPage, setStartPage] = useState(1)
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [page, setPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
@@ -82,31 +89,41 @@ export default function Reader({
   const [snipMode, setSnipMode] = useState(false)
   const [snipState, setSnipState] = useState<SnipState | null>(null)
   const [selection, setSelection] = useState<SelectionInfo | null>(null)
-  const [request, setRequest] = useState<AskRequest | null>(null)
-  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>(initialTab ?? 'socrates')
+  const [request, setRequest] = useState<AskRequest | null>(() =>
+    options.ask ? { key: 1, mode: options.scope ?? 'book', page: options.page ?? 1, question: options.ask, autoSend: true } : null,
+  )
+  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>(options.tab === 'study' && !options.ask ? 'study' : 'socrates')
+  const [notesOn, setNotesOn] = useState<'book' | 'folder'>(() => (localStorage.getItem('socrates-notes-target') === 'folder' ? 'folder' : 'book'))
   const [due, setDue] = useState(0)
   const [notesDot, setNotesDot] = useState(false)
-  const [showOutline, setShowOutline] = useState(() => localStorage.getItem('socrates-outline') !== '0')
+  const [showOutline, setShowOutline] = useState(() => !!options.q || localStorage.getItem('socrates-outline') !== '0')
   const [showPanel, setShowPanel] = useState(true)
   const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('socrates-panel-width')) || 440)
   const [invert, setInvert] = useState(() => localStorage.getItem('socrates-invert') === '1')
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
-  const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>('contents')
+  const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
   const saveTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     api
       .book(bookId)
       .then((b) => {
+        const first = Math.max(1, Math.min(b.page_count, options.page ?? b.last_page))
         setBook(b)
-        setPage(b.last_page)
-        setPageInput(String(b.last_page))
+        setStartPage(first)
+        setPage(first)
+        setPageInput(String(first))
+        if (b.folder_id) api.folder(b.folder_id).then(setFolder).catch(() => setFolder(null))
       })
       .catch((e: Error) => toast(e.message, 'error'))
+    // The address's one-time options are in state now; drop them so a reload doesn't repeat them.
+    if (options.page || options.q || options.ask) settleBookRoute(bookId)
     api.chapters(bookId).then(setChapters)
     api.highlights(bookId).then(setHighlights)
+    // Only when the reader opens: `options` belong to the address it was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, toast])
 
   useEffect(() => {
@@ -221,13 +238,20 @@ export default function Reader({
     }
   }, [bookId])
 
+  // Notes go to this book's notebook, or to the folder's shared one when that is the one picked.
+  const notesTarget = folder ? notesOn : 'book'
+  const notebook = notesTarget === 'folder' ? folderNotes : bookNotes
+  const pickNotes = (t: 'book' | 'folder') => {
+    setNotesOn(t)
+    localStorage.setItem('socrates-notes-target', t)
+  }
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {
       notebook.current?.insertHtml(html)
-      toast(message)
+      toast(notesTarget === 'folder' && folder ? message.replace(/notes$/, `“${folder.name}” notes`) : message)
       setNotesDot(true)
     },
-    [toast],
+    [toast, notebook, notesTarget, folder],
   )
 
   // ---- highlights
@@ -294,7 +318,7 @@ export default function Reader({
     if (!snip || !book) return
     if (action === 'notes') {
       notebook.current?.insertImage(snip.url, `${book.title}, p. ${snip.page}`)
-      toast('Snip added to notes')
+      toast(notesTarget === 'folder' && folder ? `Snip added to “${folder.name}” notes` : 'Snip added to notes')
       setNotesDot(true)
     } else {
       ask(action, snip.page, { snip })
@@ -370,7 +394,11 @@ export default function Reader({
     <div className={`flex h-full flex-col ${invert ? 'invert-pages' : ''}`}>
       {/* Top bar: navigation · title · page · zoom · tools · view · panel. The line along the bottom is your place in the book. */}
       <header className="relative flex h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
-        <button className="btn-icon" onClick={onBack} title="Back to library">
+        <button
+          className="btn-icon"
+          onClick={() => (folder ? openFolder(folder.id) : openLibrary())}
+          title={folder ? `Back to “${folder.name}”` : 'Back to library'}
+        >
           <ArrowLeft size={17} />
         </button>
         <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
@@ -496,7 +524,7 @@ export default function Reader({
                   onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
                 />
               ) : (
-                <SearchPanel bookId={bookId} onJump={jump} onAskBook={(q) => ask('book', page, { question: q })} />
+                <SearchPanel bookId={bookId} folder={folder} initialQuery={options.q} onJump={jump} onAsk={(scope, q) => ask(scope, page, { question: q })} />
               )}
             </div>
           </aside>
@@ -511,7 +539,7 @@ export default function Reader({
           <PdfViewer
             ref={viewer}
             url={api.fileUrl(bookId)}
-            initialPage={book.last_page}
+            initialPage={startPage}
             zoom={zoom}
             snipMode={snipMode}
             onPageChange={onPageChange}
@@ -583,10 +611,46 @@ export default function Reader({
             <TabButton active={tab === 'study'} onClick={() => setTab('study')} icon={<Layers size={15} />} label="Study" count={due} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel book={book} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
+            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
           </div>
-          <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
-            <Notebook ref={notebook} bookId={bookId} bookTitle={book.title} />
+          <div className={`min-h-0 flex-1 flex-col ${tab === 'notes' ? 'flex' : 'hidden'}`}>
+            {folder && (
+              <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+                <div className="flex min-w-0 flex-1 rounded-md bg-sunken p-0.5" role="radiogroup" aria-label="Which notes">
+                  <button
+                    role="radio"
+                    aria-checked={notesTarget === 'book'}
+                    onClick={() => pickNotes('book')}
+                    className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-xs font-medium transition ${
+                      notesTarget === 'book' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
+                    }`}
+                    title="Notes for this book only"
+                  >
+                    This book
+                  </button>
+                  <button
+                    role="radio"
+                    aria-checked={notesTarget === 'folder'}
+                    onClick={() => pickNotes('folder')}
+                    className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition ${
+                      notesTarget === 'folder' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
+                    }`}
+                    title={`One set of notes shared by the ${folder.books} books in “${folder.name}”`}
+                  >
+                    <FolderIcon size={12} className="shrink-0" /> <span className="truncate">{folder.name}</span>
+                    <span className="shrink-0 font-normal text-muted">· shared</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className={`min-h-0 flex-1 ${notesTarget === 'book' ? 'block' : 'hidden'}`}>
+              <Notebook ref={bookNotes} bookId={bookId} bookTitle={book.title} />
+            </div>
+            {folder && (
+              <div className={`min-h-0 flex-1 ${notesTarget === 'folder' ? 'block' : 'hidden'}`}>
+                <Notebook ref={folderNotes} folderId={folder.id} bookTitle={book.title} />
+              </div>
+            )}
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'study' ? 'block' : 'hidden'}`}>
             <StudyPanel

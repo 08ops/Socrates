@@ -2,16 +2,13 @@ import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import SettingsDialog from './components/SettingsDialog'
 import { api, type Settings } from './lib/api'
+import { bookHash, openLibrary, parseRoute } from './lib/route'
+import FolderPage from './pages/Folder'
 import Library from './pages/Library'
 import Reader from './pages/Reader'
 
-function parseRoute(): { bookId: number | null; tab?: 'study' } {
-  const m = window.location.hash.match(/^#\/book\/(\d+)(\/study)?/)
-  return { bookId: m ? Number(m[1]) : null, tab: m?.[2] ? 'study' : undefined }
-}
-
 export default function App() {
-  const [route, setRoute] = useState(parseRoute)
+  const [route, setRoute] = useState(() => parseRoute())
   const [settings, setSettings] = useState<Settings | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -42,28 +39,19 @@ export default function App() {
   }, [])
 
   const openSettings = useCallback(() => setSettingsOpen(true), [])
-  const go = (hash: string) => {
-    window.location.hash = hash
-  }
 
   return (
     <>
-      {route.bookId !== null ? (
-        <Reader
-          key={route.bookId}
-          bookId={route.bookId}
-          initialTab={route.tab}
-          dark={dark}
-          onToggleTheme={toggleTheme}
-          onBack={() => go('')}
-          onOpenSettings={openSettings}
-        />
+      {route.view === 'book' ? (
+        <Reader key={bookHash(route.id, route)} bookId={route.id} options={route} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={openSettings} />
       ) : (
         <div className="h-full overflow-y-auto">
           <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
             <div className="mx-auto flex h-14 max-w-6xl items-center gap-2.5 px-6">
-              <img src="/favicon.svg" alt="" className="h-7 w-7" />
-              <span className="font-serif text-xl tracking-tight">Socrates</span>
+              <button onClick={openLibrary} className="flex items-center gap-2.5" title="Your library">
+                <img src="/favicon.svg" alt="" className="h-7 w-7" />
+                <span className="font-serif text-xl tracking-tight">Socrates</span>
+              </button>
               <span className="ml-1 hidden text-sm text-muted sm:inline">· read, ask, understand</span>
               <div className="ml-auto flex items-center gap-1">
                 <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
@@ -75,7 +63,11 @@ export default function App() {
               </div>
             </div>
           </header>
-          <Library settings={settings} onOpen={(id, tab) => go(`/book/${id}${tab ? `/${tab}` : ''}`)} onOpenSettings={openSettings} />
+          {route.view === 'folder' ? (
+            <FolderPage key={route.id} folderId={route.id} />
+          ) : (
+            <Library settings={settings} onOpenSettings={openSettings} />
+          )}
         </div>
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={setSettings} />}

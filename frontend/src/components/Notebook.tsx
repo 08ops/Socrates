@@ -36,12 +36,27 @@ export interface NotebookHandle {
 
 type SaveState = 'saved' | 'saving' | 'dirty' | 'error'
 
-export default function Notebook({ ref, bookId, bookTitle }: { ref?: Ref<NotebookHandle>; bookId: number; bookTitle: string }) {
+/**
+ * A notebook: one book's notes (`bookId`), or the notes shared by every book in a folder (`folderId`).
+ * `bookTitle` is what templates fill in as the source.
+ */
+export default function Notebook({
+  ref,
+  bookId,
+  folderId,
+  bookTitle,
+}: {
+  ref?: Ref<NotebookHandle>
+  bookId?: number
+  folderId?: number
+  bookTitle: string
+}) {
   const [nb, setNb] = useState<NotebookT | null>(null)
   const toast = useToast()
   useEffect(() => {
-    api.notebook(bookId).then(setNb).catch((e: Error) => toast(e.message, 'error'))
-  }, [bookId, toast])
+    const load = folderId ? api.folderNotebook(folderId) : bookId ? api.notebook(bookId) : null
+    load?.then(setNb).catch((e: Error) => toast(e.message, 'error'))
+  }, [bookId, folderId, toast])
 
   if (!nb)
     return (
@@ -49,10 +64,10 @@ export default function Notebook({ ref, bookId, bookTitle }: { ref?: Ref<Noteboo
         <Loader2 className="animate-spin" size={18} />
       </div>
     )
-  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} />
+  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} shared={!!folderId} />
 }
 
-function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string }) {
+function NotebookEditor({ ref, nb, bookTitle, shared }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string; shared: boolean }) {
   const toast = useToast()
   const [title, setTitle] = useState(nb.title)
   const [saveState, setSaveState] = useState<SaveState>('saved')
@@ -125,7 +140,9 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
       StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
       Image.configure({ allowBase64: false }),
       Placeholder.configure({
-        placeholder: 'Your notes. Type here, or add answers, summaries and snips from the book.',
+        placeholder: shared
+          ? 'Notes shared by every book in this folder. Type here, or add answers, quotes and snips while reading any of them.'
+          : 'Your notes. Type here, or add answers, summaries and snips from the book.',
       }),
     ],
     content: safeParse(nb.content),

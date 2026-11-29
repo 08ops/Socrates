@@ -1,6 +1,6 @@
-import { BarChart3, CalendarCheck, Clock, Flame, Layers, Table2 } from 'lucide-react'
+import { BarChart3, BookOpenCheck, CalendarCheck, Clock, Flame, Layers, Table2, Trophy } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import type { Progress, ProgressDay } from '../lib/api'
+import type { GroupTotals, Progress, ProgressDay } from '../lib/api'
 
 const CHART_HEIGHT = 140
 
@@ -26,7 +26,32 @@ export function StatTiles({ progress }: { progress: Progress }) {
   )
 }
 
-function Tile({ icon, label, value, unit, sub }: { icon: ReactNode; label: string; value: number; unit?: string; sub: string }) {
+/** A folder's progress across all its books. */
+export function GroupTiles({ totals: t }: { totals: GroupTotals }) {
+  const hours = t.minutes >= 120
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Folder progress">
+      <Tile icon={<BookOpenCheck size={14} />} label="Read" value={t.percent} unit="%" sub={`${plural(t.pages_read, 'page')} of ${t.pages.toLocaleString()}`} />
+      <Tile
+        icon={<Clock size={14} />}
+        label="Time spent"
+        value={hours ? Math.round(t.minutes / 60) : t.minutes}
+        unit={hours ? 'h' : 'min'}
+        sub={`${t.minutes_week.toLocaleString()} min this week`}
+      />
+      <Tile icon={<Layers size={14} />} label="Cards due" value={t.due} sub={t.cards ? `${plural(t.cards, 'card')} in all` : 'Make cards in a book’s Study tab'} />
+      <Tile
+        icon={<Trophy size={14} />}
+        label="Quiz average"
+        value={t.quiz_average ?? '–'}
+        unit={t.quiz_average != null ? '%' : undefined}
+        sub={t.quizzes ? `${t.quizzes} ${t.quizzes === 1 ? 'quiz' : 'quizzes'} taken` : 'No quizzes yet'}
+      />
+    </div>
+  )
+}
+
+function Tile({ icon, label, value, unit, sub }: { icon: ReactNode; label: string; value: number | string; unit?: string; sub: string }) {
   return (
     <div className="rounded-xl border border-line bg-surface px-4 py-3">
       <div className="flex items-center gap-1.5 text-xs text-muted">

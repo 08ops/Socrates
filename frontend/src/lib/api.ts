@@ -5,8 +5,52 @@ export interface Book {
   page_count: number
   has_text: boolean
   last_page: number
+  folder_id: number | null
   created_at: string
   opened_at: string
+}
+
+/** Progress over a group of books: a folder, or the whole library. */
+export interface GroupTotals {
+  books: number
+  pages: number
+  pages_read: number
+  percent: number
+  minutes: number
+  minutes_week: number
+  cards: number
+  due: number
+  quiz_average: number | null
+  quizzes: number
+}
+
+export interface Folder extends GroupTotals {
+  id: number
+  name: string
+  created_at: string
+  book_ids: number[] // most recently opened first
+}
+
+/** A book an answer drew on, tagged B1, B2… in the answer's citations like [B1 p. 12]. */
+export interface Source {
+  tag: string
+  book_id: number
+  title: string
+  pages: number[]
+}
+
+export interface LibraryHits {
+  id: number
+  title: string
+  total: number // pages that match; only the best few are in hits
+  hits: SearchHit[]
+}
+
+export interface LibrarySearch {
+  books: LibraryHits[]
+  searched: number
+  scanned: number // books without a text layer, which can't be searched
+  best: { book_id: number; page: number } | null
 }
 
 export interface Chapter {
@@ -20,7 +64,10 @@ export interface Chapter {
   has_summary?: boolean
 }
 
-export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'book'
+export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'book' | 'folder' | 'library'
+
+/** Where a search or a "search my books" question looks. */
+export type Scope = 'book' | 'folder' | 'library'
 
 export interface SearchHit {
   page: number
@@ -37,12 +84,14 @@ export interface ChatMessage {
   image: string | null
   page: number | null
   provider?: string | null
+  sources?: string | null // JSON Source[] for answers from several books
   created_at: string
 }
 
 export interface Notebook {
   id: number
-  book_id: number
+  book_id: number | null
+  folder_id: number | null
   title: string
   content: string
   updated_at: string
@@ -179,6 +228,7 @@ export interface BookProgress {
   cards: number
   due: number
   quiz_average: number | null
+  quizzes: number
 }
 
 export interface Progress {
@@ -187,6 +237,7 @@ export interface Progress {
   week: { minutes: number; reviews: number; pages: number }
   days: ProgressDay[]
   due: number
+  totals: GroupTotals
   books: BookProgress[]
 }
 
@@ -220,12 +271,13 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const api = {
   books: () => request<Book[]>('/api/books'),
   book: (id: number) => request<Book>(`/api/books/${id}`),
-  upload: (file: File) => {
+  upload: (file: File, folderId?: number | null) => {
     const fd = new FormData()
     fd.append('file', file)
+    if (folderId) fd.append('folder_id', String(folderId))
     return request<Book>('/api/books', { method: 'POST', body: fd })
   },
-  updateBook: (id: number, patch: Partial<Pick<Book, 'last_page' | 'title'>>) =>
+  updateBook: (id: number, patch: Partial<Pick<Book, 'last_page' | 'title' | 'folder_id'>>) =>
     request<Book>(`/api/books/${id}`, json('PATCH', patch)),
   deleteBook: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
   fileUrl: (id: number) => `/api/books/${id}/file`,
@@ -263,7 +315,17 @@ export const api = {
   saveQuizAttempt: (id: number, a: { chapter_id: number | null; score: number; total: number }) =>
     request<unknown>(`/api/books/${id}/quiz/attempts`, json('POST', a)),
 
-  progress: () => request<Progress>('/api/progress'),
+  progress: (folderId?: number) => request<Progress>(`/api/progress${folderId ? `?folder_id=${folderId}` : ''}`),
+
+  folders: () => request<Folder[]>('/api/folders'),
+  folder: (id: number) => request<Folder>(`/api/folders/${id}`),
+  createFolder: (name: string) => request<Folder>('/api/folders', json('POST', { name })),
+  renameFolder: (id: number, name: string) => request<Folder>(`/api/folders/${id}`, json('PATCH', { name })),
+  deleteFolder: (id: number) => request<{ ok: boolean }>(`/api/folders/${id}`, { method: 'DELETE' }),
+  moveBook: (id: number, folderId: number | null) => request<Book>(`/api/books/${id}`, json('PATCH', { folder_id: folderId })),
+  folderNotebook: (folderId: number) => request<Notebook>(`/api/folders/${folderId}/notebook`),
+  searchLibrary: (q: string, folderId?: number | null, signal?: AbortSignal) =>
+    request<LibrarySearch>(`/api/search?q=${encodeURIComponent(q)}${folderId ? `&folder_id=${folderId}` : ''}`, { signal }),
   /** keepalive lets the last report go out even while the page is closing. */
   activity: (id: number, body: { seconds: number; pages: number[] }) =>
     fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
