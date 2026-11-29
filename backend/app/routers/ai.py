@@ -11,16 +11,19 @@ from sqlmodel import Session, delete, select
 
 from ..config import IMAGES_DIR
 from ..db import engine, get_session
-from ..models import Book, Chapter, ChatMessage, Summary
+from ..models import Book, Chapter, ChatMessage, Folder, Summary
 from ..services import gemini_service as gem
 from ..services import pdf_service, search_service, tutor
 from .books import book_path, get_book
+from .search import scope_books, searchable
 
 router = APIRouter(prefix="/api/books", tags=["ai"])
 
 HISTORY_LIMIT = 12
 MODES = set(gem.MODE_INSTRUCTIONS)
 BOOK_PAGES = 6  # pages sent with a whole-book question
+LIBRARY_PAGES = 8  # pages sent with a folder or whole-library question
+PAGES_PER_BOOK = 4  # so one long book can't crowd out the others
 
 
 def sse(payload: dict) -> str:
@@ -98,7 +101,12 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     path = book_path(book)
     chapter = chapter_for_page(session, book_id, page)
     context_images: list[tuple[int, bytes]] = []
-    if mode == "book":
+    sources: list[dict] = []
+    library: dict = {}
+    if mode in gem.LIBRARY_MODES:
+        sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
+        context_pages, chapter = [], None
+    elif mode == "book":
         # Search the whole book and send only the best-matching pages.
         if not body.question.strip():
             raise HTTPException(400, "Type a question to search the whole book.")
@@ -127,7 +135,9 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         context_images=context_images,
         snip_png=_read_image(body.image),
         history=_history(session, book_id),
+        **library,
     )
+    sources_json = json.dumps(sources) if sources else None
 
     user_msg = ChatMessage(book_id=book_id, role="user", content=body.question.strip(), mode=mode, selection=inp.selection or None, image=body.image if inp.snip_png else None, page=page)
     session.add(user_msg)
@@ -137,6 +147,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
 
     def run() -> Iterator[str]:
         yield sse({"user": user_msg.model_dump(mode="json")})
+        if sources:
+            yield sse({"sources": sources})
         answer = []
         provider = None
         try:
@@ -155,13 +167,46 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             yield sse({"error": str(exc)})
             return
         with Session(engine) as s:
-            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page, provider=provider)
+            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page, provider=provider, sources=sources_json)
             s.add(reply)
             s.commit()
             s.refresh(reply)
             yield sse({"done": True, "message": reply.model_dump(mode="json")})
 
     return sse_response(run())
+
+
+def _search_books(session: Session, book: Book, mode: str, query: str, question: str) -> tuple[list[dict], dict]:
+    """Find the best pages for a question across the book's folder ("folder") or every book ("library").
+
+    Returns the sources (each book's tag, id, title and pages) and the AskInput fields for them.
+    """
+    if not question.strip():
+        raise HTTPException(400, "Type a question to search your books.")
+    if mode == "folder":
+        if book.folder_id is None:
+            raise HTTPException(400, "This book isn't in a folder. Put it in one from the library, or search all your books.")
+        folder = session.get(Folder, book.folder_id)
+        where, scope_name = "the books in this folder", f'the folder "{folder.name}"' if folder else "this folder"
+        books = scope_books(session, book.folder_id)
+    else:
+        where, scope_name = "your books", "the student's whole library"
+        books = scope_books(session, None)
+    books = searchable(books)
+    if not books:
+        raise HTTPException(400, f"None of {where} have searchable text (they may be scanned).")
+    found = search_service.best_pages_across(engine, [b.id for b in books], query, k=LIBRARY_PAGES, per_book=PAGES_PER_BOOK)
+    if not found:
+        raise HTTPException(400, f"None of those words appear in {where}. Try other words.")
+
+    by_id = {b.id: b for b in books}
+    tags: dict[int, str] = {}
+    for bid, _page in found:  # tag books in order of their best match
+        tags.setdefault(bid, f"B{len(tags) + 1}")
+    sources = [{"tag": tag, "book_id": bid, "title": by_id[bid].title, "pages": sorted(p for b, p in found if b == bid)} for bid, tag in tags.items()]
+    pages = [(tags[bid], p, pdf_service.page_text(book_path(by_id[bid]), p)) for bid, p in sorted(found, key=lambda x: (tags[x[0]], x[1]))]
+    library = {"library_books": [(s["tag"], s["title"]) for s in sources], "library_pages": pages, "scope_name": scope_name}
+    return sources, library
 
 
 # --------------------------------------------------------------------------- summaries

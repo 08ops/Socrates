@@ -3,14 +3,14 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
-from ..models import Book, Card, Chapter, ChatMessage, Highlight, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
+from ..models import Book, Card, Chapter, ChatMessage, Folder, Highlight, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
 from ..services import pdf_service, search_service
 
 router = APIRouter(prefix="/api/books", tags=["books"])
@@ -33,10 +33,12 @@ def list_books(session: Session = Depends(get_session)) -> list[Book]:
 
 
 @router.post("")
-async def upload_book(file: UploadFile = File(...), session: Session = Depends(get_session)) -> Book:
+async def upload_book(file: UploadFile = File(...), folder_id: int | None = Form(None), session: Session = Depends(get_session)) -> Book:
     name = file.filename or "book.pdf"
     if not name.lower().endswith(".pdf"):
         raise HTTPException(400, "Please upload a PDF file.")
+    if folder_id is not None and not session.get(Folder, folder_id):
+        raise HTTPException(404, "Folder not found")
     stored = f"{uuid.uuid4().hex}.pdf"
     dest = BOOKS_DIR / stored
     with dest.open("wb") as out:
@@ -49,7 +51,7 @@ async def upload_book(file: UploadFile = File(...), session: Session = Depends(g
         msg = str(exc) if isinstance(exc, ValueError) else "That file could not be opened as a PDF."
         raise HTTPException(400, msg) from exc
 
-    book = Book(title=meta.title, filename=stored, original_name=name, page_count=meta.page_count, has_text=meta.has_text)
+    book = Book(title=meta.title, filename=stored, original_name=name, page_count=meta.page_count, has_text=meta.has_text, folder_id=folder_id)
     session.add(book)
     session.commit()
     session.refresh(book)
@@ -77,6 +79,7 @@ def read_book(book_id: int, session: Session = Depends(get_session)) -> Book:
 class BookPatch(BaseModel):
     last_page: int | None = None
     title: str | None = None
+    folder_id: int | None = None  # send null to take the book out of its folder
 
 
 @router.patch("/{book_id}")
@@ -86,6 +89,10 @@ def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_s
         book.last_page = max(1, min(book.page_count, patch.last_page))
     if patch.title:
         book.title = patch.title.strip()[:200]
+    if "folder_id" in patch.model_fields_set:
+        if patch.folder_id is not None and not session.get(Folder, patch.folder_id):
+            raise HTTPException(404, "Folder not found")
+        book.folder_id = patch.folder_id
     session.add(book)
     session.commit()
     session.refresh(book)

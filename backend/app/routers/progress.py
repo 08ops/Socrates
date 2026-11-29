@@ -51,19 +51,72 @@ def _local_day(ts: float) -> str:
     return datetime.fromtimestamp(ts).date().isoformat()
 
 
-@router.get("/api/progress")
-def progress(session: Session = Depends(get_session)) -> dict:
+def book_stats(session: Session, books: list[Book], week: set[str] | None = None) -> dict[int, dict]:
+    """Per-book reading progress, flashcards and quiz results, keyed by book id."""
     now = time.time()
+    ids = [b.id for b in books]
+    if week is None:
+        t = today()
+        week = {(t - timedelta(days=i)).isoformat() for i in range(7)}
+    reading = session.exec(select(ReadingDay).where(ReadingDay.book_id.in_(ids))).all()  # type: ignore[union-attr]
+    cards = session.exec(select(Card).where(Card.book_id.in_(ids))).all()  # type: ignore[union-attr]
+    attempts = session.exec(select(QuizAttempt).where(QuizAttempt.book_id.in_(ids))).all()  # type: ignore[union-attr]
+    out = {}
+    for b in books:
+        rows = [r for r in reading if r.book_id == b.id]
+        seen = set().union(*(json.loads(r.pages or "[]") for r in rows)) if rows else set()
+        book_cards = [c for c in cards if c.book_id == b.id]
+        scores = [round(100 * a.score / a.total) for a in attempts if a.book_id == b.id and a.total]
+        out[b.id] = {
+            "id": b.id,
+            "pages_read": len(seen),
+            "percent": round(100 * len(seen) / b.page_count) if b.page_count else 0,
+            "minutes": round(sum(r.seconds for r in rows) / 60),
+            "minutes_week": round(sum(r.seconds for r in rows if r.day in week) / 60),
+            "cards": len(book_cards),
+            "due": sum(1 for c in book_cards if c.due <= now),
+            "quiz_average": round(sum(scores) / len(scores)) if scores else None,
+            "quizzes": len(scores),
+        }
+    return out
+
+
+def totals(books: list[Book], stats: dict[int, dict]) -> dict:
+    """Progress over a group of books (a folder, or the whole library)."""
+    pages = sum(b.page_count for b in books)
+    read = sum(stats[b.id]["pages_read"] for b in books)
+    quizzes = sum(stats[b.id]["quizzes"] for b in books)
+    weighted = sum((stats[b.id]["quiz_average"] or 0) * stats[b.id]["quizzes"] for b in books)
+    return {
+        "books": len(books),
+        "pages": pages,
+        "pages_read": read,
+        "percent": round(100 * read / pages) if pages else 0,
+        "minutes": sum(stats[b.id]["minutes"] for b in books),
+        "minutes_week": sum(stats[b.id]["minutes_week"] for b in books),
+        "cards": sum(stats[b.id]["cards"] for b in books),
+        "due": sum(stats[b.id]["due"] for b in books),
+        "quiz_average": round(weighted / quizzes) if quizzes else None,
+        "quizzes": quizzes,
+    }
+
+
+@router.get("/api/progress")
+def progress(folder_id: int | None = None, session: Session = Depends(get_session)) -> dict:
+    """The dashboard for the whole library, or for one folder's books with ?folder_id=."""
     t = today()
     days = [(t - timedelta(days=i)).isoformat() for i in range(CHART_DAYS - 1, -1, -1)]
     week = set(days[-7:])
 
-    reading = session.exec(select(ReadingDay)).all()
+    query = select(Book).order_by(Book.opened_at.desc())
+    if folder_id is not None:
+        query = query.where(Book.folder_id == folder_id)
+    books = list(session.exec(query).all())
+    ids = [b.id for b in books]
+
+    reading = session.exec(select(ReadingDay).where(ReadingDay.book_id.in_(ids))).all()  # type: ignore[union-attr]
     since = datetime.combine(t - timedelta(days=366), datetime.min.time()).timestamp()
-    reviews = session.exec(select(ReviewLog).where(ReviewLog.at >= since)).all()
-    cards = session.exec(select(Card)).all()
-    attempts = session.exec(select(QuizAttempt)).all()
-    books = session.exec(select(Book).order_by(Book.opened_at.desc())).all()
+    reviews = session.exec(select(ReviewLog).where(ReviewLog.at >= since, ReviewLog.book_id.in_(ids))).all()  # type: ignore[union-attr]
 
     seconds_by_day: dict[str, int] = {}
     pages_by_day: dict[str, int] = {}
@@ -84,25 +137,8 @@ def progress(session: Session = Depends(get_session)) -> dict:
         streak += 1
         d -= timedelta(days=1)
 
-    per_book = []
-    for b in books:
-        rows = [r for r in reading if r.book_id == b.id]
-        seen = set().union(*(json.loads(r.pages or "[]") for r in rows)) if rows else set()
-        book_cards = [c for c in cards if c.book_id == b.id]
-        scores = [round(100 * a.score / a.total) for a in attempts if a.book_id == b.id and a.total]
-        per_book.append(
-            {
-                "id": b.id,
-                "pages_read": len(seen),
-                "percent": round(100 * len(seen) / b.page_count) if b.page_count else 0,
-                "minutes": round(sum(r.seconds for r in rows) / 60),
-                "minutes_week": round(sum(r.seconds for r in rows if r.day in week) / 60),
-                "cards": len(book_cards),
-                "due": sum(1 for c in book_cards if c.due <= now),
-                "quiz_average": round(sum(scores) / len(scores)) if scores else None,
-            }
-        )
-
+    stats = book_stats(session, books, week)
+    total = totals(books, stats)
     return {
         "streak": streak,
         "today": {"minutes": round(seconds_by_day.get(days[-1], 0) / 60), "reviews": reviews_by_day.get(days[-1], 0)},
@@ -115,6 +151,7 @@ def progress(session: Session = Depends(get_session)) -> dict:
             {"day": x, "minutes": round(seconds_by_day.get(x, 0) / 60, 1), "reviews": reviews_by_day.get(x, 0), "pages": pages_by_day.get(x, 0)}
             for x in days
         ],
-        "due": sum(1 for c in cards if c.due <= now),
-        "books": per_book,
+        "due": total["due"],
+        "totals": total,
+        "books": [stats[b.id] for b in books],
     }

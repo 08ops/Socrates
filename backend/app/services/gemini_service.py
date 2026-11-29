@@ -77,6 +77,18 @@ MODE_INSTRUCTIONS = {
     ),
 }
 
+# Questions answered from several books: a folder of related books, or the whole library.
+LIBRARY_MODES = ("folder", "library")
+_LIBRARY_TASK = (
+    "Answer the question from the pages below, which were found by searching several of my books. "
+    "After each point, cite the book's tag and the page like this: [B1 p. 12]. Use only the tags listed. "
+    "Where the books explain the idea differently or disagree, say so and compare them. If these pages "
+    "don't answer the question, say so plainly and suggest what to look up instead; don't fill the gap "
+    "from memory without saying that you are."
+)
+for _m in LIBRARY_MODES:
+    MODE_INSTRUCTIONS[_m] = _LIBRARY_TASK
+
 SUMMARY_STYLES = {
     "brief": (
         "Write a brief summary (150-250 words) that captures the main argument and the key "
@@ -111,6 +123,10 @@ class AskInput:
     context_images: list[tuple[int, bytes]] = field(default_factory=list)  # scanned pages
     snip_png: bytes | None = None
     history: list[tuple[str, str]] = field(default_factory=list)  # (role, text)
+    # Folder / library questions: the books searched, as (tag, title), and the pages found, as (tag, page, text).
+    library_books: list[tuple[str, str]] = field(default_factory=list)
+    library_pages: list[tuple[str, int, str]] = field(default_factory=list)
+    scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
 
 
 def _client() -> genai.Client:
@@ -179,11 +195,28 @@ def system_prompt(inp: AskInput) -> str:
     system = BASE_SYSTEM.format(book=inp.book_title)
     if inp.mode == "socratic":
         system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    if inp.mode in LIBRARY_MODES:
+        system += (
+            "\nFor this question you can also see pages from the student's other books. Each book has a tag "
+            "such as [B1]; cite pages as [B1 p. 12] so the student can open them."
+        )
     return system
+
+
+def library_block(inp: AskInput, per_page_chars: int = 6000) -> str:
+    """Pages found across several books, each headed with its book's tag."""
+    body = "\n\n".join(f"--- [{tag}] page {p} ---\n{t.strip()[:per_page_chars]}" for tag, p, t in inp.library_pages if t.strip())
+    if not body:
+        return ""
+    books = "\n".join(f'[{tag}] "{title}"' for tag, title in inp.library_books)
+    where = f" in {inp.scope_name}" if inp.scope_name else ""
+    return f"[Pages found by searching {len(inp.library_books)} books{where}. The books:\n{books}]\n<<<\n{body}\n>>>"
 
 
 def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
     """The surrounding book pages as one text block ("" if there is no text)."""
+    if inp.mode in LIBRARY_MODES:
+        return library_block(inp, per_page_chars)
     if not inp.context_pages:
         return ""
     first, last = inp.context_pages[0][0], inp.context_pages[-1][0]

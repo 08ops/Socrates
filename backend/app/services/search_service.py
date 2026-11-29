@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 import pymupdf
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, bindparam, text
 
 # Common words that would match almost every page.
 STOPWORDS = set(
@@ -97,3 +97,43 @@ def best_pages(engine: Engine, book_id: int, question: str, k: int = 6) -> list[
     with engine.connect() as conn:
         rows = conn.execute(sql, {"m": match, "b": book_id, "n": k}).all()
     return sorted(int(r[0]) for r in rows)
+
+
+# --------------------------------------------------------------------------- across books
+def search_books(engine: Engine, book_ids: list[int], q: str, limit: int = 400) -> list[dict]:
+    """Matches in any of these books, best first: [{book_id, page, snippet}]."""
+    match = all_words_query(q)
+    if not match or not book_ids:
+        return []
+    sql = text(
+        f"SELECT book_id, page, snippet(page_fts, 2, '[[', ']]', '…', {SNIPPET_WORDS}) FROM page_fts "
+        "WHERE page_fts MATCH :m AND book_id IN :ids ORDER BY bm25(page_fts) LIMIT :n"
+    ).bindparams(bindparam("ids", expanding=True))
+    with engine.connect() as conn:
+        rows = conn.execute(sql, {"m": match, "ids": list(book_ids), "n": limit}).all()
+    return [{"book_id": int(b), "page": int(p), "snippet": s} for b, p, s in rows]
+
+
+def best_pages_across(engine: Engine, book_ids: list[int], question: str, k: int = 8, per_book: int = 4) -> list[tuple[int, int]]:
+    """The pages across several books that best match a question, best first: [(book_id, page)].
+
+    At most `per_book` pages come from one book, so a long book can't crowd out the others.
+    """
+    match = any_words_query(question)
+    if not match or not book_ids:
+        return []
+    sql = text(
+        "SELECT book_id, page FROM page_fts WHERE page_fts MATCH :m AND book_id IN :ids ORDER BY bm25(page_fts) LIMIT :n"
+    ).bindparams(bindparam("ids", expanding=True))
+    with engine.connect() as conn:
+        rows = conn.execute(sql, {"m": match, "ids": list(book_ids), "n": k * 6}).all()
+    picked: list[tuple[int, int]] = []
+    counts: dict[int, int] = {}
+    for b, p in rows:
+        b = int(b)
+        if counts.get(b, 0) < per_book:
+            counts[b] = counts.get(b, 0) + 1
+            picked.append((b, int(p)))
+            if len(picked) == k:
+                break
+    return picked

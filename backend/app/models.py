@@ -10,9 +10,18 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Folder(SQLModel, table=True):
+    """A group of related books (a course, a topic), with its own progress and shared notes."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    created_at: datetime = Field(default_factory=now)
+
+
 class Book(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str
+    folder_id: Optional[int] = None  # the Folder it is in, if any
     filename: str  # stored file name inside data/books
     original_name: str
     page_count: int
@@ -36,8 +45,11 @@ class Chapter(SQLModel, table=True):
 
 
 class Notebook(SQLModel, table=True):
+    """Notes for one book, or shared notes for a folder (then book_id is empty and folder_id is set)."""
+
     id: Optional[int] = Field(default=None, primary_key=True)
-    book_id: int = Field(index=True, foreign_key="book.id")
+    book_id: Optional[int] = Field(default=None, index=True, foreign_key="book.id")
+    folder_id: Optional[int] = Field(default=None, index=True)
     title: str
     content: str = ""  # TipTap JSON document as a string
     updated_at: datetime = Field(default_factory=now)
@@ -53,6 +65,8 @@ class ChatMessage(SQLModel, table=True):
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
     provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"
+    # For answers drawn from several books: JSON [{"tag": "B1", "book_id": 3, "title": "...", "pages": [12, 14]}]
+    sources: Optional[str] = None
     created_at: datetime = Field(default_factory=now)
 
 
