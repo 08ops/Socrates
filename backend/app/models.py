@@ -56,6 +56,19 @@ class ChatMessage(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class Highlight(SQLModel, table=True):
+    """A passage the student highlighted, drawn back onto the page every time the book opens."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    page: int
+    text: str
+    color: str = "yellow"
+    rects: str = "[]"  # JSON [[x0, y0, x1, y1], ...] as fractions (0..1) of the page's width and height
+    note: str = ""
+    created_at: datetime = Field(default_factory=now)
+
+
 class Summary(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     book_id: int = Field(index=True, foreign_key="book.id")

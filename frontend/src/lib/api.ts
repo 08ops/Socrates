@@ -55,6 +55,19 @@ export interface Summary {
 
 export type SummaryStyle = 'brief' | 'detailed' | 'keypoints'
 
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink'
+
+export interface Highlight {
+  id: number
+  book_id: number
+  page: number
+  text: string
+  color: HighlightColor
+  rects: number[][] // [x0, y0, x1, y1] as fractions of the page
+  note: string
+  created_at: string
+}
+
 export interface ModelDownload {
   model: string
   installed: boolean
@@ -148,6 +161,13 @@ export const api = {
 
   snip: (id: number, s: { page: number; x0: number; y0: number; x1: number; y1: number }) =>
     request<Snip>(`/api/books/${id}/snip`, json('POST', s)),
+
+  highlights: (id: number) => request<Highlight[]>(`/api/books/${id}/highlights`),
+  addHighlight: (id: number, h: Pick<Highlight, 'page' | 'text' | 'color' | 'rects'> & { note?: string }) =>
+    request<Highlight>(`/api/books/${id}/highlights`, json('POST', h)),
+  updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
+    request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
+  deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
 
   chat: (id: number) => request<ChatMessage[]>(`/api/books/${id}/chat`),
   clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),

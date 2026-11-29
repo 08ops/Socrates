@@ -47,7 +47,7 @@ export default function ChapterList({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-3 pt-3 pb-2">
-        <h2 className="text-xs font-semibold tracking-wider text-muted uppercase">Contents</h2>
+        <h2 className="text-xs font-semibold tracking-wider text-muted uppercase">Chapters</h2>
         <button className="btn-icon h-7 w-7" onClick={openForm} title="Add a page range to summarize">
           <Plus size={15} />
         </button>

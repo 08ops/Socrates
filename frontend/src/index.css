@@ -153,6 +153,15 @@ body {
 .invert-pages .pdf-page canvas {
   filter: invert(0.88) hue-rotate(180deg);
 }
+/* Saved highlights: multiply keeps the text crisp on white pages. It goes on the layer (the
+   stacking context), so the layer as a whole blends with the page underneath. */
+.pdf-highlight-layer {
+  mix-blend-mode: multiply;
+}
+.invert-pages .pdf-highlight-layer {
+  mix-blend-mode: normal;
+  opacity: 0.35;
+}
 .snip-mode .pdf-page .textLayer,
 .snip-mode .pdf-page .annotationLayer {
   pointer-events: none;

@@ -3,7 +3,9 @@ import {
   BookA,
   GraduationCap,
   Headphones,
+  Highlighter,
   Lightbulb,
+  ListTree,
   Loader2,
   MessageCircle,
   Moon,
@@ -16,6 +18,7 @@ import {
   Smile,
   Sun,
   SunMoon,
+  Trash2,
   Volume2,
   X,
   ZoomIn,
@@ -23,12 +26,14 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import ChapterList from '../components/ChapterList'
+import HighlightList from '../components/HighlightList'
 import Notebook, { type NotebookHandle } from '../components/Notebook'
-import PdfViewer, { type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
+import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
-import { api, type Book, type Chapter, type Mode, type Snip } from '../lib/api'
+import { api, type Book, type Chapter, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
+import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { escapeHtml } from '../lib/markdown'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
@@ -75,6 +80,9 @@ export default function Reader({
   const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('socrates-panel-width')) || 440)
   const [invert, setInvert] = useState(() => localStorage.getItem('socrates-invert') === '1')
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
+  const [highlights, setHighlights] = useState<Highlight[]>([])
+  const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
+  const [sideTab, setSideTab] = useState<'contents' | 'highlights'>('contents')
   const saveTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -87,6 +95,7 @@ export default function Reader({
       })
       .catch((e: Error) => toast(e.message, 'error'))
     api.chapters(bookId).then(setChapters)
+    api.highlights(bookId).then(setHighlights)
   }, [bookId, toast])
 
   useEffect(() => {
@@ -117,26 +126,29 @@ export default function Reader({
   const readingBook = speaking?.startsWith('book-') ?? false
   const readToken = useRef(0)
   const readFrom = useCallback(
-    async (p: number, silent = 0) => {
+    (start: number) => {
       if (!book) return
-      const token = ++readToken.current
-      try {
-        const { text } = await api.pageText(bookId, p)
-        if (token !== readToken.current) return // stopped while loading
-        const clean = pdfTextToSpeech(text)
-        if (clean.length < 20) {
-          if (p < book.page_count && silent < MAX_SILENT_PAGES) return readFrom(p + 1, silent + 1)
-          stopSpeaking()
-          toast(book.has_text ? 'Nothing more to read here.' : 'This book is scanned, so there is no text to read aloud.')
-          return
+      const token = ++readToken.current // any stop or new reading changes this
+      const readPage = async (p: number, silent: number): Promise<void> => {
+        try {
+          const { text } = await api.pageText(bookId, p)
+          if (token !== readToken.current) return // stopped while loading
+          const clean = pdfTextToSpeech(text)
+          if (clean.length < 20) {
+            if (p < book.page_count && silent < MAX_SILENT_PAGES) return readPage(p + 1, silent + 1)
+            stopSpeaking()
+            toast(book.has_text ? 'Nothing more to read here.' : 'This book is scanned, so there is no text to read aloud.')
+            return
+          }
+          jump(p)
+          speak(`book-${p}`, clean, () => {
+            if (p < book.page_count && token === readToken.current) readPage(p + 1, 0)
+          })
+        } catch (e) {
+          toast((e as Error).message, 'error')
         }
-        jump(p)
-        speak(`book-${p}`, clean, () => {
-          if (p < book.page_count) readFrom(p + 1)
-        })
-      } catch (e) {
-        toast((e as Error).message, 'error')
       }
+      readPage(start, 0)
     },
     [book, bookId, jump, toast],
   )
@@ -163,6 +175,28 @@ export default function Reader({
     [toast],
   )
 
+  // ---- highlights
+  const highlight = async (sel: SelectionInfo, color?: HighlightColor) => {
+    const c = color ?? ((localStorage.getItem('socrates-highlight-color') as HighlightColor | null) || 'yellow')
+    try {
+      const h = await api.addHighlight(bookId, { page: sel.page, text: sel.text, color: c, rects: sel.rects })
+      setHighlights((hs) => [...hs, h].sort((a, b) => a.page - b.page || a.id - b.id))
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const updateHighlight = async (h: Highlight, patch: { color?: HighlightColor; note?: string }) => {
+    if (patch.color) localStorage.setItem('socrates-highlight-color', patch.color)
+    const next = await api.updateHighlight(bookId, h.id, patch)
+    setHighlights((hs) => hs.map((x) => (x.id === h.id ? next : x)))
+    setHlHit((hit) => (hit && hit.highlight.id === h.id ? { ...hit, highlight: next } : hit))
+  }
+  const deleteHighlight = async (h: Highlight) => {
+    await api.deleteHighlight(bookId, h.id)
+    setHighlights((hs) => hs.filter((x) => x.id !== h.id))
+    setHlHit(null)
+  }
+
   const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip }) => {
     setRequest({ key: Date.now(), mode, page: p, ...extra, autoSend: mode !== 'ask' })
     setTab('socrates')
@@ -170,9 +204,11 @@ export default function Reader({
   }
 
   // ---- selection toolbar
-  const onSelectionAction = (mode: Mode | 'quote' | 'listen') => {
+  const onSelectionAction = (mode: Mode | 'quote' | 'listen' | 'highlight') => {
     if (!selection || !book) return
-    if (mode === 'listen') {
+    if (mode === 'highlight') {
+      highlight(selection)
+    } else if (mode === 'listen') {
       readToken.current++
       speak('selection', selection.text)
     } else if (mode === 'quote') {
@@ -218,10 +254,14 @@ export default function Reader({
       const typing = t.closest('input, textarea, [contenteditable="true"]')
       if (e.key === 'Escape') {
         if (snipState || snipMode) endSnip()
+        setHlHit(null)
         return
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) return
-      if (e.key === 's' || e.key === 'S') {
+      if ((e.key === 'h' || e.key === 'H') && selection) {
+        e.preventDefault()
+        onSelectionAction('highlight')
+      } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault()
         setSnipState(null)
         setSnipMode((m) => !m)
@@ -352,23 +392,43 @@ export default function Reader({
 
       <div className="flex min-h-0 flex-1">
         {showOutline && (
-          <aside className="w-64 shrink-0 border-r border-line bg-surface">
-            <ChapterList
-              book={book}
-              chapters={chapters}
-              page={page}
-              onJump={jump}
-              onSummarize={setSummaryFor}
-              onAddRange={async (r) => {
-                const c = await api.addChapter(bookId, r)
-                setChapters((cs) => [...cs, c])
-                setSummaryFor(c)
-              }}
-              onDeleteRange={async (c) => {
-                await api.deleteChapter(bookId, c.id)
-                setChapters((cs) => cs.filter((x) => x.id !== c.id))
-              }}
-            />
+          <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
+            <div className="flex shrink-0 border-b border-line px-1">
+              <TabButton active={sideTab === 'contents'} onClick={() => setSideTab('contents')} icon={<ListTree size={14} />} label="Contents" small />
+              <TabButton
+                active={sideTab === 'highlights'}
+                onClick={() => setSideTab('highlights')}
+                icon={<Highlighter size={14} />}
+                label={highlights.length ? `Highlights ${highlights.length}` : 'Highlights'}
+                small
+              />
+            </div>
+            <div className="min-h-0 flex-1">
+              {sideTab === 'contents' ? (
+                <ChapterList
+                  book={book}
+                  chapters={chapters}
+                  page={page}
+                  onJump={jump}
+                  onSummarize={setSummaryFor}
+                  onAddRange={async (r) => {
+                    const c = await api.addChapter(bookId, r)
+                    setChapters((cs) => [...cs, c])
+                    setSummaryFor(c)
+                  }}
+                  onDeleteRange={async (c) => {
+                    await api.deleteChapter(bookId, c.id)
+                    setChapters((cs) => cs.filter((x) => x.id !== c.id))
+                  }}
+                />
+              ) : (
+                <HighlightList
+                  highlights={highlights}
+                  onJump={(h) => viewer.current?.scrollToPage(h.page, true)}
+                  onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
+                />
+              )}
+            </div>
           </aside>
         )}
 
@@ -387,9 +447,13 @@ export default function Reader({
             onPageChange={onPageChange}
             onSelection={setSelection}
             onSnip={onSnip}
+            highlights={highlights}
+            onHighlightClick={setHlHit}
           >
             {selection && !snipMode && (
               <FloatingBar x={selection.x} y={selection.y < 56 ? selection.bottom + 8 : selection.y - 48}>
+                <BarButton icon={<Highlighter size={14} />} label="Highlight" title="Highlight (H)" onClick={() => onSelectionAction('highlight')} />
+                <span className="mx-0.5 h-5 w-px bg-white/20" />
                 <BarButton icon={<Lightbulb size={14} />} label="Explain" onClick={() => onSelectionAction('explain')} />
                 <BarButton icon={<Smile size={14} />} label="Simplify" onClick={() => onSelectionAction('simplify')} />
                 <BarButton icon={<GraduationCap size={14} />} label="Socratic" onClick={() => onSelectionAction('socratic')} />
@@ -404,6 +468,24 @@ export default function Reader({
             )}
             {snipState && (
               <SnipPopover state={snipState} onAction={onSnipAction} onCancel={endSnip} />
+            )}
+            {hlHit && !selection && !snipMode && (
+              <HighlightPopover
+                key={hlHit.highlight.id}
+                hit={hlHit}
+                onColor={(c) => updateHighlight(hlHit.highlight, { color: c })}
+                onNote={(note) => updateHighlight(hlHit.highlight, { note })}
+                onExplain={() => {
+                  ask('explain', hlHit.highlight.page, { selection: hlHit.highlight.text })
+                  setHlHit(null)
+                }}
+                onNotes={() => {
+                  addToNotes(highlightsToHtml([hlHit.highlight], book.title), 'Highlight added to notes')
+                  setHlHit(null)
+                }}
+                onDelete={() => deleteHighlight(hlHit.highlight)}
+                onClose={() => setHlHit(null)}
+              />
             )}
           </PdfViewer>
         </main>
@@ -466,11 +548,98 @@ function BarButton({ icon, label, title, onClick }: { icon: ReactNode; label: st
   )
 }
 
-function TabButton({ active, onClick, icon, label, dot }: { active: boolean; onClick: () => void; icon: ReactNode; label: string; dot?: boolean }) {
+function HighlightPopover({
+  hit,
+  onColor,
+  onNote,
+  onExplain,
+  onNotes,
+  onDelete,
+  onClose,
+}: {
+  hit: HighlightHit
+  onColor: (c: HighlightColor) => void
+  onNote: (note: string) => void
+  onExplain: () => void
+  onNotes: () => void
+  onDelete: () => void
+  onClose: () => void
+}) {
+  const h = hit.highlight
+  const [note, setNote] = useState(h.note)
+  const saveNote = () => {
+    if (note.trim() !== h.note) onNote(note)
+  }
+  return (
+    <div
+      className="absolute z-30 w-72 -translate-x-1/2 rounded-lg border border-line bg-surface p-2.5 shadow-2xl"
+      style={{ left: Math.max(150, hit.x), top: hit.bottom + 8 }}
+      onMouseUp={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div className="mb-2 flex items-center gap-1.5">
+        {HIGHLIGHT_COLORS.map((c) => (
+          <button
+            key={c.id}
+            className={`h-5 w-5 rounded-full ring-1 ring-black/10 transition ${h.color === c.id ? 'ring-2 ring-ink' : 'hover:scale-110'}`}
+            style={{ background: c.css }}
+            onClick={() => onColor(c.id)}
+            title={c.label}
+            aria-label={c.label}
+          />
+        ))}
+        <span className="ml-auto text-xs text-muted">p. {h.page}</span>
+        <button className="btn-icon h-6 w-6" onClick={onClose} aria-label="Close">
+          <X size={13} />
+        </button>
+      </div>
+      <input
+        className="input mb-2 py-1.5 text-xs"
+        placeholder="Add a note…"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        onBlur={saveNote}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            saveNote()
+            ;(e.target as HTMLInputElement).blur()
+          }
+        }}
+      />
+      <div className="flex gap-1.5">
+        <button className="btn flex-1 justify-center py-1 text-xs" onClick={onExplain}>
+          <Lightbulb size={13} /> Explain
+        </button>
+        <button className="btn flex-1 justify-center py-1 text-xs" onClick={onNotes}>
+          <NotebookPen size={13} /> To notes
+        </button>
+        <button className="btn-icon h-7 w-7" onClick={onDelete} title="Remove highlight">
+          <Trash2 size={13} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  label,
+  dot,
+  small,
+}: {
+  active: boolean
+  onClick: () => void
+  icon: ReactNode
+  label: string
+  dot?: boolean
+  small?: boolean
+}) {
   return (
     <button
       onClick={onClick}
-      className={`relative flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition ${
+      className={`relative flex items-center gap-1.5 border-b-2 font-medium whitespace-nowrap transition ${small ? 'px-2 py-2 text-xs' : 'px-3 py-2.5 text-sm'} ${
         active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
       }`}
     >

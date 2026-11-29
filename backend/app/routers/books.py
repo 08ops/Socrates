@@ -10,7 +10,7 @@ from sqlmodel import Session, delete, select
 
 from ..config import BOOKS_DIR, IMAGES_DIR
 from ..db import get_session
-from ..models import Book, Chapter, ChatMessage, Notebook, Summary, now
+from ..models import Book, Chapter, ChatMessage, Highlight, Notebook, Summary, now
 from ..services import pdf_service
 
 router = APIRouter(prefix="/api/books", tags=["books"])
@@ -91,7 +91,7 @@ def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_s
 @router.delete("/{book_id}")
 def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
     book = get_book(book_id, session)
-    for model in (Chapter, ChatMessage, Notebook, Summary):
+    for model in (Chapter, ChatMessage, Highlight, Notebook, Summary):
         session.exec(delete(model).where(model.book_id == book_id))  # type: ignore[attr-defined]
     session.delete(book)
     session.commit()

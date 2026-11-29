@@ -14,6 +14,8 @@ import {
 import { Document, Page, pdfjs } from 'react-pdf'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
+import type { Highlight } from '../lib/api'
+import { colorCss, toPageRects } from '../lib/highlights'
 
 // The legacy worker carries polyfills (e.g. Uint8Array.prototype.toHex), so PDFs open in
 // browsers that are a few versions old too. It speaks the same protocol as the main build.
@@ -27,6 +29,15 @@ export interface PdfViewerHandle {
 export interface SelectionInfo {
   text: string
   page: number
+  x: number
+  y: number
+  bottom: number
+  rects: number[][] // the selection on its page, as fractions (for highlighting)
+}
+
+/** Where a clicked highlight sits, in content coordinates. */
+export interface HighlightHit {
+  highlight: Highlight
   x: number
   y: number
   bottom: number
@@ -62,6 +73,8 @@ export default function PdfViewer({
   onLoaded,
   onSelection,
   onSnip,
+  highlights = [],
+  onHighlightClick,
   children,
 }: {
   ref?: Ref<PdfViewerHandle>
@@ -73,6 +86,8 @@ export default function PdfViewer({
   onLoaded?: (numPages: number) => void
   onSelection: (sel: SelectionInfo | null) => void
   onSnip: (region: SnipRegion) => void
+  highlights?: Highlight[]
+  onHighlightClick?: (hit: HighlightHit | null) => void
   children?: ReactNode
 }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -89,6 +104,11 @@ export default function PdfViewer({
 
   const width = Math.max(200, Math.round(Math.min(containerWidth - 48, MAX_BASE_WIDTH) * zoom))
   const file = useMemo(() => url, [url])
+  const highlightsByPage = useMemo(() => {
+    const m = new Map<number, Highlight[]>()
+    for (const h of highlights) m.set(h.page, [...(m.get(h.page) ?? []), h])
+    return m
+  }, [highlights])
 
   // Track the available width.
   useLayoutEffect(() => {
@@ -164,28 +184,61 @@ export default function PdfViewer({
     }
   }, [numPages, onPageChange])
 
+  // ---- clicking on a saved highlight (the highlights themselves let clicks through, so text stays selectable)
+  const hitHighlight = useCallback(
+    (pt: { x: number; y: number }) => {
+      if (!onHighlightClick || !content.current) return
+      const pageEl = document.elementFromPoint(pt.x, pt.y)?.closest<HTMLElement>('[data-page]')
+      const page = Number(pageEl?.dataset.page)
+      const r = pageEl?.getBoundingClientRect()
+      if (!pageEl || !r || !content.current.contains(pageEl)) return onHighlightClick(null)
+      const fx = (pt.x - r.left) / r.width
+      const fy = (pt.y - r.top) / r.height
+      const pad = 0.004
+      const h = highlightsByPage.get(page)?.find((x) => x.rects.some(([x0, y0, x1, y1]) => fx >= x0 - pad && fx <= x1 + pad && fy >= y0 - pad && fy <= y1 + pad))
+      if (!h) return onHighlightClick(null)
+      const base = content.current.getBoundingClientRect()
+      const first = h.rects[0]
+      const last = h.rects[h.rects.length - 1]
+      onHighlightClick({
+        highlight: h,
+        x: pt.x - base.left,
+        y: r.top + first[1] * r.height - base.top,
+        bottom: r.top + last[3] * r.height - base.top,
+      })
+    },
+    [highlightsByPage, onHighlightClick],
+  )
+
   // ---- text selection -> floating toolbar
-  const reportSelection = useCallback(() => {
-    if (snipMode) return
-    const sel = window.getSelection()
-    const text = sel?.toString().replace(/\s+/g, ' ').trim() ?? ''
-    if (!sel || !text || sel.rangeCount === 0 || !content.current) {
-      onSelection(null)
-      return
-    }
-    const anchor = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement
-    const pageEl = anchor?.closest<HTMLElement>('[data-page]')
-    if (!pageEl || !content.current.contains(pageEl)) return
-    const rect = sel.getRangeAt(0).getBoundingClientRect()
-    const base = content.current.getBoundingClientRect()
-    onSelection({
-      text,
-      page: Number(pageEl.dataset.page),
-      x: rect.left + rect.width / 2 - base.left,
-      y: rect.top - base.top,
-      bottom: rect.bottom - base.top,
-    })
-  }, [onSelection, snipMode])
+  const reportSelection = useCallback(
+    (pt?: { x: number; y: number }) => {
+      if (snipMode) return
+      const sel = window.getSelection()
+      const text = sel?.toString().replace(/\s+/g, ' ').trim() ?? ''
+      if (!sel || !text || sel.rangeCount === 0 || !content.current) {
+        onSelection(null)
+        if (pt) hitHighlight(pt)
+        return
+      }
+      const anchor = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement
+      const pageEl = anchor?.closest<HTMLElement>('[data-page]')
+      if (!pageEl || !content.current.contains(pageEl)) return
+      onHighlightClick?.(null)
+      const range = sel.getRangeAt(0)
+      const rect = range.getBoundingClientRect()
+      const base = content.current.getBoundingClientRect()
+      onSelection({
+        text,
+        page: Number(pageEl.dataset.page),
+        x: rect.left + rect.width / 2 - base.left,
+        y: rect.top - base.top,
+        bottom: rect.bottom - base.top,
+        rects: toPageRects(range.getClientRects(), pageEl.getBoundingClientRect()),
+      })
+    },
+    [onSelection, snipMode, hitHighlight, onHighlightClick],
+  )
 
   useEffect(() => {
     const onChange = () => {
@@ -261,7 +314,15 @@ export default function PdfViewer({
         }
         error={<div className="p-10 text-center text-danger">This PDF could not be displayed.</div>}
       >
-        <div ref={content} className="relative px-6 py-3" style={{ minWidth: width + 48 }} onMouseUp={() => setTimeout(reportSelection, 0)}>
+        <div
+          ref={content}
+          className="relative px-6 py-3"
+          style={{ minWidth: width + 48 }}
+          onMouseUp={(e) => {
+            const pt = { x: e.clientX, y: e.clientY }
+            setTimeout(() => reportSelection(pt), 0)
+          }}
+        >
           {Array.from({ length: numPages }, (_, i) => {
             const n = i + 1
             const height = Math.round(width * (ratios[n] ?? baseRatio))
@@ -287,6 +348,25 @@ export default function PdfViewer({
                   />
                 ) : (
                   <div className="flex h-full items-center justify-center text-sm text-neutral-400">{n}</div>
+                )}
+                {visible.has(n) && highlightsByPage.has(n) && (
+                  <div className="pdf-highlight-layer pointer-events-none absolute inset-0 z-[1]">
+                    {highlightsByPage.get(n)!.flatMap((h) =>
+                      h.rects.map(([x0, y0, x1, y1], i) => (
+                        <div
+                          key={`${h.id}-${i}`}
+                          className="pdf-highlight absolute rounded-[2px]"
+                          style={{
+                            left: `${x0 * 100}%`,
+                            top: `${y0 * 100}%`,
+                            width: `${(x1 - x0) * 100}%`,
+                            height: `${(y1 - y0) * 100}%`,
+                            background: colorCss(h.color),
+                          }}
+                        />
+                      )),
+                    )}
+                  </div>
                 )}
                 {snipMode && (
                   <div
