@@ -26,6 +26,12 @@ export default function App() {
     api.settings().then(setSettings).catch(() => setSettings(null))
   }, [])
 
+  // Tell the server this window is still open (the desktop app stops the server a while after it closes).
+  useEffect(() => {
+    const id = window.setInterval(() => fetch('/api/health').catch(() => undefined), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
+
   const toggleTheme = useCallback(() => {
     setDark((d) => {
       const next = !d

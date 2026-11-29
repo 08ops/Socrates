@@ -7,8 +7,11 @@ import mimetypes
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
-from fastapi import FastAPI  # noqa: E402
+import time  # noqa: E402
+
+from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -42,6 +45,24 @@ app.mount("/api/images", StaticFiles(directory=IMAGES_DIR), name="images")
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
+
+
+# When Socrates runs as a desktop app (start.py --app), the launcher stops the server a while after
+# the window closes. Open pages ping every minute; this tracks the last request from a page.
+_last_seen = {"t": time.monotonic()}
+
+
+@app.middleware("http")
+async def note_activity(request: Request, call_next):
+    if request.url.path != "/api/idle":
+        _last_seen["t"] = time.monotonic()
+    return await call_next(request)
+
+
+@app.get("/api/idle")
+def idle() -> dict:
+    """Seconds since any page last talked to the server (this check itself doesn't count)."""
+    return {"idle_seconds": round(time.monotonic() - _last_seen["t"], 1)}
 
 
 if (FRONTEND_DIST / "index.html").exists():

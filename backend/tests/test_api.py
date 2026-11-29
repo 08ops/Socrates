@@ -1,3 +1,10 @@
+def test_idle_check_ignores_itself(client):
+    client.get("/api/health")
+    first = client.get("/api/idle").json()["idle_seconds"]
+    assert 0 <= first < 5
+    assert client.get("/api/idle").json()["idle_seconds"] >= first  # checking doesn't reset it
+
+
 def test_end_to_end_without_ai(client, sample_pdf):
     with sample_pdf.open("rb") as f:
         r = client.post("/api/books", files={"file": ("bio.pdf", f, "application/pdf")})
