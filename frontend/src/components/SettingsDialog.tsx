@@ -1,5 +1,5 @@
 import { Cpu, Download, ExternalLink, KeyRound, Loader2, Pause, RefreshCw, Volume2, Zap } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, type LocalStatus, type ModelDownload, type Settings } from '../lib/api'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 import Modal from './Modal'
@@ -31,6 +31,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [modelsNote, setModelsNote] = useState('')
+  const [section, setSection] = useState<'ai' | 'backups' | 'reading'>('ai')
   const [dl, setDl] = useState<ModelDownload | null>(null)
 
   const loadModels = () =>
@@ -128,7 +129,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   return (
     <Modal
       title="Settings"
-      subtitle="Gemini does the heavy lifting; free Groq and local Qwen step in when it runs out."
+      subtitle="Everything is saved on this computer."
       onClose={onClose}
       footer={
         <>
@@ -141,27 +142,51 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
         </>
       }
     >
-      <div className="space-y-5">
+      <div className="min-h-[29rem]">
+        <div className="mb-5 flex rounded-lg bg-sunken p-0.5" role="tablist">
+          {(
+            [
+              ['ai', 'AI models', settings ? settings.has_key : null],
+              ['backups', 'Free backups', settings ? settings.groq.has_key || settings.local.ready : null],
+              ['reading', 'Reading', null],
+            ] as const
+          ).map(([id, label, ok]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={section === id}
+              onClick={() => setSection(id)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                section === id ? 'bg-surface text-ink shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
+              }`}
+            >
+              {label}
+              {ok !== null && <span className={`h-1.5 w-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`} title={ok ? 'Set up' : 'Not set up yet'} />}
+            </button>
+          ))}
+        </div>
+
+        {section === 'ai' && (
+        <div className="space-y-5">
         <label className="block">
           <span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
             <KeyRound size={14} /> Gemini API key
+            {settings && <Pill ok={settings.has_key}>{settings.has_key ? `Saved ${settings.key_hint}` : 'Needed'}</Pill>}
           </span>
           <input
             className="input font-mono"
             type="password"
             autoComplete="off"
-            placeholder={settings?.has_key ? `Saved (${settings.key_hint}). Paste a new key to replace it` : 'Paste your key here'}
+            placeholder={settings?.has_key ? 'Paste a new key to replace it' : 'Paste your key here'}
             value={key}
             onChange={(e) => setKey(e.target.value)}
           />
           <span className="mt-1.5 block text-xs leading-relaxed text-muted">
-            Get a free key at{' '}
+            Free from{' '}
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
               aistudio.google.com/apikey <ExternalLink size={11} />
             </a>
-            . Signing in to the Gemini app doesn't give Socrates access; it needs this key. The free API tier has daily limits, and
-            Google may use free-tier prompts to improve its products. A key typed here is stored only on this computer, in{' '}
-            <code>data/settings.json</code>.
+            . It's kept only on this computer. On the free tier Google may use your questions to improve its products.
           </span>
         </label>
 
@@ -205,24 +230,27 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             models above are used up.
           </span>
         </label>
-        <p className="-mt-2 text-xs leading-relaxed text-muted">
-          If a model isn't on your plan or its quota runs out, the next one answers instead: deep, then everyday, then the backups.
-          Google AI Pro includes monthly Gemini API credits that you can claim in AI Studio (it needs billing set up); with them,
-          Pro models work here.
+        <p className="rounded-md bg-sunken px-3 py-2 text-xs leading-relaxed text-muted">
+          When a model runs out of free quota, the next one answers: deep → everyday → backups → Groq → local Qwen. With Google AI
+          Pro's monthly API credits (claimed in AI Studio), Pro models work here too.
           {modelsNote && <span className="mt-1 block text-danger">{modelsNote}</span>}
         </p>
+        </div>
+        )}
 
+        {section === 'backups' && (
+        <div className="space-y-4">
+        <p className="text-sm text-muted">Both are free. They answer text questions when Gemini's free quota runs out, so you're never stuck.</p>
         <div className="rounded-lg border border-line p-3.5">
           <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-            <Zap size={14} /> Groq <span className="font-normal text-muted">(free, very fast, text only)</span>
+            <Zap size={14} /> Groq <span className="font-normal text-muted">(very fast, text only)</span>
+            {settings && <Pill ok={settings.groq.has_key}>{settings.groq.has_key ? 'Key saved' : 'Not set up'}</Pill>}
           </div>
           <p className="text-xs leading-relaxed text-muted">
-            Answers text questions when Gemini runs out, before local Qwen. The free plan allows about 200,000 tokens a day for each
-            model, roughly 50 to 100 questions. Get a free key at{' '}
+            About 50 to 100 questions a day per model. Free key, no card:{' '}
             <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
               console.groq.com/keys <ExternalLink size={11} />
             </a>
-            ; no card needed.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block">
@@ -278,8 +306,11 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             </span>
           </label>
         </div>
+        </div>
+        )}
 
-        {speechSupported && <ReadAloudSettings />}
+        {section === 'reading' &&
+          (speechSupported ? <ReadAloudSettings /> : <p className="text-sm text-muted">This browser can't read aloud. Try Edge or Chrome.</p>)}
       </div>
     </Modal>
   )
@@ -312,6 +343,18 @@ function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
       ● Not set up yet. Two free downloads: {ollama} (about 2 GB, the program that runs it) and the model below. Do them in any
       order. Until then, Gemini and Groq answer everything.
     </p>
+  )
+}
+
+function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={`ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium ${
+        ok ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+      }`}
+    >
+      {children}
+    </span>
   )
 }
 

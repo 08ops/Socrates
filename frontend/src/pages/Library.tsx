@@ -1,5 +1,5 @@
 import { ArrowRight, BookOpen, FileUp, Highlighter, KeyRound, Layers, Library as LibraryIcon, Loader2, Plus, ScanLine, Sparkles, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ReadingChart, StatTiles } from '../components/ProgressDashboard'
 import { useToast } from '../components/Toast'
 import { api, type Book, type BookProgress, type Progress, type Settings } from '../lib/api'
@@ -276,10 +276,10 @@ function AddTile({ uploading, onPick }: { uploading: boolean; onPick: () => void
 }
 
 function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void }) {
-  const points: [ReactNode, string, string][] = [
-    [<Highlighter size={16} />, 'Read and highlight', 'Your highlights and notes stay with the book.'],
-    [<Sparkles size={16} />, 'Ask about any passage', 'Explain, simplify, define, or let Socrates question you.'],
-    [<LibraryIcon size={16} />, 'Study what you read', 'Flashcards, quizzes and a glossary for each chapter.'],
+  const points: { Icon: typeof Highlighter; title: string; body: string }[] = [
+    { Icon: Highlighter, title: 'Read and highlight', body: 'Your highlights and notes stay with the book.' },
+    { Icon: Sparkles, title: 'Ask about any passage', body: 'Explain, simplify, define, or let Socrates question you.' },
+    { Icon: LibraryIcon, title: 'Study what you read', body: 'Flashcards, quizzes and a glossary for each chapter.' },
   ]
   return (
     <div className="mx-auto max-w-3xl pt-6 text-center">
@@ -295,9 +295,11 @@ function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void
         <span className="text-sm text-muted">It stays on this computer.</span>
       </button>
       <ul className="mt-10 grid gap-4 text-left sm:grid-cols-3">
-        {points.map(([icon, title, body]) => (
+        {points.map(({ Icon, title, body }) => (
           <li key={title} className="flex gap-3">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">{icon}</span>
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <Icon size={16} />
+            </span>
             <span className="text-sm">
               <strong className="block font-medium">{title}</strong>
               <span className="text-muted">{body}</span>
