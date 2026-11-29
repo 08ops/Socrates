@@ -1,6 +1,6 @@
-import { Cpu, ExternalLink, KeyRound, Loader2, RefreshCw, Zap } from 'lucide-react'
+import { Cpu, Download, ExternalLink, KeyRound, Loader2, Pause, RefreshCw, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, type LocalStatus, type Settings } from '../lib/api'
+import { api, type LocalStatus, type ModelDownload, type Settings } from '../lib/api'
 import Modal from './Modal'
 import { useToast } from './Toast'
 
@@ -30,6 +30,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [modelsNote, setModelsNote] = useState('')
+  const [dl, setDl] = useState<ModelDownload | null>(null)
 
   const loadModels = () =>
     api
@@ -47,6 +48,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     setBackupModels(s.backup_models.join(', '))
     setGroqModels(s.groq.models.join(', '))
     setLocalModel(s.local.model)
+    setDl(s.local.download)
     setEasy(s.local.easy)
     setFallback(s.local.fallback)
   }
@@ -63,8 +65,32 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
     try {
       const s = await api.settings()
       setSettings(s)
+      setDl(s.local.download)
     } finally {
       setChecking(false)
+    }
+  }
+
+  // While the model downloads, follow its progress; when it finishes, check Ollama again.
+  useEffect(() => {
+    if (!dl?.running) return
+    const id = setInterval(() => {
+      api
+        .downloadProgress()
+        .then((d) => {
+          setDl(d)
+          if (d.installed) recheck()
+        })
+        .catch(() => {})
+    }, 2000)
+    return () => clearInterval(id)
+  }, [dl?.running])
+
+  const toggleDownload = async () => {
+    try {
+      setDl(await (dl?.running ? api.pauseDownload() : api.startDownload()))
+    } catch (e) {
+      toast((e as Error).message, 'error')
     }
   }
 
@@ -224,6 +250,7 @@ export default function SettingsDialog({ onClose, onSaved }: { onClose: () => vo
             </button>
           </div>
           {local && <LocalBadge local={local} model={localModel} />}
+          {local && dl && !local.ready && !dl.installed && <DownloadRow dl={dl} onToggle={toggleDownload} />}
 
           <label className="mt-3 block">
             <span className="mb-1 block text-xs font-medium">Local model</span>
@@ -263,16 +290,54 @@ function LocalBadge({ local, model }: { local: LocalStatus; model: string }) {
   if (local.running)
     return (
       <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-400">
-        ● Ollama is running, but {name} isn't downloaded. In a terminal run <code>ollama pull {name}</code>, then press ↻.
+        ● Ollama is running, but {name} isn't downloaded yet. Download it below, then press ↻.
+      </p>
+    )
+  const ollama = (
+    <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
+      Ollama <ExternalLink size={11} />
+    </a>
+  )
+  if (local.download.installed)
+    return (
+      <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-400">
+        ● {local.download.model} is downloaded. Install {ollama} (about 2 GB) and it works straight away; press ↻ after.
       </p>
     )
   return (
     <p className="text-xs leading-relaxed text-muted">
-      ● Not set up. Install{' '}
-      <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
-        Ollama <ExternalLink size={11} />
-      </a>
-      , then in a terminal run <code>ollama pull {name}</code> (about 2.5 GB) and press ↻. Until then, Gemini answers everything.
+      ● Not set up yet. Two free downloads: {ollama} (about 2 GB, the program that runs it) and the model below. Do them in any
+      order. Until then, Gemini and Groq answer everything.
     </p>
+  )
+}
+
+const gb = (n: number) => `${(n / 1e9).toFixed(2)} GB`
+
+function DownloadRow({ dl, onToggle }: { dl: ModelDownload; onToggle: () => void }) {
+  const pct = dl.total_bytes ? Math.min(100, (100 * dl.done_bytes) / dl.total_bytes) : 0
+  return (
+    <div className="mt-3 rounded-md bg-sunken p-2.5">
+      <div className="flex items-center gap-2">
+        <button className="btn shrink-0" onClick={onToggle}>
+          {dl.running ? <Pause size={13} /> : <Download size={13} />}
+          {dl.running ? 'Pause' : dl.started ? 'Resume download' : `Download ${dl.model}`}
+        </button>
+        <span className="min-w-0 text-xs text-muted">
+          {dl.started ? `${gb(dl.done_bytes)} of ${gb(dl.total_bytes)} (${pct.toFixed(0)}%)` : 'About 3.3 GB'}
+          {dl.running && dl.speed > 0 && ` · ${Math.round(dl.speed / 1000)} KB/s`}
+        </span>
+      </div>
+      {dl.started && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {dl.error && <p className="mt-1.5 text-xs text-danger">{dl.error}</p>}
+      <p className="mt-1.5 text-xs leading-relaxed text-muted">
+        Pause whenever you like; it carries on from the same spot later, even after closing Socrates. Every file is checked
+        before use. From a terminal: <code>python start.py --get-qwen</code>
+      </p>
+    </div>
   )
 }

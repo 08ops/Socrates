@@ -55,6 +55,17 @@ export interface Summary {
 
 export type SummaryStyle = 'brief' | 'detailed' | 'keypoints'
 
+export interface ModelDownload {
+  model: string
+  installed: boolean
+  started: boolean
+  done_bytes: number
+  total_bytes: number
+  running: boolean
+  speed: number
+  error: string
+}
+
 export interface LocalStatus {
   running: boolean
   ready: boolean
@@ -63,6 +74,7 @@ export interface LocalStatus {
   url: string
   easy: boolean
   fallback: boolean
+  download: ModelDownload
 }
 
 export interface Settings {
@@ -153,6 +165,9 @@ export const api = {
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
   models: () => request<{ name: string; display_name: string }[]>('/api/settings/models'),
+  downloadProgress: () => request<ModelDownload>('/api/settings/local/download'),
+  startDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'POST' }),
+  pauseDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'DELETE' }),
 }
 
 export interface StreamHandlers {

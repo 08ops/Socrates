@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from .. import config
 from ..services import gemini_service as gem
 from ..services import local_service as local
-from ..services import tutor
+from ..services import model_download, tutor
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -29,6 +29,7 @@ def _status(fresh: bool = False) -> dict:
             "url": config.get_ollama_url(),
             "easy": config.get_flag("local_easy"),
             "fallback": config.get_flag("local_fallback"),
+            "download": model_download.progress(config.get_local_model()),
         },
     }
 
@@ -56,6 +57,25 @@ def update_settings(body: SettingsIn) -> dict:
     config.save_settings(**body.model_dump())
     tutor.reset_cooldowns()
     return _status(fresh=True)
+
+
+@router.get("/local/download")
+def download_progress() -> dict:
+    """Cheap to poll: reads the disk only."""
+    return model_download.progress(config.get_local_model())
+
+
+@router.post("/local/download")
+def start_download() -> dict:
+    """Download the local model in the background, even before Ollama is installed. Resumes."""
+    model_download.start_background(config.get_local_model(), on_done=lambda: local.status(fresh=True))
+    return model_download.progress(config.get_local_model())
+
+
+@router.delete("/local/download")
+def pause_download() -> dict:
+    model_download.stop_background()
+    return model_download.progress(config.get_local_model())
 
 
 @router.get("/models")

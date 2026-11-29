@@ -4,6 +4,7 @@
     python start.py --dev      hot-reload mode: API on :8000 with --reload, Vite UI on :5173
     python start.py --rebuild  force a fresh UI build first
     python start.py --no-browser
+    python start.py --get-qwen [MODEL]   download the local Qwen model (pause with Ctrl+C, run again to resume)
 
 First run sets everything up (Python venv in backend/.venv, npm packages, UI build).
 """
@@ -82,9 +83,19 @@ def main() -> None:
     ap.add_argument("--dev", action="store_true", help="hot-reload mode for development")
     ap.add_argument("--rebuild", action="store_true", help="rebuild the UI before starting")
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    ap.add_argument(
+        "--get-qwen", nargs="?", const="", metavar="MODEL",
+        help="download the local Qwen model (works before Ollama is installed; Ctrl+C pauses, run again to resume)",
+    )
     args = ap.parse_args()
 
     ensure_backend()
+    if args.get_qwen is not None:
+        cmd = [str(VENV_PY), "-m", "app.services.model_download"] + ([args.get_qwen] if args.get_qwen else [])
+        try:
+            sys.exit(subprocess.run(cmd, cwd=BACKEND).returncode)
+        except KeyboardInterrupt:
+            sys.exit(1)
     ensure_frontend(build=not args.dev, force=args.rebuild)
 
     uvicorn = [str(VENV_PY), "-m", "uvicorn", "app.main:app", "--host", HOST, "--port", str(PORT)]
