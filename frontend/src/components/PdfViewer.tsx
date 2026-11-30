@@ -21,6 +21,11 @@ import { colorCss, toPageRects } from '../lib/highlights'
 // browsers that are a few versions old too. It speaks the same protocol as the main build.
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
 
+// Load each book in one request, not in byte ranges. Edge, when set to download PDFs (or with a download
+// manager), takes a range request for the start of a PDF as a download and answers the page with an empty
+// 204, so the book never opens. The books come from this computer, so the whole file arrives quickly.
+const PDF_OPTIONS = { disableRange: true }
+
 export interface PdfViewerHandle {
   scrollToPage: (page: number, smooth?: boolean) => void
 }
@@ -299,6 +304,7 @@ export default function PdfViewer({
     <div ref={scroller} onScroll={onScroll} className={`relative h-full overflow-auto bg-pdfbg ${snipMode ? 'snip-mode' : ''}`}>
       <Document
         file={file}
+        options={PDF_OPTIONS}
         onLoadSuccess={async (pdf) => {
           setNumPages(pdf.numPages)
           onLoaded?.(pdf.numPages)

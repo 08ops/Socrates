@@ -117,8 +117,11 @@ def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
 
 @router.get("/{book_id}/file")
 def book_file(book_id: int, session: Session = Depends(get_session)) -> FileResponse:
+    """The PDF's bytes for the reader. They're sent as plain bytes, not application/pdf: with Edge set to
+    download PDFs (or a download manager installed), a PDF reply is taken as a download and the page gets an
+    empty 204 instead of the book. "nosniff" stops the browser from spotting %PDF and treating it as one anyway."""
     book = get_book(book_id, session)
-    return FileResponse(book_path(book), media_type="application/pdf")
+    return FileResponse(book_path(book), media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff"})
 
 
 COVER_WIDTH = 360  # px; covers show at about 180 px, so this stays sharp on high-DPI screens

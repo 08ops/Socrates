@@ -15,7 +15,12 @@ def test_end_to_end_without_ai(client, sample_pdf):
     chapters = client.get(f"/api/books/{book['id']}/chapters").json()
     assert [c["title"] for c in chapters][:2] == ["Chapter 1", "Section 1.1"]
 
-    assert client.get(f"/api/books/{book['id']}/file").content[:4] == b"%PDF"
+    pdf = client.get(f"/api/books/{book['id']}/file")
+    # Never labelled a PDF or a download: Edge would take it as a download and the reader would get nothing.
+    assert pdf.content[:4] == b"%PDF" and pdf.headers["content-type"] == "application/octet-stream"
+    assert "content-disposition" not in pdf.headers
+    part = client.get(f"/api/books/{book['id']}/file", headers={"Range": "bytes=0-3"})
+    assert part.status_code == 206 and part.content == b"%PDF"  # the reader loads big books in pieces
     cover = client.get(f"/api/books/{book['id']}/cover")
     assert cover.status_code == 200 and cover.content[:4] == b"\x89PNG"
     assert client.get(f"/api/books/{book['id']}/cover").content == cover.content  # made once, then kept
