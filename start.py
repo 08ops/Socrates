@@ -107,6 +107,46 @@ def app_browser() -> str | None:
     return None
 
 
+def _server_outdated(health: dict) -> bool:
+    """True if the running server started before its code last changed (or is too old to say)."""
+    started = health.get("started")
+    if not isinstance(started, (int, float)):
+        return True
+    return any(p.stat().st_mtime > started for p in (BACKEND / "app").rglob("*.py"))
+
+
+def _pid_on_port() -> int | None:
+    """The process listening on PORT (for servers too old to report their own)."""
+    if os.name != "nt":
+        return None
+    out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[1].endswith(f":{PORT}") and parts[3] == "LISTENING":
+            return int(parts[4])
+    return None
+
+
+def stop_old_server(health: dict) -> None:
+    """Stop a Socrates server that is running code from before an update, so the new code starts."""
+    pid = health.get("pid") or _pid_on_port()
+    if not pid:
+        sys.exit(f"An older Socrates is still running on port {PORT}. Close it (or restart the computer) and try again.")
+    print("Socrates was updated; restarting it…")
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, creationflags=NO_WINDOW)
+        else:
+            os.kill(pid, 15)
+    except OSError:
+        pass
+    for _ in range(40):
+        if not _get("/api/health"):
+            return
+        time.sleep(0.25)
+    sys.exit(f"Could not stop the older Socrates on port {PORT}. Close it and try again.")
+
+
 def open_window(url: str, app: bool) -> None:
     browser = app_browser() if app else None
     if browser:
@@ -176,19 +216,25 @@ def main() -> None:
     if args.shortcut is not None:
         return make_shortcuts(args.shortcut or None)
 
-    url = f"http://localhost:{PORT}"
-    if args.app and _get("/api/health"):
-        open_window(url, app=True)  # already running: just open another window
-        return
-
-    ensure_backend()
     if args.get_qwen is not None:
+        ensure_backend()
         cmd = [str(VENV_PY), "-m", "app.services.model_download"] + ([args.get_qwen] if args.get_qwen else [])
         try:
             sys.exit(subprocess.run(cmd, cwd=BACKEND).returncode)
         except KeyboardInterrupt:
             sys.exit(1)
+
+    url = f"http://localhost:{PORT}"
+    running = None if args.dev else _get("/api/health")
+    if running and not _server_outdated(running):
+        if not args.no_browser:
+            open_window(url, app=args.app)  # already running: just open another window
+        return
+
+    ensure_backend()
     ensure_frontend(build=not args.dev, force=args.rebuild)
+    if running:
+        stop_old_server(running)  # after the build, so the window is gone for as short a time as possible
 
     uvicorn = [str(VENV_PY), "-m", "uvicorn", "app.main:app", "--host", HOST, "--port", str(PORT)]
     out = {"stdout": sys.stdout, "stderr": subprocess.STDOUT} if WINDOWLESS else {}  # windowless: into the log

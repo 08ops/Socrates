@@ -20,3 +20,11 @@ def test_page_errors_are_logged(client):
     assert client.post("/api/client-error", json={"message": "TypeError: x is undefined", "stack": "at Reader", "url": "http://localhost/#/book/2"}).json()["ok"]
     text = main.ERROR_LOG.read_text(encoding="utf-8")
     assert "TypeError: x is undefined" in text and "#/book/2" in text and "at Reader" in text
+
+
+def test_health_says_when_the_server_started(client):
+    """start.py restarts a server that started before its code last changed."""
+    import os
+
+    h = client.get("/api/health").json()
+    assert h["ok"] and h["pid"] == os.getpid() and h["started"] == main.STARTED

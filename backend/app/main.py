@@ -9,6 +9,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
+import os  # noqa: E402
 import time  # noqa: E402
 
 from fastapi import FastAPI, Request  # noqa: E402
@@ -46,9 +47,13 @@ app.include_router(search.router)
 app.mount("/api/images", StaticFiles(directory=IMAGES_DIR), name="images")
 
 
+STARTED = time.time()
+
+
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True}
+    """start.py compares `started` with the code's age to restart a server that is running old code."""
+    return {"ok": True, "pid": os.getpid(), "started": STARTED}
 
 
 # When Socrates runs as a desktop app (start.py --app), the launcher stops the server a while after
