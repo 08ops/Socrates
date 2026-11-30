@@ -1,23 +1,7 @@
-import {
-  BookA,
-  BookOpen,
-  Check,
-  Copy,
-  GraduationCap,
-  Highlighter,
-  Library,
-  Lightbulb,
-  Loader2,
-  MessageCircle,
-  NotebookPen,
-  SendHorizonal,
-  Smile,
-  Square,
-  Trash2,
-  X,
-} from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Scope, type Snip, type Source } from '../lib/api'
+import { BookOpen, Check, Copy, Highlighter, Loader2, NotebookPen, SendHorizonal, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Snip, type Source } from '../lib/api'
+import { COMMAND_OF, commandsFor, MODE_NAMES, parseCommand, type Command } from '../lib/commands'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
 import { openBook } from '../lib/route'
 import { citeSources, pageList, parseSources } from '../lib/sources'
@@ -42,25 +26,13 @@ interface Attachment {
   snip?: Snip
 }
 
-export const MODES: { id: Mode; label: string; short?: string; icon: ReactNode; hint: string }[] = [
-  { id: 'ask', label: 'Ask', icon: <MessageCircle size={13} />, hint: 'Ask anything about the book' },
-  { id: 'explain', label: 'Explain', icon: <Lightbulb size={13} />, hint: 'Clear explanation with an example' },
-  { id: 'simplify', label: 'Simplify', icon: <Smile size={13} />, hint: "Explain like I'm 12" },
-  { id: 'socratic', label: 'Socratic', icon: <GraduationCap size={13} />, hint: 'Guides you with questions instead of answers' },
-  { id: 'define', label: 'Define', icon: <BookA size={13} />, hint: 'Define a term in this book’s context' },
-  // "Books" searches first: this book, its folder or the whole library (see Scope), then answers from the best pages.
-  { id: 'book', label: 'Search books', short: 'Books', icon: <Library size={13} />, hint: 'Searches your books and answers from the best pages, with references' },
-]
-const SCOPES: Scope[] = ['book', 'folder', 'library']
-const isScope = (m: Mode | null): m is Scope => SCOPES.includes(m as Scope)
+type Session = 'socratic' | 'quiz'
+const SEARCH_MODES: Mode[] = ['book', 'folder', 'library']
 
-function modeLabel(m: Mode | null, folder?: Folder | null) {
-  if (m === 'book') return 'Whole book'
-  if (m === 'folder') return folder ? `Folder · ${folder.name}` : 'Folder'
-  if (m === 'library') return 'All books'
-  return MODES.find((x) => x.id === m)?.label ?? 'Ask'
-}
-
+/**
+ * Socrates: a chat about the book. Plain text asks about the page you're on; a slash command
+ * (/summarize, /define, /quiz…) asks for something specific.
+ */
 export default function SocratesPanel({
   book,
   folder,
@@ -69,6 +41,7 @@ export default function SocratesPanel({
   onJump,
   onAddToNotes,
   onNeedKey,
+  onStudy,
 }: {
   book: Book
   folder: Folder | null // the folder the book is in, if any
@@ -77,25 +50,26 @@ export default function SocratesPanel({
   onJump: (page: number) => void
   onAddToNotes: (html: string) => void
   onNeedKey: () => void
+  onStudy?: () => void
 }) {
   const toast = useToast()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [streamText, setStreamText] = useState<string | null>(null)
   const [streamProvider, setStreamProvider] = useState<string | null>(null)
   const [streamSources, setStreamSources] = useState<Source[]>([])
-  const [mode, setMode] = useState<Mode>('ask') // 'book' stands for "search books"; `scope` says which
-  const [pickedScope, setScope] = useState<Scope>('book')
-  const scope: Scope = pickedScope === 'folder' && !folder ? 'book' : pickedScope
-  const sendMode: Mode = mode === 'book' ? scope : mode
+  const [session, setSession] = useState<Session | null>(null)
   const [input, setInput] = useState('')
   const [attachment, setAttachment] = useState<Attachment | null>(null)
   const [added, setAdded] = useState<Set<number>>(new Set())
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [menuClosed, setMenuClosed] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const scrollBox = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const lastRequest = useRef<number>(-1)
   // Questions from the reader wait for the history, or it would load over the question just sent.
   const [loaded, setLoaded] = useState(false)
+  const commands = commandsFor(folder, !!onStudy)
 
   useEffect(() => {
     api
@@ -107,11 +81,21 @@ export default function SocratesPanel({
 
   const scrollDown = () => requestAnimationFrame(() => scrollBox.current?.scrollTo({ top: scrollBox.current.scrollHeight }))
 
+  const focusInput = (text?: string) => {
+    if (text !== undefined) setInput(text)
+    requestAnimationFrame(() => {
+      const t = textarea.current
+      if (!t) return
+      t.focus()
+      t.setSelectionRange(t.value.length, t.value.length)
+    })
+  }
+
   const send = useCallback(
     async (sendMode: Mode, question: string, att: Attachment | null) => {
       if (abort.current) return
       const q = question.trim()
-      if (!q && !att) return
+      if (sendMode === 'ask' && !q && !att) return
       const effectiveMode: Mode = sendMode === 'ask' && !q ? 'explain' : sendMode
       const tempId = -Date.now()
       const temp: ChatMessage = {
@@ -202,31 +186,78 @@ export default function SocratesPanel({
         if (failed) {
           // Put everything back so the question can be retried.
           setMessages((ms) => ms.filter((m) => m.id !== tempId && m.id !== realId))
-          setInput(q)
+          const cmd = COMMAND_OF[effectiveMode]
+          setInput(cmd && effectiveMode !== session ? `/${cmd} ${q}`.trim() : q)
           setAttachment(att)
         }
       }
     },
-    [book.id, page, toast, onNeedKey],
+    [book.id, page, toast, onNeedKey, session],
   )
 
-  // Requests coming from the reader (selection toolbar / snip popover).
+  // Requests coming from the reader (selection toolbar, snip popover, search).
   useEffect(() => {
     if (!request || !loaded || request.key === lastRequest.current) return
     lastRequest.current = request.key
     const att: Attachment | null =
       request.selection || request.snip ? { page: request.page, selection: request.selection, snip: request.snip } : null
-    if (isScope(request.mode)) {
-      setMode('book')
-      setScope(request.mode)
-    } else setMode(request.mode)
+    setSession(request.mode === 'socratic' || request.mode === 'quiz' ? request.mode : null)
     if (request.autoSend) send(request.mode, request.question ?? '', att)
     else {
       setAttachment(att)
-      if (request.question) setInput(request.question)
-      requestAnimationFrame(() => textarea.current?.focus())
+      focusInput(request.question ?? input)
     }
+    // `input` is only read to keep what was typed; it shouldn't re-run this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, send, loaded])
+
+  const clear = async () => {
+    if (!messages.length || !confirm('Clear this conversation?')) return
+    await api.clearChat(book.id)
+    setMessages([])
+    setSession(null)
+  }
+
+  const run = (c: Command, rest: string) => {
+    if (c.action === 'clear') {
+      setInput('')
+      clear()
+      return
+    }
+    if (c.action === 'study') {
+      setInput('')
+      onStudy?.()
+      return
+    }
+    if (c.arg?.required && !rest && !attachment) return focusInput(`/${c.name} `)
+    setSession(c.session ?? null)
+    send(c.mode!, rest, attachment)
+  }
+
+  // The command menu shows while a command name is being typed.
+  const typing = /^\/\w*$/.exec(input)
+  const matches = typing && !menuClosed ? commands.filter((c) => c.name.startsWith(input.slice(1).toLowerCase())) : []
+  const menuOpen = matches.length > 0
+  const active = Math.min(menuIndex, matches.length - 1)
+
+  // Enter runs a command straight away unless it needs something after it (Tab always just fills it in).
+  const pick = (c: Command) => {
+    if (c.arg?.required) return focusInput(`/${c.name} `)
+    setInput('')
+    run(c, '')
+  }
+
+  const submit = () => {
+    if (abort.current) return
+    const text = input.trim()
+    const parsed = parseCommand(text, commands)
+    if (parsed) {
+      if (!parsed.command) return toast(`There's no /${parsed.name} command.`, 'error')
+      return run(parsed.command, parsed.rest)
+    }
+    if (!text && !attachment) return
+    send(session ?? 'ask', text, attachment)
+  }
 
   const addToNotes = (answer: ChatMessage) => {
     const idx = messages.findIndex((m) => m.id === answer.id)
@@ -239,31 +270,22 @@ export default function SocratesPanel({
     const content = answer.content.replace(/\n\n\*\(stopped\)\*$/, '')
     // In notes, citations become plain "(Title, p. 12)" text so they still make sense outside the chat.
     html += markdownToHtml(sources.length ? citeSources(content, sources) : content)
+    const mode = user?.mode ?? 'ask'
     const from = sources.length
       ? `from ${sources.map((s) => `${escapeHtml(s.title)} (${pageList(s.pages)})`).join('; ')}`
-      : user?.mode === 'book'
+      : mode === 'book' || mode === 'summarize' || mode === 'quiz'
         ? escapeHtml(book.title)
         : `${escapeHtml(book.title)}, p. ${answer.page ?? user?.page ?? ''}`
-    html += `<p><em>Socrates (${escapeHtml(modeLabel(user?.mode ?? null, folder))}), ${from}</em></p>`
+    const name = mode === 'folder' && folder ? `Folder · ${folder.name}` : MODE_NAMES[mode]
+    html += `<p><em>Socrates (${escapeHtml(name)}), ${from}</em></p>`
     onAddToNotes(html)
     setAdded((s) => new Set(s).add(answer.id))
-  }
-
-  const clear = async () => {
-    if (!messages.length || !confirm('Clear this conversation?')) return
-    await api.clearChat(book.id)
-    setMessages([])
   }
 
   const openSource = (bookId: number, p: number) => (bookId === book.id ? onJump(p) : openBook(bookId, { page: p }))
 
   const busy = streamText !== null
   const canSend = !busy && (input.trim().length > 0 || !!attachment)
-  const scopes: { id: Scope; label: string }[] = [
-    { id: 'book', label: 'This book' },
-    ...(folder ? [{ id: 'folder' as const, label: folder.name }] : []),
-    { id: 'library', label: 'All books' },
-  ]
 
   return (
     <div className="flex h-full flex-col">
@@ -272,7 +294,7 @@ export default function SocratesPanel({
           <div className="space-y-5">
             {messages.map((m) =>
               m.role === 'user' ? (
-                <UserTurn key={m.id} m={m} folder={folder} onJump={onJump} />
+                <UserTurn key={m.id} m={m} onJump={onJump} />
               ) : (
                 <div key={m.id} className="group">
                   <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
@@ -282,11 +304,7 @@ export default function SocratesPanel({
                     </button>
                     <CopyButton text={m.content} />
                     <ListenButton id={`msg-${m.id}`} text={() => markdownToSpeech(m.content)} />
-                    {m.provider && (
-                      <span className="ml-auto truncate pl-2 text-[11px] text-muted" title="The model that wrote this answer">
-                        {m.provider}
-                      </span>
-                    )}
+                    {m.provider && <span className="ml-auto truncate pl-2 text-[11px] text-muted">{m.provider}</span>}
                   </div>
                 </div>
               ),
@@ -311,49 +329,35 @@ export default function SocratesPanel({
         )}
       </div>
 
-      <div className="border-t border-line bg-surface px-3 pt-2.5 pb-3">
-        <div className="mb-2 flex items-center gap-1.5">
-          <div className="flex min-w-0 flex-1 rounded-lg bg-sunken p-0.5" role="radiogroup" aria-label="What Socrates should do">
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                role="radio"
-                aria-checked={mode === m.id}
-                className={`min-w-0 flex-1 truncate rounded-md px-1 py-1 text-xs font-medium whitespace-nowrap transition ${
-                  mode === m.id ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
-                }`}
-                onClick={() => setMode(m.id)}
-                title={m.hint}
-              >
-                {m.short ?? m.label}
-              </button>
+      <div className="relative border-t border-line bg-surface px-3 pt-2.5 pb-3">
+        {menuOpen && (
+          <ul
+            role="listbox"
+            aria-label="Commands"
+            className="absolute inset-x-3 bottom-full z-20 mb-1.5 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-xl"
+          >
+            {matches.map((c, i) => (
+              <li key={c.name} role="option" aria-selected={i === active}>
+                <button
+                  className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm ${i === active ? 'bg-accent-soft' : 'hover:bg-sunken'}`}
+                  onMouseEnter={() => setMenuIndex(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(c)}
+                >
+                  <span className="shrink-0 font-mono text-[13px] font-medium text-accent">/{c.name}</span>
+                  {c.arg && <span className="shrink-0 font-mono text-xs text-muted">{c.arg.required ? `<${c.arg.label}>` : `[${c.arg.label}]`}</span>}
+                  <span className="ml-auto truncate pl-2 text-xs text-muted">{c.does}</span>
+                </button>
+              </li>
             ))}
-          </div>
-          <button className="btn-icon h-7 w-7" onClick={clear} title="Clear conversation" disabled={!messages.length || busy}>
-            <Trash2 size={14} />
-          </button>
-        </div>
-        {mode === 'book' && (
-          <div className="mb-2">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-xs text-muted">Search</span>
-              <div className="flex min-w-0 flex-1 rounded-md border border-line p-0.5" role="radiogroup" aria-label="Which books to search">
-                {scopes.map((s) => (
-                  <button
-                    key={s.id}
-                    role="radio"
-                    aria-checked={scope === s.id}
-                    onClick={() => setScope(s.id)}
-                    title={s.label}
-                    className={`min-w-0 flex-1 truncate rounded px-1.5 py-0.5 text-[11px] font-medium transition ${
-                      scope === s.id ? 'bg-accent-soft text-accent' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          </ul>
+        )}
+        {session && (
+          <div className="mb-2 flex items-center gap-2 text-xs">
+            <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono font-medium text-accent">/{session}</span>
+            <button className="text-muted hover:text-ink" onClick={() => setSession(null)}>
+              End
+            </button>
           </div>
         )}
         {attachment && (
@@ -378,37 +382,46 @@ export default function SocratesPanel({
             value={input}
             onChange={(e) => {
               setInput(e.target.value)
+              setMenuIndex(0)
+              setMenuClosed(false)
               e.target.style.height = 'auto'
               e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'
             }}
             onKeyDown={(e) => {
+              if (menuOpen) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setMenuIndex((active + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+                  return
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault()
+                  if (e.key === 'Tab') focusInput(`/${matches[active].name} `)
+                  else pick(matches[active])
+                  return
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setMenuClosed(true)
+                  return
+                }
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
-                if (canSend) send(sendMode, input, attachment)
+                if (canSend) submit()
               }
             }}
             rows={1}
-            placeholder={
-              mode === 'socratic' && messages.length
-                ? 'Your answer…'
-                : mode === 'book'
-                  ? scope === 'book'
-                    ? 'Ask anything about the whole book…'
-                    : scope === 'folder'
-                      ? `Ask across the books in “${folder?.name}”…`
-                      : 'Ask across all your books…'
-                  : attachment
-                    ? 'Add a question (optional)…'
-                    : `Ask about page ${page}…`
-            }
+            placeholder={session ? 'Your answer…' : attachment ? 'Ask about this, or type /' : `Ask about page ${page}, or type /`}
             className="input max-h-40 min-h-[38px] resize-none py-2"
+            aria-label="Message Socrates"
           />
           {busy ? (
             <button className="btn-primary h-[38px]" onClick={() => abort.current?.abort()} title="Stop">
               <Square size={14} />
             </button>
           ) : (
-            <button className="btn-primary h-[38px]" onClick={() => send(sendMode, input, attachment)} disabled={!canSend} title="Send (Enter)">
+            <button className="btn-primary h-[38px]" onClick={submit} disabled={!canSend} title="Send (Enter)">
               <SendHorizonal size={15} />
             </button>
           )}
@@ -456,17 +469,24 @@ function Answer({
   )
 }
 
-function UserTurn({ m, folder, onJump }: { m: ChatMessage; folder: Folder | null; onJump: (p: number) => void }) {
+function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }) {
+  const mode = m.mode ?? 'ask'
+  // Replies inside a quiz or a Socratic dialogue read as plain messages.
+  const reply = (mode === 'quiz' || mode === 'socratic') && !!m.content && !m.selection && !m.image
+  const command = reply ? null : COMMAND_OF[mode]
+  const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
   return (
-    <div className="rounded-lg border-l-[3px] border-accent bg-accent-soft/60 px-3 py-2 text-sm">
-      <div className="mb-1 flex items-center gap-2 text-xs text-muted">
-        <span className="font-semibold text-accent">{modeLabel(m.mode, folder)}</span>
-        {m.page && !isScope(m.mode) && (
-          <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
-            p. {m.page}
-          </button>
-        )}
-      </div>
+    <div className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-sm">
+      {(command || showPage) && (
+        <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
+          {command && <span className="font-mono font-medium text-accent">/{command}</span>}
+          {showPage && (
+            <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
+              p. {m.page}
+            </button>
+          )}
+        </div>
+      )}
       {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
       {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
       {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}

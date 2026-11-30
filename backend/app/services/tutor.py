@@ -25,7 +25,7 @@ from . import groq_service as groq
 from . import local_service as local
 
 EASY_MODES = {"define", "simplify"}
-DEEP_MODES = {"socratic"}
+DEEP_MODES = {"socratic", "summarize"}
 # Problems the next step in the chain can cover for. Anything else (a bad key, a bug) is shown as is.
 MOVE_ON_KINDS = {"no_key", "rate_limit", "not_found", "denied", "unavailable", "offline", "too_large", "local"}
 # Problems that last a while, so the model is skipped for that long.

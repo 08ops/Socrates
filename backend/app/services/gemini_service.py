@@ -69,6 +69,16 @@ MODE_INSTRUCTIONS = {
         "explanation, an example, and 2-4 related terms the student should know."
     ),
     "ask": "Answer the student's question, using the passage and book context where relevant.",
+    "summarize": (
+        "Summarize these pages for revision: a two-sentence overview, then the key ideas as a short "
+        "bulleted list with the page each comes from like (p. 12), then the terms worth remembering. "
+        "Keep it tight; leave out anything that isn't on these pages."
+    ),
+    "quiz": (
+        "Quiz me on these pages, one question at a time. Ask a single question that tests understanding "
+        "rather than trivia, then stop and wait for my answer. When I answer, say whether I'm right, "
+        "explain briefly with the page it's on, keep a running score, and ask the next question."
+    ),
     "book": (
         "Answer the question from the pages below, which were found by searching the whole book. "
         "After each point, cite the page it comes from like this: (p. 12). If these pages don't answer the "
@@ -182,11 +192,13 @@ def visible_prompt(inp: AskInput) -> str:
         parts.append(f"[An image snipped from page {inp.page} is attached.]")
     question = inp.question.strip()
     has_material = bool(inp.selection or inp.snip_png)
-    if inp.mode == "ask" or (inp.mode == "socratic" and not has_material):
-        # Free-form question, or the student's reply inside a Socratic dialogue.
+    if inp.mode == "ask" or (inp.mode == "socratic" and not has_material) or (inp.mode == "quiz" and question):
+        # Free-form question, or the student's reply inside a Socratic dialogue or a quiz.
         parts.append(question or "Please explain this.")
     else:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
+        if not (question or has_material) and inp.mode in ("explain", "simplify") and inp.page:
+            question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
     return "\n\n".join(parts)
 
@@ -195,6 +207,8 @@ def system_prompt(inp: AskInput) -> str:
     system = BASE_SYSTEM.format(book=inp.book_title)
     if inp.mode == "socratic":
         system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    if inp.mode == "quiz":
+        system += "\nYou are currently QUIZZING the student: " + MODE_INSTRUCTIONS["quiz"]
     if inp.mode in LIBRARY_MODES:
         system += (
             "\nFor this question you can also see pages from the student's other books. Each book has a tag "

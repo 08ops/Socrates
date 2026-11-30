@@ -64,7 +64,7 @@ export interface Chapter {
   has_summary?: boolean
 }
 
-export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'book' | 'folder' | 'library'
+export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'summarize' | 'quiz' | 'book' | 'folder' | 'library'
 
 /** Where a search or a "search my books" question looks. */
 export type Scope = 'book' | 'folder' | 'library'

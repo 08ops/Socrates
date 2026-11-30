@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,6 +23,9 @@ router = APIRouter(prefix="/api/books", tags=["ai"])
 HISTORY_LIMIT = 12
 MODES = set(gem.MODE_INSTRUCTIONS)
 BOOK_PAGES = 6  # pages sent with a whole-book question
+CHAPTER_MODES = {"summarize", "quiz"}  # read a chapter or a page range, not just the page around you
+CHAPTER_PAGES = 30  # at most this many pages of it
+PAGE_MODES = {"explain", "simplify", "socratic"}  # with nothing selected, these work on the current page
 LIBRARY_PAGES = 8  # pages sent with a folder or whole-library question
 PAGES_PER_BOOK = 4  # so one long book can't crowd out the others
 
@@ -39,6 +43,27 @@ def chapter_for_page(session: Session, book_id: int, page: int) -> Chapter | Non
         select(Chapter).where(Chapter.book_id == book_id, Chapter.manual == False, Chapter.start_page <= page, Chapter.end_page >= page)  # noqa: E712
     ).all()
     return max(chapters, key=lambda c: (c.level, c.start_page), default=None)
+
+
+def chapter_range(session: Session, book: Book, page: int, question: str) -> tuple[int, int, Chapter | None]:
+    """The pages /summarize and /quiz read: "10-20" if asked for, else the chapter around the page.
+
+    The top-level chapter is used (a summary of one small subsection is rarely what's wanted), capped at
+    CHAPTER_PAGES pages from where the student is. A book without chapters gets the pages around the page.
+    """
+    m = re.fullmatch(r"\s*(?:pp?\.?|pages?)?\s*(\d{1,4})\s*(?:-|–|to)\s*(\d{1,4})\s*", question or "", re.I)
+    if m:
+        a, b = sorted((int(m.group(1)), int(m.group(2))))
+        a = max(1, min(book.page_count, a))
+        return a, min(book.page_count, b, a + CHAPTER_PAGES - 1), None
+    chapters = session.exec(
+        select(Chapter).where(Chapter.book_id == book.id, Chapter.manual == False, Chapter.start_page <= page, Chapter.end_page >= page)  # noqa: E712
+    ).all()
+    top = min(chapters, key=lambda c: (c.level, -c.start_page), default=None)
+    if not top:
+        return max(1, page - 2), min(book.page_count, page + 2), None
+    start = max(top.start_page, min(page - CHAPTER_PAGES // 2, top.end_page - CHAPTER_PAGES + 1))
+    return start, min(top.end_page, start + CHAPTER_PAGES - 1), top
 
 
 def _read_image(name: str | None) -> bytes | None:
@@ -94,7 +119,7 @@ def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
 def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> StreamingResponse:
     book = get_book(book_id, session)
     mode = body.mode if body.mode in MODES else "ask"
-    if not (body.question.strip() or body.selection.strip() or body.image):
+    if not (body.question.strip() or body.selection.strip() or body.image or mode in CHAPTER_MODES | PAGE_MODES):
         raise HTTPException(400, "Ask a question, select some text, or snip part of a page first.")
 
     page = max(1, min(book.page_count, body.page or book.last_page))
@@ -106,6 +131,9 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     if mode in gem.LIBRARY_MODES:
         sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
         context_pages, chapter = [], None
+    elif mode in CHAPTER_MODES and not (body.selection.strip() or body.image):
+        start, end, chapter = chapter_range(session, book, page, body.question)
+        context_pages = pdf_service.range_text(path, start, end)
     elif mode == "book":
         # Search the whole book and send only the best-matching pages.
         if not body.question.strip():
