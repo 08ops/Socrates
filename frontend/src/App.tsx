@@ -1,5 +1,6 @@
 import { GraduationCap, Library as LibraryIcon, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import ErrorBoundary from './components/ErrorBoundary'
 import SettingsDialog from './components/SettingsDialog'
 import { api, type Settings } from './lib/api'
 import { bookHash, openLibrary, openStudy, parseRoute } from './lib/route'
@@ -44,7 +45,9 @@ export default function App() {
   return (
     <>
       {route.view === 'book' ? (
-        <Reader key={bookHash(route.id, route)} bookId={route.id} options={route} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={openSettings} />
+        <ErrorBoundary key={JSON.stringify(route)}>
+          <Reader key={bookHash(route.id, route)} bookId={route.id} options={route} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={openSettings} />
+        </ErrorBoundary>
       ) : (
         <div className="h-full overflow-y-auto">
           <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
@@ -71,13 +74,15 @@ export default function App() {
               </div>
             </div>
           </header>
-          {route.view === 'folder' ? (
-            <FolderPage key={route.id} folderId={route.id} />
-          ) : route.view === 'study' ? (
-            <StudyPage course={route.course} />
-          ) : (
-            <Library settings={settings} onOpenSettings={openSettings} />
-          )}
+          <ErrorBoundary key={JSON.stringify(route)}>
+            {route.view === 'folder' ? (
+              <FolderPage key={route.id} folderId={route.id} />
+            ) : route.view === 'study' ? (
+              <StudyPage course={route.course} />
+            ) : (
+              <Library settings={settings} onOpenSettings={openSettings} />
+            )}
+          </ErrorBoundary>
         </div>
       )}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={setSettings} />}

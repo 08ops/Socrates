@@ -15,8 +15,9 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from .config import FRONTEND_DIST, IMAGES_DIR
+from .config import DATA_DIR, FRONTEND_DIST, IMAGES_DIR
 from .db import init_db
 from .routers import ai, books, folders, highlights, notebooks, progress, search, settings, study, study_course
 
@@ -68,8 +69,41 @@ def idle() -> dict:
     return {"idle_seconds": round(time.monotonic() - _last_seen["t"], 1)}
 
 
+ERROR_LOG = DATA_DIR / "socrates-errors.log"
+ERROR_LOG_MAX = 512 * 1024
+
+
+class PageError(BaseModel):
+    message: str
+    stack: str = ""
+    url: str = ""
+
+
+@app.post("/api/client-error")
+def client_error(e: PageError) -> dict:
+    """Errors in the page, written to data/socrates-errors.log so a blank screen can be explained."""
+    if ERROR_LOG.exists() and ERROR_LOG.stat().st_size > ERROR_LOG_MAX:
+        ERROR_LOG.write_text(ERROR_LOG.read_text(encoding="utf-8", errors="replace")[-ERROR_LOG_MAX // 2 :], encoding="utf-8")
+    with ERROR_LOG.open("a", encoding="utf-8") as f:
+        f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {e.url[:300]}\n{e.message[:2000]}\n{e.stack[:6000]}\n\n")
+    print(f"Page error: {e.message[:300]}")
+    return {"ok": True}
+
+
+class UI(StaticFiles):
+    """The built UI. The page itself is checked for a newer version on every load, so an updated app
+    never runs from an old cached copy (whose script files a rebuild has deleted). The scripts and
+    styles have their content's hash in their names, so those can be kept for good."""
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        response = await super().get_response(path, scope)
+        immutable = path.replace("\\", "/").startswith("assets/") and response.status_code == 200  # Windows paths use \
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if immutable else "no-cache"
+        return response
+
+
 if (FRONTEND_DIST / "index.html").exists():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="ui")
+    app.mount("/", UI(directory=FRONTEND_DIST, html=True), name="ui")
 else:
 
     @app.get("/", response_class=HTMLResponse)
