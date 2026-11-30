@@ -1,0 +1,74 @@
+# Socrates
+
+Read your PDFs with an AI tutor beside the page. Socrates runs on your own computer: your books, notes and
+study progress stay in the `data/` folder, and the AI is free-first (Google Gemini's free tier, with free
+Groq and a local Qwen model as backups).
+
+## What it does
+
+- **Library.** Add PDFs by dropping them in. Group a course's books into folders, with combined progress
+  and one set of notes they share. Search every book at once.
+- **Reader.** Contents, highlights, full-text search (this book, its folder or all books), read-aloud,
+  and a snip tool for figures and equations.
+- **Socrates.** A chat that knows the page you're on. Type `/` for commands:
+  `/explain`, `/simplify`, `/define <term>`, `/summarize [pages]`, `/quiz`, `/socratic`,
+  `/book`, `/folder` and `/all <question>` (answers cite the book and page), `/study`, `/clear`.
+- **Notes.** Markdown notes per book and per folder. Drag in highlights and snips, resize images,
+  and export to PDF, Word or Markdown.
+- **Study.** Pick what kind of course it is (maths, sciences, law, languages, computing…) and Socrates makes
+  flashcards, quizzes, a glossary and practice tailored to it. Study sessions use spaced repetition, and
+  Socrates can mark your practice answers.
+- **Progress.** Reading time, pages read, streaks and cards due, for each book, folder and the whole library.
+
+## Run it
+
+You need **Python 3.11+** and **Node.js 22.12+** (or 20.19+); the first run uses Node to build the interface.
+
+```
+python start.py            # set up on first run, start, and open in your browser
+python start.py --app      # open in its own window; the server stops a while after you close it
+python start.py --shortcut # put a Socrates icon on the Desktop and in the Start menu (Windows)
+```
+
+The first run creates `backend/.venv`, installs the packages and builds the interface, which takes a few
+minutes. After that it starts in seconds. After an update, `start.py` rebuilds what changed and restarts
+an older Socrates that is still running.
+
+Other options: `--rebuild` (force a fresh interface build), `--no-browser`, `--dev` (hot reload for
+development), `--get-qwen` (download the local model; Ctrl+C pauses and running it again resumes).
+
+## AI keys
+
+Open **Settings** in the app. Everything there is optional except a Gemini key for AI features; reading,
+highlights, notes and search work without any.
+
+- **Gemini** (needed for AI): a free key from <https://aistudio.google.com/apikey>.
+- **Groq** (optional backup for text questions): a free key from <https://console.groq.com/keys>.
+- **Local Qwen** (optional, unlimited and offline): install [Ollama](https://ollama.com), then download the
+  model from Settings or with `python start.py --get-qwen`.
+
+When one model runs out of its free quota, the next one answers: deep → everyday → backups → Groq → local Qwen.
+Keys can also go in a `.env` file (copy `.env.example`); git ignores it.
+
+## Your data
+
+Everything lives in `data/`: the books, the database (`socrates.db`), images and snips, and
+`settings.json`. Back up that folder to keep your library. Git ignores it.
+
+## Troubleshooting
+
+- **A book won't open, or something shows "Something went wrong".** The error is also written to
+  `data/socrates-errors.log`. Close the window and start Socrates again, then press Ctrl+Shift+R once.
+- **Download managers (IDM) or Edge set to download PDFs.** These are handled: Socrates sends books in a
+  form they don't intercept.
+- **AI says the quota is used up.** Add a backup in Settings (Groq or local Qwen), or wait for the daily reset.
+
+## Development
+
+```
+cd backend && .venv\Scripts\python -m pytest -q         # backend tests
+cd frontend && npx tsc -b && npx oxlint && npm run build  # types, lint, build
+```
+
+Backend: FastAPI, SQLModel/SQLite, PyMuPDF, google-genai. Frontend: React, Vite, TypeScript, Tailwind,
+react-pdf, TipTap.
