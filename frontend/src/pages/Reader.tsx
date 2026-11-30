@@ -556,7 +556,7 @@ export default function Reader({
           )}
           <PdfViewer
             ref={viewer}
-            url={api.fileUrl(bookId)}
+            url={api.bookDataUrl(bookId)}
             initialPage={startPage}
             zoom={zoom}
             snipMode={snipMode}

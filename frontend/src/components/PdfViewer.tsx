@@ -15,16 +15,12 @@ import { Document, Page, pdfjs } from 'react-pdf'
 import 'react-pdf/dist/Page/AnnotationLayer.css'
 import 'react-pdf/dist/Page/TextLayer.css'
 import type { Highlight } from '../lib/api'
+import { fetchFile } from '../lib/transport'
 import { colorCss, toPageRects } from '../lib/highlights'
 
 // The legacy worker carries polyfills (e.g. Uint8Array.prototype.toHex), so PDFs open in
 // browsers that are a few versions old too. It speaks the same protocol as the main build.
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
-
-// Load each book in one request, not in byte ranges. Edge, when set to download PDFs (or with a download
-// manager), takes a range request for the start of a PDF as a download and answers the page with an empty
-// 204, so the book never opens. The books come from this computer, so the whole file arrives quickly.
-const PDF_OPTIONS = { disableRange: true }
 
 export interface PdfViewerHandle {
   scrollToPage: (page: number, smooth?: boolean) => void
@@ -108,7 +104,20 @@ export default function PdfViewer({
   const didInitialScroll = useRef(false)
 
   const width = Math.max(200, Math.round(Math.min(containerWidth - 48, MAX_BASE_WIDTH) * zoom))
-  const file = useMemo(() => url, [url])
+  // The book is fetched here (disguised on the way, see lib/transport) and handed to pdf.js as bytes:
+  // given a URL, pdf.js would fetch a recognisable PDF, which Edge or a download manager can swallow.
+  const [file, setFile] = useState<{ url: string; data: Uint8Array } | null>(null)
+  const [loadError, setLoadError] = useState<{ url: string; message: string } | null>(null)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    fetchFile(url, { signal: ctrl.signal })
+      .then((data) => setFile({ url, data }))
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') setLoadError({ url, message: e.message })
+      })
+    return () => ctrl.abort()
+  }, [url])
+  const pdf = useMemo(() => (file?.url === url ? { data: file.data } : null), [file, url])
   const highlightsByPage = useMemo(() => {
     const m = new Map<number, Highlight[]>()
     for (const h of highlights) m.set(h.page, [...(m.get(h.page) ?? []), h])
@@ -302,9 +311,15 @@ export default function PdfViewer({
 
   return (
     <div ref={scroller} onScroll={onScroll} className={`relative h-full overflow-auto bg-pdfbg ${snipMode ? 'snip-mode' : ''}`}>
+      {loadError?.url === url ? (
+        <div className="p-10 text-center text-danger">This book could not be opened: {loadError.message}</div>
+      ) : !pdf ? (
+        <div className="flex h-full items-center justify-center gap-2 pt-40 text-muted">
+          <Loader2 className="animate-spin" size={18} /> Opening book…
+        </div>
+      ) : (
       <Document
-        file={file}
-        options={PDF_OPTIONS}
+        file={pdf}
         onLoadSuccess={async (pdf) => {
           setNumPages(pdf.numPages)
           onLoaded?.(pdf.numPages)
@@ -400,6 +415,7 @@ export default function PdfViewer({
           {children}
         </div>
       </Document>
+      )}
     </div>
   )
 }

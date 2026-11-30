@@ -1,3 +1,5 @@
+import { fetchFile } from './transport'
+
 export interface Book {
   id: number
   title: string
@@ -336,7 +338,8 @@ export const api = {
   updateBook: (id: number, patch: Partial<Pick<Book, 'last_page' | 'title' | 'folder_id'>>) =>
     request<Book>(`/api/books/${id}`, json('PATCH', patch)),
   deleteBook: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
-  fileUrl: (id: number) => `/api/books/${id}/file`,
+  /** The book for the reader, disguised on the way (read it with fetchFile from lib/transport). */
+  bookDataUrl: (id: number) => `/api/books/${id}/data`,
   pageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/books/${id}/pages/${page}/text`),
   search: (id: number, q: string, signal?: AbortSignal) =>
     request<{ results: SearchHit[]; searchable_pages: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
@@ -400,10 +403,9 @@ export const api = {
     request<{ ok: boolean; updated_at: string }>(`/api/notebooks/${id}`, json('PUT', body)),
   /** A PDF or Word file of the notes, made from the editor's document (so image sizes carry over). */
   exportNotebook: async (id: number, format: 'pdf' | 'docx', doc: unknown) => {
-    const res = await fetch(`/api/notebooks/${id}/export`, json('POST', { format, doc }))
-    if (!res.ok) throw new Error(`Export failed (${res.status})`)
+    const bytes = await fetchFile(`/api/notebooks/${id}/export`, json('POST', { format, doc }))
     const type = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    return new Blob([await res.arrayBuffer()], { type })
+    return new Blob([bytes as BlobPart], { type })
   },
   uploadImage: (file: File) => {
     const fd = new FormData()

@@ -4,7 +4,7 @@ import io
 from docx import Document
 from PIL import Image
 
-from app.services import exporter
+from app.services import exporter, transport
 
 
 def _book(client, sample_pdf):
@@ -39,12 +39,13 @@ def test_export_uses_the_editor_document_and_image_width(client, sample_pdf):
     }
     for fmt, magic in (("pdf", b"%PDF"), ("docx", b"PK")):
         r = client.post(f"/api/notebooks/{nb['id']}/export", json={"format": fmt, "doc": doc})
-        assert r.status_code == 200 and r.content[:len(magic)] == magic
-        assert "content-disposition" not in r.headers  # see export_notebook_doc
+        # Disguised on the way (see services/transport.py); the page decodes it.
+        assert r.status_code == 200 and r.content[:len(magic)] != magic and transport.scramble(r.content)[:len(magic)] == magic
+        assert "content-disposition" not in r.headers
 
     # A 192 px wide image in the notes is 2 inches wide in Word.
     r = client.post(f"/api/notebooks/{nb['id']}/export", json={"format": "docx", "doc": doc})
-    shape = Document(io.BytesIO(r.content)).inline_shapes[0]
+    shape = Document(io.BytesIO(transport.scramble(r.content))).inline_shapes[0]
     assert abs(shape.width.inches - 2.0) < 0.01
     assert client.post(f"/api/notebooks/{nb['id']}/export", json={"format": "html", "doc": doc}).status_code == 422
 

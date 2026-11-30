@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from ..config import IMAGES_DIR
 from ..db import get_session
 from ..models import Notebook, now
-from ..services import exporter
+from ..services import exporter, transport
 from .books import get_book
 
 router = APIRouter(prefix="/api", tags=["notebooks"])
@@ -76,9 +76,8 @@ def export_notebook_doc(notebook_id: int, body: ExportIn, session: Session = Dep
     nb = session.get(Notebook, notebook_id)
     if not nb:
         raise HTTPException(404, "Notebook not found")
-    # Plain bytes with no file name: Edge hands anything that looks like a PDF download to its PDF viewer,
-    # and fetch() then gets an empty reply. The page names the file itself.
-    return _export(nb.title, body.doc, body.format, media="application/octet-stream", attachment=False)
+    # Disguised (see services/transport.py) so Edge or a download manager can't swallow it; the page saves it.
+    return transport.bytes_response(_render(body.doc, nb.title, body.format))
 
 
 @router.get("/notebooks/{notebook_id}/export")
@@ -86,19 +85,14 @@ def export_notebook(notebook_id: int, format: str = Query("pdf", pattern="^(pdf|
     nb = session.get(Notebook, notebook_id)
     if not nb:
         raise HTTPException(404, "Notebook not found")
-    return _export(nb.title, _stored_doc(nb.content), format)
+    safe = re.sub(r"[^A-Za-z0-9 _-]+", "", nb.title).strip().replace(" ", "_")[:80] or "notes"
+    media = "application/pdf" if format == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    data = _render(_stored_doc(nb.content), nb.title, format)
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{safe}.{format}"'})
 
 
-def _export(title: str, doc: dict, format: str, media: str | None = None, attachment: bool = True) -> Response:
-    safe = re.sub(r"[^A-Za-z0-9 _-]+", "", title).strip().replace(" ", "_")[:80] or "notes"
-    if format == "docx":
-        data = exporter.to_docx(doc, title)
-        media = media or "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    else:
-        data = exporter.to_pdf(doc, title)
-        media = media or "application/pdf"
-    headers = {"Content-Disposition": f'attachment; filename="{safe}.{format}"'} if attachment else {}
-    return Response(data, media_type=media, headers=headers)
+def _render(doc: dict, title: str, format: str) -> bytes:
+    return exporter.to_docx(doc, title) if format == "docx" else exporter.to_pdf(doc, title)
 
 
 @router.post("/images")

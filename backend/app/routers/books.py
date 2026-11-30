@@ -11,7 +11,7 @@ from sqlmodel import Session, delete, select
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Card, Chapter, ChatMessage, Folder, Highlight, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
-from ..services import pdf_service, search_service
+from ..services import pdf_service, search_service, transport
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -117,11 +117,17 @@ def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
 
 @router.get("/{book_id}/file")
 def book_file(book_id: int, session: Session = Depends(get_session)) -> FileResponse:
-    """The PDF's bytes for the reader. They're sent as plain bytes, not application/pdf: with Edge set to
-    download PDFs (or a download manager installed), a PDF reply is taken as a download and the page gets an
-    empty 204 instead of the book. "nosniff" stops the browser from spotting %PDF and treating it as one anyway."""
+    """The original PDF (to open or save it). The reader uses /data instead."""
     book = get_book(book_id, session)
-    return FileResponse(book_path(book), media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff"})
+    return FileResponse(book_path(book), media_type="application/pdf")
+
+
+@router.get("/{book_id}/data")
+def book_data(book_id: int, session: Session = Depends(get_session)):
+    """The PDF for the reader, disguised so Edge or a download manager can't take it for a download
+    (see services/transport.py)."""
+    book = get_book(book_id, session)
+    return transport.file_response(book_path(book))
 
 
 COVER_WIDTH = 360  # px; covers show at about 180 px, so this stays sharp on high-DPI screens
