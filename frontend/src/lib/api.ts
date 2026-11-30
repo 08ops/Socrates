@@ -335,9 +335,16 @@ export const api = {
   summaries: (id: number) => request<Summary[]>(`/api/books/${id}/summaries`),
 
   notebook: (bookId: number) => request<Notebook>(`/api/books/${bookId}/notebook`),
-  saveNotebook: (id: number, body: { title?: string; content?: unknown }) =>
+  /** content is Markdown. */
+  saveNotebook: (id: number, body: { title?: string; content?: string }) =>
     request<{ ok: boolean; updated_at: string }>(`/api/notebooks/${id}`, json('PUT', body)),
-  exportUrl: (id: number, format: 'pdf' | 'docx') => `/api/notebooks/${id}/export?format=${format}`,
+  /** A PDF or Word file of the notes, made from the editor's document (so image sizes carry over). */
+  exportNotebook: async (id: number, format: 'pdf' | 'docx', doc: unknown) => {
+    const res = await fetch(`/api/notebooks/${id}/export`, json('POST', { format, doc }))
+    if (!res.ok) throw new Error(`Export failed (${res.status})`)
+    const type = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    return new Blob([await res.arrayBuffer()], { type })
+  },
   uploadImage: (file: File) => {
     const fd = new FormData()
     fd.append('file', file)

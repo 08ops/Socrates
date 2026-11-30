@@ -51,7 +51,7 @@ class Notebook(SQLModel, table=True):
     book_id: Optional[int] = Field(default=None, index=True, foreign_key="book.id")
     folder_id: Optional[int] = Field(default=None, index=True)
     title: str
-    content: str = ""  # TipTap JSON document as a string
+    content: str = ""  # Markdown (notebooks from before Markdown hold a TipTap JSON document until next saved)
     updated_at: datetime = Field(default_factory=now)
 
 

@@ -76,13 +76,23 @@ def _load_image(src: str) -> io.BytesIO | None:
     return None
 
 
-def _image_size_in(data: io.BytesIO) -> tuple[float, float]:
+def _image_size_in(data: io.BytesIO, shown_px: float | None = None) -> tuple[float, float]:
+    """Width and height in inches: as resized in the notes (CSS px, 96 per inch), else a size that suits snips."""
     with PILImage.open(data) as im:
         w, h = im.size
     data.seek(0)
     # Snips are rendered at 3x (216 px per inch of page); show them at ~2/3 of that.
-    width_in = max(1.0, min(MAX_IMG_WIDTH_IN, w / 144))
+    natural = shown_px / 96 if shown_px and shown_px > 0 else w / 144
+    width_in = max(0.5, min(MAX_IMG_WIDTH_IN, natural))
     return width_in, width_in * h / max(w, 1)
+
+
+def _px(value) -> float | None:
+    """An image width from the editor (a number, or a string like "320" or "320px")."""
+    try:
+        return float(str(value).removesuffix("px")) if value not in (None, "") else None
+    except ValueError:
+        return None
 
 
 # --------------------------------------------------------------------------- DOCX
@@ -165,7 +175,7 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
         if data is None:
             doc.add_paragraph(f"[image: {attrs.get('alt') or 'not available'}]")
             return
-        w, _h = _image_size_in(data)
+        w, _h = _image_size_in(data, _px(attrs.get("width")))
         doc.add_picture(data, width=Inches(w))
         doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         caption = attrs.get("title") or attrs.get("alt")
@@ -350,7 +360,7 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
             if data is None:
                 flow.append(Paragraph(escape(f"[image: {attrs.get('alt') or 'not available'}]"), st["caption"]))
                 continue
-            w, h = _image_size_in(data)
+            w, h = _image_size_in(data, _px(attrs.get("width")))
             max_h = 8.5
             if h > max_h:
                 w, h = w * max_h / h, max_h

@@ -1,5 +1,6 @@
 import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
+import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
@@ -21,7 +22,6 @@ import {
   Redo2,
   Strikethrough,
   TextQuote,
-  Underline,
   Undo2,
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
@@ -35,6 +35,55 @@ export interface NotebookHandle {
 }
 
 type SaveState = 'saved' | 'saving' | 'dirty' | 'error'
+
+/**
+ * Images in notes can be resized by their corners. Markdown has no image size, so the width rides along
+ * in the alt text the way Obsidian writes it: ![Biology, p. 12|320](/api/images/snip.png)
+ */
+const NoteImage = Image.extend({
+  parseMarkdown: (token, helpers) => {
+    const m = /^(.*?)\|(\d{1,4})$/.exec(token.text ?? '')
+    return helpers.createNode('image', {
+      src: token.href,
+      title: token.title || null,
+      alt: m ? m[1] : (token.text ?? ''),
+      width: m ? Number(m[2]) : null,
+    })
+  },
+  renderMarkdown: (node) => {
+    const { src = '', alt = '', title = '', width } = node.attrs ?? {}
+    const label = `${alt ?? ''}${width ? `|${Math.round(Number(width))}` : ''}`.replace(/[[\]]/g, '')
+    return title ? `![${label}](${src} "${title}")` : `![${label}](${src})`
+  },
+}).configure({
+  allowBase64: false,
+  resize: { enabled: true, directions: ['top-left', 'top-right', 'bottom-left', 'bottom-right'], minWidth: 60, minHeight: 40, alwaysPreserveAspectRatio: true },
+})
+
+/** Saved notes are Markdown; notebooks from before that are a TipTap JSON document until they're next saved. */
+function stored(content: string): { content: string | Record<string, unknown>; contentType: 'markdown' | 'json' } {
+  const text = content.trim()
+  if (text.startsWith('{')) {
+    try {
+      const doc = JSON.parse(text)
+      if (doc?.type === 'doc') return { content: doc, contentType: 'json' }
+    } catch {
+      /* Markdown that happens to start with a brace */
+    }
+  }
+  return { content, contentType: 'markdown' }
+}
+
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
 
 /**
  * A notebook: one book's notes (`bookId`), or the notes shared by every book in a folder (`folderId`).
@@ -74,7 +123,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
   const [exportOpen, setExportOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
-  const pending = useRef<{ title?: string; content?: unknown }>({})
+  const pending = useRef<{ title?: string; content?: string }>({})
   const scrollBox = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -94,7 +143,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
   }, [nb.id])
 
   const schedule = useCallback(
-    (patch: { title?: string; content?: unknown }) => {
+    (patch: { title?: string; content?: string }) => {
       pending.current = { ...pending.current, ...patch }
       setSaveState('dirty')
       window.clearTimeout(timer.current)
@@ -135,16 +184,20 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
   )
 
   const editorRef = useRef<Editor | null>(null)
+  const [initial] = useState(() => stored(nb.content))
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
-      Image.configure({ allowBase64: false }),
+      // Markdown has no underline, so there is none here either.
+      StarterKit.configure({ link: { openOnClick: false, autolink: true }, underline: false }),
+      NoteImage,
+      Markdown,
       Placeholder.configure({
         placeholder: 'Start writing…',
       }),
     ],
-    content: safeParse(nb.content),
-    onUpdate: ({ editor }) => schedule({ content: editor.getJSON() }),
+    content: initial.content,
+    contentType: initial.contentType,
+    onUpdate: ({ editor }) => schedule({ content: editor.getMarkdown() }),
     editorProps: {
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
@@ -153,6 +206,8 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
         return true
       },
       handleDrop: (view, event) => {
+        // Highlights and snips dragged from the book arrive as HTML; the editor places those itself.
+        if (event.dataTransfer?.types.includes('text/html')) return false
         const files = Array.from(event.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'))
         if (!files.length || !editorRef.current) return false
         const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
@@ -168,7 +223,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
       if (!editor) return
       if (editor.isEmpty) editor.commands.setContent(content)
       else editor.chain().insertContentAt(editor.state.doc.content.size, content).run()
-      schedule({ content: editor.getJSON() })
+      schedule({ content: editor.getMarkdown() })
       requestAnimationFrame(() => scrollBox.current?.scrollTo({ top: scrollBox.current.scrollHeight, behavior: 'smooth' }))
     },
     [editor, schedule],
@@ -192,19 +247,24 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
     if (editor.isEmpty || editor.state.selection.from <= 1) appendAtEnd(html)
     else {
       editor.chain().focus().insertContent(html).run()
-      schedule({ content: editor.getJSON() })
+      schedule({ content: editor.getMarkdown() })
     }
   }
 
-  const download = async (format: 'pdf' | 'docx') => {
+  const download = async (format: 'pdf' | 'docx' | 'md') => {
     setExportOpen(false)
+    if (!editor) return
     await flush()
-    const a = document.createElement('a')
-    a.href = api.exportUrl(nb.id, format)
-    a.download = ''
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+    const name = (title.replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') || 'notes').slice(0, 80)
+    try {
+      const blob =
+        format === 'md'
+          ? new Blob([editor.getMarkdown()], { type: 'text/markdown;charset=utf-8' })
+          : await api.exportNotebook(nb.id, format, editor.getJSON())
+      saveFile(blob, `${name}.${format}`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
   }
 
   return (
@@ -253,6 +313,9 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
                 <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-sunken" onClick={() => download('docx')}>
                   <FileText size={14} /> Word (.docx)
                 </button>
+                <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-sunken" onClick={() => download('md')}>
+                  <FileText size={14} /> Markdown (.md)
+                </button>
               </div>
             </>
           )}
@@ -274,14 +337,6 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
       </div>
     </div>
   )
-}
-
-function safeParse(content: string) {
-  try {
-    return content ? JSON.parse(content) : ''
-  } catch {
-    return ''
-  }
 }
 
 function SaveBadge({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
@@ -308,7 +363,6 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
       h3: e.isActive('heading', { level: 3 }),
       bold: e.isActive('bold'),
       italic: e.isActive('italic'),
-      underline: e.isActive('underline'),
       strike: e.isActive('strike'),
       bullet: e.isActive('bulletList'),
       ordered: e.isActive('orderedList'),
@@ -336,9 +390,6 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
       </B>
       <B label="Italic (Ctrl+I)" active={s.italic} on={() => c().toggleItalic().run()}>
         <Italic size={15} />
-      </B>
-      <B label="Underline (Ctrl+U)" active={s.underline} on={() => c().toggleUnderline().run()}>
-        <Underline size={15} />
       </B>
       <B label="Strikethrough" active={s.strike} on={() => c().toggleStrike().run()}>
         <Strikethrough size={15} />

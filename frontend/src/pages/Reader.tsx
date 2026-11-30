@@ -39,6 +39,7 @@ import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
 import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
+import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { escapeHtml } from '../lib/markdown'
 import { openFolder, openLibrary, settleBookRoute, type BookOptions } from '../lib/route'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
@@ -365,6 +366,19 @@ export default function Reader({
     if (tab === 'notes') setNotesDot(false)
   }, [tab])
 
+  // Dragging a highlight or a snip opens the notes, so there is somewhere to drop it.
+  useEffect(() => {
+    const onDragStart = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes(NOTE_DRAG)) return
+      window.setTimeout(() => {
+        setShowPanel(true)
+        setTab('notes')
+      })
+    }
+    window.addEventListener('dragstart', onDragStart)
+    return () => window.removeEventListener('dragstart', onDragStart)
+  }, [])
+
   // ---- panel resize
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault()
@@ -520,6 +534,7 @@ export default function Reader({
               ) : sideTab === 'highlights' ? (
                 <HighlightList
                   highlights={highlights}
+                  bookTitle={book.title}
                   onJump={(h) => viewer.current?.scrollToPage(h.page, true)}
                   onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
                 />
@@ -574,9 +589,7 @@ export default function Reader({
                 {speechSupported && <BarButton icon={<Volume2 size={15} />} title="Read aloud" onClick={() => onSelectionAction('listen')} />}
               </FloatingBar>
             )}
-            {snipState && (
-              <SnipPopover state={snipState} onAction={onSnipAction} onCancel={endSnip} />
-            )}
+            {snipState && <SnipPopover state={snipState} bookTitle={book.title} onAction={onSnipAction} onCancel={endSnip} onDropped={endSnip} />}
             {hlHit && !selection && !snipMode && (
               <HighlightPopover
                 key={hlHit.highlight.id}
@@ -836,7 +849,19 @@ function TabButton({
   )
 }
 
-function SnipPopover({ state, onAction, onCancel }: { state: SnipState; onAction: (a: Mode | 'notes') => void; onCancel: () => void }) {
+function SnipPopover({
+  state,
+  bookTitle,
+  onAction,
+  onCancel,
+  onDropped,
+}: {
+  state: SnipState
+  bookTitle: string
+  onAction: (a: Mode | 'notes') => void
+  onCancel: () => void
+  onDropped: () => void
+}) {
   const { box } = state.region
   const card = useRef<HTMLDivElement>(null)
   // Make sure the actions are visible even when the snip was near the bottom of the screen.
@@ -866,7 +891,17 @@ function SnipPopover({ state, onAction, onCancel }: { state: SnipState; onAction
           </div>
         ) : (
           <>
-            <img src={state.snip.url} alt="" className="mb-2.5 max-h-40 w-full rounded border border-line bg-white object-contain" />
+            <img
+              src={state.snip.url}
+              alt=""
+              draggable
+              onDragStart={(e) => {
+                const alt = `${bookTitle}, p. ${state.region.page}`
+                dragToNotes(e, `<img src="${state.snip!.url}" alt="${escapeHtml(alt)}">`, alt)
+              }}
+              onDragEnd={(e) => e.dataTransfer.dropEffect !== 'none' && onDropped()}
+              className="mb-2.5 max-h-40 w-full cursor-grab rounded border border-line bg-white object-contain active:cursor-grabbing"
+            />
             <div className="grid grid-cols-2 gap-1.5">
               <button className="btn justify-center" onClick={() => onAction('explain')}>
                 <Lightbulb size={14} /> Explain

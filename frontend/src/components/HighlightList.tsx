@@ -1,15 +1,18 @@
 import { NotebookPen } from 'lucide-react'
 import { useState } from 'react'
 import type { Highlight, HighlightColor } from '../lib/api'
-import { colorCss, HIGHLIGHT_COLORS } from '../lib/highlights'
+import { dragToNotes } from '../lib/drag'
+import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 
-/** Every highlight in the book, by page. Click one to go to it. */
+/** Every highlight in the book, by page. Click one to go to it, or drag it into the notes. */
 export default function HighlightList({
   highlights,
+  bookTitle,
   onJump,
   onAddToNotes,
 }: {
   highlights: Highlight[]
+  bookTitle: string
   onJump: (h: Highlight) => void
   onAddToNotes: (hs: Highlight[]) => void
 }) {
@@ -45,8 +48,8 @@ export default function HighlightList({
       </div>
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-4">
         {shown.map((h) => (
-          <li key={h.id}>
-            <button onClick={() => onJump(h)} className="flex w-full gap-2 rounded-md p-2 text-left hover:bg-sunken">
+          <li key={h.id} draggable onDragStart={(e) => dragToNotes(e, highlightsToHtml([h], bookTitle), h.text)}>
+            <button onClick={() => onJump(h)} className="flex w-full cursor-grab gap-2 rounded-md p-2 text-left hover:bg-sunken active:cursor-grabbing">
               <span className="w-1 shrink-0 self-stretch rounded-full" style={{ background: colorCss(h.color) }} />
               <span className="min-w-0 flex-1">
                 <span className="line-clamp-3 font-serif text-[13px] leading-snug">{h.text}</span>

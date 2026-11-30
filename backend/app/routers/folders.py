@@ -1,15 +1,13 @@
 """Folders: groups of related books with their combined progress and one set of shared notes."""
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
 from ..db import get_session
 from ..models import Book, Folder, Notebook
-from .notebooks import EMPTY_DOC
+from .notebooks import EMPTY_NOTES
 from .progress import book_stats, totals
 
 router = APIRouter(prefix="/api/folders", tags=["folders"])
@@ -104,7 +102,7 @@ def folder_notebook(folder_id: int, session: Session = Depends(get_session)) -> 
     folder = get_folder(folder_id, session)
     nb = session.exec(select(Notebook).where(Notebook.folder_id == folder_id).order_by(Notebook.id)).first()
     if not nb:
-        nb = Notebook(folder_id=folder_id, title=f"{folder.name} notes", content=json.dumps(EMPTY_DOC))
+        nb = Notebook(folder_id=folder_id, title=f"{folder.name} notes", content=EMPTY_NOTES)
         session.add(nb)
         session.commit()
         session.refresh(nb)

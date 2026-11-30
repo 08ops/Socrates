@@ -22,7 +22,7 @@ export const TEMPLATES: NoteTemplate[] = [
     label: 'Cornell notes',
     hint: 'Cues and questions, notes, then a summary in your own words',
     html: (c) =>
-      meta('Cornell notes: &lt;topic&gt;', c) +
+      meta('Cornell notes: [topic]', c) +
       `<h3>Cues and questions</h3>${empty}<h3>Notes</h3>${empty}<h3>Summary (in my own words)</h3><p></p>`,
   },
   {
@@ -30,7 +30,7 @@ export const TEMPLATES: NoteTemplate[] = [
     label: 'Chapter outline',
     hint: 'The big idea, the sections, key terms and open questions',
     html: (c) =>
-      meta('Chapter outline: &lt;chapter&gt;', c) +
+      meta('Chapter outline: [chapter]', c) +
       `<h3>The big idea</h3><p></p><h3>Sections</h3>${numbered}<h3>Key terms</h3><ul><li><p><strong>Term</strong>: meaning</p></li></ul>` +
       `<h3>Questions I still have</h3>${empty}`,
   },
@@ -48,7 +48,7 @@ export const TEMPLATES: NoteTemplate[] = [
     label: 'Compare and contrast',
     hint: 'Two ideas side by side',
     html: (c) =>
-      meta('Compare: &lt;A&gt; vs &lt;B&gt;', c) +
+      meta('Compare: [A] vs [B]', c) +
       `<h3>A in one sentence</h3><p></p><h3>B in one sentence</h3><p></p><h3>Similarities</h3>${empty}` +
       `<h3>Differences</h3>${empty}<h3>When each one applies</h3><p></p>`,
   },
@@ -65,7 +65,7 @@ export const TEMPLATES: NoteTemplate[] = [
     label: 'Exam revision sheet',
     hint: 'Must-know facts, formulas, common mistakes, practice',
     html: (c) =>
-      meta('Revision sheet: &lt;topic&gt;', c) +
+      meta('Revision sheet: [topic]', c) +
       `<h3>Must-know facts</h3>${empty}<h3>Formulas and definitions</h3>${empty}<h3>Common mistakes</h3>${empty}` +
       `<h3>Practice questions</h3>${numbered}<h3>How confident I feel (1 to 5)</h3><p></p>`,
   },
@@ -74,7 +74,7 @@ export const TEMPLATES: NoteTemplate[] = [
     label: 'Reading reflection',
     hint: 'For novels, essays and humanities reading',
     html: (c) =>
-      meta('Reflection: &lt;chapter&gt;', c) +
+      meta('Reflection: [chapter]', c) +
       `<h3>What happened / what was argued</h3><p></p><h3>Quotes that stood out</h3><blockquote><p></p></blockquote>` +
       `<h3>Themes and ideas</h3>${empty}<h3>My response</h3><p></p>`,
   },

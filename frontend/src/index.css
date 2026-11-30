@@ -131,8 +131,52 @@ body {
   margin: 0.75rem auto;
   display: block;
 }
-.notebook-editor .ProseMirror img.ProseMirror-selectednode {
+.notebook-editor .ProseMirror img.ProseMirror-selectednode,
+.notebook-editor .ProseMirror .ProseMirror-selectednode img {
   outline: 3px solid var(--accent);
+}
+/* Resizable images: drag a corner. The handles show on hover and while an image is selected. */
+.notebook-editor .ProseMirror [data-resize-container] {
+  justify-content: center;
+  margin: 0.75rem 0;
+}
+.notebook-editor .ProseMirror [data-resize-wrapper] {
+  max-width: 100%;
+}
+.notebook-editor .ProseMirror [data-resize-wrapper] img {
+  margin: 0;
+  height: auto !important;
+}
+.notebook-editor .ProseMirror [data-resize-handle] {
+  width: 12px;
+  height: 12px;
+  z-index: 2;
+  border-radius: 3px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.notebook-editor .ProseMirror [data-resize-wrapper]:hover [data-resize-handle],
+.notebook-editor .ProseMirror .ProseMirror-selectednode [data-resize-handle],
+.notebook-editor .ProseMirror [data-resize-state='true'] [data-resize-handle] {
+  opacity: 1;
+}
+.notebook-editor .ProseMirror [data-resize-handle='top-left'] {
+  transform: translate(-40%, -40%);
+  cursor: nwse-resize;
+}
+.notebook-editor .ProseMirror [data-resize-handle='top-right'] {
+  transform: translate(40%, -40%);
+  cursor: nesw-resize;
+}
+.notebook-editor .ProseMirror [data-resize-handle='bottom-left'] {
+  transform: translate(-40%, 40%);
+  cursor: nesw-resize;
+}
+.notebook-editor .ProseMirror [data-resize-handle='bottom-right'] {
+  transform: translate(40%, 40%);
+  cursor: nwse-resize;
 }
 .notebook-editor .ProseMirror code::before,
 .notebook-editor .ProseMirror code::after {
