@@ -15,6 +15,7 @@ class Folder(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str
+    course_type: Optional[str] = None  # see gemini_service.COURSE_TYPES; None until the student picks one
     created_at: datetime = Field(default_factory=now)
 
 
@@ -22,6 +23,7 @@ class Book(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str
     folder_id: Optional[int] = None  # the Folder it is in, if any
+    course_type: Optional[str] = None  # for a book studied on its own (a book in a folder uses the folder's)
     filename: str  # stored file name inside data/books
     original_name: str
     page_count: int
@@ -84,7 +86,8 @@ class Highlight(SQLModel, table=True):
 
 
 class Card(SQLModel, table=True):
-    """A flashcard (kind "card") or a glossary term (kind "term": front = term, back = definition).
+    """A flashcard (kind "card"), a glossary term (kind "term": front = term, back = definition), or a
+    practice task (kind "practice": front = the task, back = a model answer) tailored to the course type.
 
     Both are reviewed with spaced repetition. Times are Unix timestamps (seconds).
     """

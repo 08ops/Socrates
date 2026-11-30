@@ -1,11 +1,12 @@
-import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { GraduationCap, Library as LibraryIcon, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import SettingsDialog from './components/SettingsDialog'
 import { api, type Settings } from './lib/api'
-import { bookHash, openLibrary, parseRoute } from './lib/route'
+import { bookHash, openLibrary, openStudy, parseRoute } from './lib/route'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
 import Reader from './pages/Reader'
+import StudyPage from './pages/Study'
 
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute())
@@ -52,6 +53,14 @@ export default function App() {
                 <img src="/favicon.svg" alt="" className="h-7 w-7" />
                 <span className="font-serif text-xl tracking-tight">Socrates</span>
               </button>
+              <nav className="ml-6 flex items-center gap-1 text-sm">
+                <button className={`nav-link ${route.view !== 'study' ? 'active' : ''}`} onClick={openLibrary}>
+                  <LibraryIcon size={15} /> Library
+                </button>
+                <button className={`nav-link ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
+                  <GraduationCap size={15} /> Study
+                </button>
+              </nav>
               <div className="ml-auto flex items-center gap-1">
                 <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
                   {dark ? <Sun size={17} /> : <Moon size={17} />}
@@ -64,6 +73,8 @@ export default function App() {
           </header>
           {route.view === 'folder' ? (
             <FolderPage key={route.id} folderId={route.id} />
+          ) : route.view === 'study' ? (
+            <StudyPage course={route.course} />
           ) : (
             <Library settings={settings} onOpenSettings={openSettings} />
           )}

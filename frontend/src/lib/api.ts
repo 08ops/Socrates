@@ -166,27 +166,80 @@ export interface SettingsUpdate {
   local_fallback?: boolean
 }
 
-export interface StudyChapter {
-  chapter_id: number | null
+/** A course: a folder of books, or one book on its own. */
+export interface CourseRef {
+  kind: 'folder' | 'book'
+  id: number
+}
+
+export interface CourseType {
+  id: string
+  label: string
+  practice: string // what practice is called for this kind of course, e.g. "Problems"
+}
+
+/** Flashcards and terms by how well they're known. */
+export interface Mastery {
+  new: number
+  learning: number
+  mastered: number
+}
+
+export interface CourseSummary extends CourseRef {
+  name: string
+  course_type: string
+  chosen: boolean // false until the student picks a course type
+  books: number
+  due: number
   cards: number
   terms: number
+  questions: number
+  practice: number
+  practice_due: number
+  mastery: Mastery
+  quiz_average: number | null
+  quizzes: number
+}
+
+/** What has been made for one chapter. */
+export interface StudyChapter {
+  id: number
+  title: string
+  level: number
+  manual: boolean
+  start_page: number
+  end_page: number
+  cards: number
+  terms: number
+  practice: number
   questions: number
   due: number
   best: number | null // best quiz score, %
   last: number | null
 }
 
-export interface StudyOverview {
-  chapters: StudyChapter[]
-  due: number
-  cards: number
-  questions: number
+export interface CourseDetail extends CourseSummary {
+  types: CourseType[]
+  materials: { id: number; title: string; page_count: number; has_text: boolean; chapters: StudyChapter[] }[]
+}
+
+export type SessionKind = 'mixed' | 'cards' | 'quiz' | 'practice'
+
+export type SessionItem =
+  | { type: 'card' | 'practice'; card: StudyCard; book_title: string }
+  | { type: 'quiz'; question: QuizQuestion; book_title: string }
+
+export interface StudySession {
+  course: CourseRef & { name: string; course_type: string }
+  practice_label: string
+  items: SessionItem[]
 }
 
 export interface StudyCard {
   id: number
+  book_id: number
   chapter_id: number | null
-  kind: 'card' | 'term'
+  kind: 'card' | 'term' | 'practice'
   front: string
   back: string
   page: number | null
@@ -196,6 +249,7 @@ export interface StudyCard {
 
 export interface QuizQuestion {
   id: number
+  book_id: number
   chapter_id: number | null
   question: string
   options: string[]
@@ -262,6 +316,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
+const courseQuery = (c: CourseRef) => `${c.kind}_id=${c.id}`
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json' },
@@ -301,19 +357,23 @@ export const api = {
     request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
 
-  study: (id: number) => request<StudyOverview>(`/api/books/${id}/study`),
   makeStudySet: (id: number, chapterId: number) =>
-    request<{ cards: number; questions: number; terms: number; provider: string | null; note: string | null }>(
+    request<{ cards: number; questions: number; terms: number; practice: number; provider: string | null; note: string | null }>(
       `/api/books/${id}/study/generate`,
       json('POST', { chapter_id: chapterId }),
     ),
   deleteStudySet: (id: number, chapterId: number) => request<{ ok: boolean }>(`/api/books/${id}/study/${chapterId}`, { method: 'DELETE' }),
-  dueCards: (id: number) => request<StudyCard[]>(`/api/books/${id}/cards/due`),
   reviewCard: (cardId: number, grade: number) => request<StudyCard>(`/api/cards/${cardId}/review`, json('POST', { grade })),
   glossary: (id: number) => request<GlossaryTerm[]>(`/api/books/${id}/glossary`),
-  quiz: (id: number, chapterId: number) => request<QuizQuestion[]>(`/api/books/${id}/quiz?chapter_id=${chapterId}`),
   saveQuizAttempt: (id: number, a: { chapter_id: number | null; score: number; total: number }) =>
     request<unknown>(`/api/books/${id}/quiz/attempts`, json('POST', a)),
+
+  studyCourses: () => request<CourseSummary[]>('/api/study/courses'),
+  studyCourse: (c: CourseRef) => request<CourseDetail>(`/api/study/course?${courseQuery(c)}`),
+  setCourseType: (c: CourseRef, courseType: string) =>
+    request<CourseDetail>('/api/study/course', json('PUT', { [`${c.kind}_id`]: c.id, course_type: courseType })),
+  studySession: (c: CourseRef, kind: SessionKind, chapterId?: number) =>
+    request<StudySession>(`/api/study/session?${courseQuery(c)}&kind=${kind}${chapterId ? `&chapter_id=${chapterId}` : ''}`),
 
   progress: (folderId?: number) => request<Progress>(`/api/progress${folderId ? `?folder_id=${folderId}` : ''}`),
 

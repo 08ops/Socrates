@@ -52,13 +52,14 @@ def test_long_chapters_are_trimmed_evenly():
     pages = [(1, "a" * 100_000), (2, "b" * 100_000)]
     fitted = gem._fit_pages(pages, limit=50_000)
     assert [len(t) for _p, t in fitted] == [25_000, 25_000]
-    assert gem.study_counts(3) == (6, 5, 15) and gem.study_counts(40) == (20, 12, 15)
+    assert gem.study_counts(3) == (6, 5, 15, 3) and gem.study_counts(40) == (20, 12, 15, 8)
 
 
 FAKE = gem.StudySet(
     cards=[gem.StudyCard(front="What makes ATP?", back="Light reactions", page=2), gem.StudyCard(front="Where?", back="Chloroplast", page=99)],
     quiz=[gem.StudyQuestion(question="Which fixes carbon?", options=["Calvin cycle", "Krebs", "Glycolysis", "None"], answer=0, explanation="It fixes CO2.")],
     glossary=[gem.StudyTerm(term="Stroma", definition="Fluid in the chloroplast"), gem.StudyTerm(term="ATP", definition="Energy carrier")],
+    practice=[gem.StudyPractice(prompt="Explain how light becomes sugar.", answer="Light reactions, then the Calvin cycle.", page=3)],
 )
 
 
@@ -72,12 +73,15 @@ def test_study_endpoints(client, sample_pdf, monkeypatch):
     r = client.post(f"/api/books/{bid}/study/generate", json={"chapter_id": ch["id"]})
     assert r.status_code == 400 and "No Gemini API key" in r.json()["detail"]
 
-    monkeypatch.setattr(tutor, "study_set", lambda *a, **k: (FAKE, "Gemini (fake)", None))
+    asked = {}
+    monkeypatch.setattr(tutor, "study_set", lambda *a, **k: (asked.update(k), (FAKE, "Gemini (fake)", None))[1])
     made = client.post(f"/api/books/{bid}/study/generate", json={"chapter_id": ch["id"]}).json()
-    assert made == {"cards": 2, "questions": 1, "terms": 2, "provider": "Gemini (fake)", "note": None}
+    assert made == {"cards": 2, "questions": 1, "terms": 2, "practice": 1, "provider": "Gemini (fake)", "note": None}
+    assert asked["course"] == "general"  # no course type picked yet
 
     over = client.get(f"/api/books/{bid}/study").json()
-    assert over["due"] == 4 and over["cards"] == 4 and over["chapters"][0]["terms"] == 2
+    # Practice is counted on its own, not as flashcards to review.
+    assert over["due"] == 4 and over["cards"] == 4 and over["practice"] == 1 and over["chapters"][0]["terms"] == 2
 
     due = client.get(f"/api/books/{bid}/cards/due").json()
     assert len(due) == 4 and due[0]["previews"] == ["10m", "1d", "1d", "3d"]

@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Folder as FolderIcon, FolderInput, Library as LibraryIcon, Loader2, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, Folder as FolderIcon, GraduationCap, FolderInput, Library as LibraryIcon, Loader2, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AddTile, BookCard } from '../components/BookCard'
 import { AddBooksDialog, FolderNameDialog } from '../components/FolderDialogs'
@@ -10,7 +10,7 @@ import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, type Book, type Folder, type Progress } from '../lib/api'
 import { formatMinutes, plural, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
-import { openBook, openLibrary } from '../lib/route'
+import { openBook, openLibrary, openStudy } from '../lib/route'
 
 type Tab = 'books' | 'notes'
 
@@ -124,6 +124,9 @@ export default function FolderPage({ folderId }: { folderId: number }) {
                 <BookOpen size={15} /> Continue reading
               </button>
             )}
+            <button className="btn" onClick={() => openStudy({ kind: 'folder', id: folder.id })}>
+              <GraduationCap size={15} /> Study
+            </button>
             <button className="btn" onClick={() => setAdding(true)}>
               <FolderInput size={15} /> Add books
             </button>

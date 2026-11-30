@@ -65,7 +65,7 @@ def book_stats(session: Session, books: list[Book], week: set[str] | None = None
     for b in books:
         rows = [r for r in reading if r.book_id == b.id]
         seen = set().union(*(json.loads(r.pages or "[]") for r in rows)) if rows else set()
-        book_cards = [c for c in cards if c.book_id == b.id]
+        book_cards = [c for c in cards if c.book_id == b.id and c.kind != "practice"]  # practice has its own place
         scores = [round(100 * a.score / a.total) for a in attempts if a.book_id == b.id and a.total]
         out[b.id] = {
             "id": b.id,

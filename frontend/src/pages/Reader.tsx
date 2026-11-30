@@ -5,7 +5,6 @@ import {
   GraduationCap,
   Headphones,
   Highlighter,
-  Layers,
   Lightbulb,
   ListTree,
   Loader2,
@@ -34,14 +33,13 @@ import Notebook, { type NotebookHandle } from '../components/Notebook'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
-import StudyPanel from '../components/StudyPanel'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
 import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { escapeHtml } from '../lib/markdown'
-import { openFolder, openLibrary, settleBookRoute, type BookOptions } from '../lib/route'
+import { openFolder, openLibrary, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
@@ -93,9 +91,8 @@ export default function Reader({
   const [request, setRequest] = useState<AskRequest | null>(() =>
     options.ask ? { key: 1, mode: options.scope ?? 'book', page: options.page ?? 1, question: options.ask, autoSend: true } : null,
   )
-  const [tab, setTab] = useState<'socrates' | 'notes' | 'study'>(options.tab === 'study' && !options.ask ? 'study' : 'socrates')
+  const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
   const [notesOn, setNotesOn] = useState<'book' | 'folder'>(() => (localStorage.getItem('socrates-notes-target') === 'folder' ? 'folder' : 'book'))
-  const [due, setDue] = useState(0)
   const [notesDot, setNotesDot] = useState(false)
   const [showOutline, setShowOutline] = useState(() => !!options.q || localStorage.getItem('socrates-outline') !== '0')
   const [showPanel, setShowPanel] = useState(true)
@@ -327,6 +324,9 @@ export default function Reader({
     endSnip()
   }
 
+  // A book in a folder is studied with the rest of its folder.
+  const study = () => openStudy(book?.folder_id ? { kind: 'folder', id: book.folder_id } : { kind: 'book', id: bookId })
+
   // ---- keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -478,6 +478,9 @@ export default function Reader({
             <Headphones size={16} />
           </button>
         )}
+        <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
+          <GraduationCap size={14} /> Study
+        </button>
         <Sep />
         {dark && (
           <button className={`btn-icon ${invert ? 'active' : ''}`} onClick={() => setInvert((v) => !v)} title="Dark pages">
@@ -621,10 +624,9 @@ export default function Reader({
           <div className="flex shrink-0 border-b border-line px-2">
             <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} icon={<GraduationCap size={15} />} label="Socrates" />
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
-            <TabButton active={tab === 'study'} onClick={() => setTab('study')} icon={<Layers size={15} />} label="Study" count={due} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} />
+            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} onStudy={study} />
           </div>
           <div className={`min-h-0 flex-1 flex-col ${tab === 'notes' ? 'flex' : 'hidden'}`}>
             {folder && (
@@ -662,17 +664,6 @@ export default function Reader({
                 <Notebook ref={folderNotes} folderId={folder.id} bookTitle={book.title} />
               </div>
             )}
-          </div>
-          <div className={`min-h-0 flex-1 ${tab === 'study' ? 'block' : 'hidden'}`}>
-            <StudyPanel
-              book={book}
-              chapters={chapters}
-              active={tab === 'study' && showPanel}
-              onJump={jump}
-              onAddToNotes={addToNotes}
-              onNeedKey={onOpenSettings}
-              onDueChange={setDue}
-            />
           </div>
         </aside>
       </div>

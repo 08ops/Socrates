@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIST, IMAGES_DIR
 from .db import init_db
-from .routers import ai, books, folders, highlights, notebooks, progress, search, settings, study
+from .routers import ai, books, folders, highlights, notebooks, progress, search, settings, study, study_course
 
 app = FastAPI(title="Socrates", version="0.1.0")
 
@@ -38,6 +38,7 @@ app.include_router(highlights.router)
 app.include_router(notebooks.router)
 app.include_router(settings.router)
 app.include_router(study.router)
+app.include_router(study_course.router)
 app.include_router(progress.router)
 app.include_router(folders.router)
 app.include_router(search.router)

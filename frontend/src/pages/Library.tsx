@@ -8,7 +8,7 @@ import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, type Book, type BookProgress, type Folder, type Progress, type Settings } from '../lib/api'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
-import { openBook, openFolder } from '../lib/route'
+import { openBook, openFolder, openStudy } from '../lib/route'
 
 function greeting() {
   const h = new Date().getHours()
@@ -276,7 +276,7 @@ function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folde
             <BookOpen size={15} /> {started ? `Continue on page ${book.last_page}` : 'Open the book'}
           </button>
           {p && p.due > 0 && (
-            <button className="btn" onClick={() => openBook(book.id, { tab: 'study' })}>
+            <button className="btn" onClick={() => openStudy({ kind: 'book', id: book.id })}>
               <Layers size={15} /> Review {plural(p.due, 'card')}
             </button>
           )}

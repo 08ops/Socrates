@@ -22,7 +22,8 @@ def init_db() -> None:
 
 # Columns added after v1. create_all() only makes new tables, so older databases get them here.
 _NEW_COLUMNS = {
-    "book": {"folder_id": "INTEGER"},
+    "book": {"folder_id": "INTEGER", "course_type": "VARCHAR"},
+    "folder": {"course_type": "VARCHAR"},
     "chatmessage": {"provider": "VARCHAR", "sources": "VARCHAR"},
     "notebook": {"folder_id": "INTEGER"},
     "summary": {"provider": "VARCHAR"},
