@@ -20,7 +20,8 @@ IMAGES_DIR = DATA_DIR / "images"
 COVERS_DIR = DATA_DIR / "covers"
 DB_PATH = DATA_DIR / "socrates.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
-FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+# The desktop app (desktop/socrates_desktop.py) points these at its bundle and at %LOCALAPPDATA%\Socrates.
+FRONTEND_DIST = Path(os.environ.get("SOCRATES_FRONTEND_DIST", ROOT_DIR / "frontend" / "dist"))
 
 # Flash-Lite has by far the largest free daily quota; switch to Flash or Pro in Settings.
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -36,6 +37,7 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows tha
 DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
 
 load_dotenv(ROOT_DIR / ".env")
+load_dotenv(DATA_DIR / ".env")  # a .env beside the library also works (handy for the desktop app)
 
 for _d in (DATA_DIR, BOOKS_DIR, IMAGES_DIR, COVERS_DIR):
     _d.mkdir(parents=True, exist_ok=True)

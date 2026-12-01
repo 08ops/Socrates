@@ -37,6 +37,28 @@ an older Socrates that is still running.
 Other options: `--rebuild` (force a fresh interface build), `--no-browser`, `--dev` (hot reload for
 development), `--get-qwen` (download the local model; Ctrl+C pauses and running it again resumes).
 
+## Desktop app (Windows)
+
+Socrates also comes as a normal Windows program: its own window, no browser tab and no terminal, and nothing
+else to install. Each person's library lives in `%LOCALAPPDATA%\Socrates`.
+
+- **Installer:** run `Socrates-Setup-1.0.0.exe`. It installs for your user account (no admin password),
+  adds Socrates to the Start menu (and the Desktop if you tick it), and can be removed from Settings > Apps.
+  Uninstalling keeps your library.
+- **Portable:** unzip `Socrates-1.0.0-portable.zip` anywhere and run `Socrates\Socrates.exe`.
+
+It needs Microsoft Edge WebView2, which comes with Windows 11 and up-to-date Windows 10. The program isn't
+code-signed yet, so Windows may show "Windows protected your PC" the first time: choose **More info > Run anyway**.
+
+To build it yourself (needs Node.js, and Inno Setup 6 for the installer):
+
+```
+python desktop/build.py                  # desktop/dist/Socrates-Setup-<version>.exe and the portable zip
+python desktop/build.py --no-installer   # just desktop/dist/Socrates/Socrates.exe and the zip
+```
+
+The version number is `VERSION` in `desktop/socrates_desktop.py`.
+
 ## AI keys
 
 Open **Settings** in the app. Everything there is optional except a Gemini key for AI features; reading,

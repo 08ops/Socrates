@@ -74,7 +74,18 @@ function stored(content: string): { content: string | Record<string, unknown>; c
   return { content, contentType: 'markdown' }
 }
 
-function saveFile(blob: Blob, name: string) {
+/**
+ * Save a file the page made. In the desktop app this asks where to save it (a native Save dialog) and returns
+ * the path, or null if cancelled; in a browser it downloads, and returns undefined.
+ */
+async function saveFile(blob: Blob, name: string): Promise<string | null | undefined> {
+  const desktop = window.pywebview?.api?.save_file
+  if (desktop) {
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return desktop(name, btoa(binary))
+  }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -261,7 +272,8 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
         format === 'md'
           ? new Blob([editor.getMarkdown()], { type: 'text/markdown;charset=utf-8' })
           : await api.exportNotebook(nb.id, format, editor.getJSON())
-      saveFile(blob, `${name}.${format}`)
+      const saved = await saveFile(blob, `${name}.${format}`)
+      if (saved) toast(`Saved to ${saved}`)
     } catch (e) {
       toast((e as Error).message, 'error')
     }

@@ -1,0 +1,33 @@
+"""The desktop app's own pieces (desktop/socrates_desktop.py and desktop/build.py)."""
+import base64
+import importlib
+import sys
+from pathlib import Path
+
+DESKTOP = Path(__file__).resolve().parents[2] / "desktop"
+sys.path.insert(0, str(DESKTOP))
+
+
+def test_save_bridge_writes_the_exported_file(tmp_path):
+    d = importlib.import_module("socrates_desktop")
+    target = tmp_path / "Notes.pdf"
+    assert d.write_file(str(target), base64.b64encode(b"%PDF-1.7 notes").decode()) == str(target)
+    assert target.read_bytes() == b"%PDF-1.7 notes"
+
+
+def test_version_is_kept_in_step(tmp_path, monkeypatch):
+    build = importlib.import_module("build")
+    d = importlib.import_module("socrates_desktop")
+    assert build.version() == d.VERSION
+    info = tmp_path / "version_info.txt"
+    info.write_text((DESKTOP / "version_info.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(build, "DESKTOP", tmp_path)
+    build.sync_version_info("2.3.4")
+    text = info.read_text(encoding="utf-8")
+    assert "filevers=(2, 3, 4, 0)" in text and "prodvers=(2, 3, 4, 0)" in text
+    assert 'StringStruct("FileVersion", "2.3.4")' in text and 'StringStruct("ProductVersion", "2.3.4")' in text
+
+
+def test_installer_and_app_agree_on_the_mutex():
+    d = importlib.import_module("socrates_desktop")
+    assert f"AppMutex={d.MUTEX_NAME}" in (DESKTOP / "installer.iss").read_text(encoding="utf-8")
