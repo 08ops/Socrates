@@ -12,3 +12,6 @@ desktop/.venv/
 desktop/build/
 desktop/dist/
 desktop/tools/
+
+# Claude Code settings for this computer only
+.claude/settings.local.json
