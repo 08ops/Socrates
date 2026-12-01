@@ -39,7 +39,8 @@ import { api, type Book, type Chapter, type Folder, type Highlight, type Highlig
 import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { escapeHtml } from '../lib/markdown'
-import { openFolder, openLibrary, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
+import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
+import { openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
@@ -48,8 +49,6 @@ const MAX_SILENT_PAGES = 5
 const HEARTBEAT_MS = 30_000
 const IDLE_MS = 120_000
 const PAGE_DWELL_MS = 4_000
-
-const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]
 
 interface SnipState {
   region: SnipRegion
@@ -84,7 +83,7 @@ export default function Reader({
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [page, setPage] = useState(1)
   const [pageInput, setPageInput] = useState('1')
-  const [zoom, setZoom] = useState(() => Number(localStorage.getItem('socrates-zoom')) || 1)
+  const [zoom, setZoom] = useState(reading.zoom)
   const [snipMode, setSnipMode] = useState(false)
   const [snipState, setSnipState] = useState<SnipState | null>(null)
   const [selection, setSelection] = useState<SelectionInfo | null>(null)
@@ -92,12 +91,13 @@ export default function Reader({
     options.ask ? { key: 1, mode: options.scope ?? 'book', page: options.page ?? 1, question: options.ask, autoSend: true } : null,
   )
   const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
-  const [notesOn, setNotesOn] = useState<'book' | 'folder'>(() => (localStorage.getItem('socrates-notes-target') === 'folder' ? 'folder' : 'book'))
+  const [notesOn, setNotesOn] = useState(reading.notesTarget)
   const [notesDot, setNotesDot] = useState(false)
-  const [showOutline, setShowOutline] = useState(() => !!options.q || localStorage.getItem('socrates-outline') !== '0')
+  const [showOutline, setShowOutline] = useState(() => !!options.q || reading.outline())
   const [showPanel, setShowPanel] = useState(true)
-  const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('socrates-panel-width')) || 440)
-  const [invert, setInvert] = useState(() => localStorage.getItem('socrates-invert') === '1')
+  const [panelWidth, setPanelWidth] = useState(reading.panelWidth)
+  const [pages, setPages] = useState(reading.pages)
+  const lightPages = useRef<PageStyle>(pages === 'dark' ? 'original' : pages) // what "Dark pages" switches back to
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
@@ -131,9 +131,14 @@ export default function Reader({
     }
   }, [book])
 
-  useEffect(() => localStorage.setItem('socrates-zoom', String(zoom)), [zoom])
-  useEffect(() => localStorage.setItem('socrates-outline', showOutline ? '1' : '0'), [showOutline])
-  useEffect(() => localStorage.setItem('socrates-invert', invert ? '1' : '0'), [invert])
+  useEffect(() => reading.setZoom(zoom), [zoom])
+  useEffect(() => reading.setOutline(showOutline), [showOutline])
+  useEffect(() => reading.setPages(pages), [pages])
+  const toggleDarkPages = () =>
+    setPages((p) => {
+      if (p !== 'dark') lightPages.current = p
+      return p === 'dark' ? lightPages.current : 'dark'
+    })
 
   const onPageChange = useCallback(
     (p: number) => {
@@ -241,7 +246,7 @@ export default function Reader({
   const notebook = notesTarget === 'folder' ? folderNotes : bookNotes
   const pickNotes = (t: 'book' | 'folder') => {
     setNotesOn(t)
-    localStorage.setItem('socrates-notes-target', t)
+    reading.setNotesTarget(t)
   }
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {
@@ -254,7 +259,7 @@ export default function Reader({
 
   // ---- highlights
   const highlight = async (sel: SelectionInfo, color?: HighlightColor) => {
-    const c = color ?? ((localStorage.getItem('socrates-highlight-color') as HighlightColor | null) || 'yellow')
+    const c = color ?? reading.highlightColor()
     try {
       const h = await api.addHighlight(bookId, { page: sel.page, text: sel.text, color: c, rects: sel.rects })
       setHighlights((hs) => [...hs, h].sort((a, b) => a.page - b.page || a.id - b.id))
@@ -263,7 +268,7 @@ export default function Reader({
     }
   }
   const updateHighlight = async (h: Highlight, patch: { color?: HighlightColor; note?: string }) => {
-    if (patch.color) localStorage.setItem('socrates-highlight-color', patch.color)
+    if (patch.color) reading.setHighlightColor(patch.color)
     const next = await api.updateHighlight(bookId, h.id, patch)
     setHighlights((hs) => hs.map((x) => (x.id === h.id ? next : x)))
     setHlHit((hit) => (hit && hit.highlight.id === h.id ? { ...hit, highlight: next } : hit))
@@ -384,12 +389,12 @@ export default function Reader({
     e.preventDefault()
     const startX = e.clientX
     const startW = panelWidth
-    const move = (ev: PointerEvent) => setPanelWidth(Math.max(320, Math.min(820, startW + (startX - ev.clientX))))
+    const move = (ev: PointerEvent) => setPanelWidth(Math.max(PANEL_WIDTH.min, Math.min(PANEL_WIDTH.max, startW + (startX - ev.clientX))))
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       setPanelWidth((w) => {
-        localStorage.setItem('socrates-panel-width', String(w))
+        reading.setPanelWidth(w)
         return w
       })
     }
@@ -405,7 +410,7 @@ export default function Reader({
     )
 
   return (
-    <div className={`flex h-full flex-col ${invert ? 'invert-pages' : ''}`}>
+    <div className={`flex h-full flex-col pages-${pages}`}>
       {/* Top bar: navigation · title · page · zoom · tools · view · panel. The line along the bottom is your place in the book. */}
       <header className="relative flex h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-2">
         <button
@@ -418,10 +423,10 @@ export default function Reader({
         <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
           <PanelLeft size={17} />
         </button>
-        <h1 className="mx-2 min-w-0 flex-1 truncate text-[15px]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
+        <h1 className="mx-2 min-w-0 flex-1 truncate text-[0.9375rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
           <span className="font-serif">{book.title}</span>
-          {currentChapter && <span className="text-[13px] text-muted"> · {currentChapter.title}</span>}
-          {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[11px] text-muted">scanned: snip to ask</span>}
+          {currentChapter && <span className="text-[0.8125rem] text-muted"> · {currentChapter.title}</span>}
+          {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
         </h1>
 
         <form
@@ -482,8 +487,8 @@ export default function Reader({
           <GraduationCap size={14} /> Study
         </button>
         <Sep />
-        {dark && (
-          <button className={`btn-icon ${invert ? 'active' : ''}`} onClick={() => setInvert((v) => !v)} title="Dark pages">
+        {(dark || pages === 'dark') && (
+          <button className={`btn-icon ${pages === 'dark' ? 'active' : ''}`} onClick={toggleDarkPages} title="Dark pages">
             <SunMoon size={16} />
           </button>
         )}
@@ -574,7 +579,7 @@ export default function Reader({
                       <Highlighter size={15} />
                       <span
                         className="absolute -right-1 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[#1f1b16]"
-                        style={{ background: colorCss((localStorage.getItem('socrates-highlight-color') as HighlightColor | null) || 'yellow') }}
+                        style={{ background: colorCss(reading.highlightColor()) }}
                       />
                     </span>
                   }
@@ -626,7 +631,7 @@ export default function Reader({
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={onOpenSettings} onStudy={study} />
+            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={() => openSettings('ai')} onStudy={study} />
           </div>
           <div className={`min-h-0 flex-1 flex-col ${tab === 'notes' ? 'flex' : 'hidden'}`}>
             {folder && (
@@ -678,7 +683,7 @@ export default function Reader({
             setNotesDot(true)
           }}
           onSummarized={(id) => setChapters((cs) => cs.map((c) => (c.id === id ? { ...c, has_summary: true } : c)))}
-          onNeedKey={onOpenSettings}
+          onNeedKey={() => openSettings('ai')}
         />
       )}
     </div>
@@ -831,7 +836,7 @@ function TabButton({
     >
       {icon} {label}
       {!!count && (
-        <span className={`rounded-full px-1.5 text-[10px] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>
+        <span className={`rounded-full px-1.5 text-[0.625rem] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>
           {count}
         </span>
       )}

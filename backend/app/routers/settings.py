@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import config
 from ..services import gemini_service as gem
@@ -31,6 +36,9 @@ def _status(fresh: bool = False) -> dict:
             "fallback": config.get_flag("local_fallback"),
             "download": model_download.progress(config.get_local_model()),
         },
+        "tutor": config.get_tutor(),
+        "study": config.get_study(),
+        "app": {"version": config.APP_VERSION, "data_dir": str(config.DATA_DIR)},
     }
 
 
@@ -40,7 +48,7 @@ def get_settings() -> dict:
 
 
 class SettingsIn(BaseModel):
-    api_key: str | None = None
+    api_key: str | None = None  # "" removes the saved key
     model: str | None = None
     deep_model: str | None = None  # "" turns the deep model off
     backup_models: list[str] | None = None  # [] turns the backups off
@@ -50,13 +58,44 @@ class SettingsIn(BaseModel):
     ollama_url: str | None = None
     local_easy: bool | None = None
     local_fallback: bool | None = None
+    answer_length: Literal["short", "balanced", "detailed"] | None = None
+    level: Literal["", "beginner", "intermediate", "advanced"] | None = None
+    language: str | None = Field(None, max_length=config.MAX_LANGUAGE)
+    session_cards: int | None = Field(None, ge=config.SESSION_SIZES["session_cards"][1], le=config.SESSION_SIZES["session_cards"][2])
+    session_quiz: int | None = Field(None, ge=config.SESSION_SIZES["session_quiz"][1], le=config.SESSION_SIZES["session_quiz"][2])
+    session_practice: int | None = Field(None, ge=config.SESSION_SIZES["session_practice"][1], le=config.SESSION_SIZES["session_practice"][2])
+    set_size: Literal["fewer", "standard", "more"] | None = None
 
 
 @router.put("")
 def update_settings(body: SettingsIn) -> dict:
-    config.save_settings(**body.model_dump())
+    values = body.model_dump()
+    if values["ollama_url"] is not None:
+        url = values["ollama_url"].strip().rstrip("/")
+        if url and not url.startswith(("http://", "https://")):
+            raise HTTPException(400, "The Ollama address should start with http://")
+        values["ollama_url"] = url
+    config.save_settings(**values)
     tutor.reset_cooldowns()
     return _status(fresh=True)
+
+
+class OpenIn(BaseModel):
+    folder: Literal["data"] = "data"
+
+
+@router.post("/open")
+def open_folder(body: OpenIn) -> dict:
+    """Show the library folder in Explorer. The server runs on the student's own computer."""
+    path = config.DATA_DIR
+    try:
+        if os.name == "nt":
+            os.startfile(path)  # type: ignore[attr-defined]  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])  # noqa: S603
+    except OSError as exc:
+        raise HTTPException(500, f"Couldn't open {path}: {exc}") from exc
+    return {"opened": str(path), "folder": body.folder}
 
 
 @router.get("/local/download")

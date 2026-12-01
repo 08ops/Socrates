@@ -120,6 +120,33 @@ SUMMARY_SYSTEM = """You are Socrates, a study assistant that writes excellent ch
 for a student reading "{book}". Base everything strictly on the text provided. Format with
 Markdown, starting headings at ### (never # or ##). Write math in LaTeX ($...$)."""
 
+# The student's choices in Settings > Socrates.
+ANSWER_LENGTH_RULES = {
+    "short": "Keep answers short: the key point in a few sentences. Say more only when the student asks.",
+    "detailed": "Give thorough answers: walk through the reasoning fully, with worked examples where they help.",
+}
+LEVEL_RULES = {
+    "beginner": "The student is new to this subject: assume no background and explain terms in plain words.",
+    "intermediate": "The student knows the basics of this subject: skip elementary background.",
+    "advanced": "The student is advanced in this subject: be rigorous and precise, and use technical vocabulary freely.",
+}
+
+
+def preferences(answers: bool = True) -> str:
+    """The student's preferences as extra system-prompt lines ("" when they kept the defaults).
+
+    `answers=False` is for summaries and study sets, which have their own length rules.
+    """
+    t = config.get_tutor()
+    rules = []
+    if answers and (rule := ANSWER_LENGTH_RULES.get(t["answer_length"])):
+        rules.append(rule)
+    if rule := LEVEL_RULES.get(t["level"]):
+        rules.append(rule)
+    if t["language"]:
+        rules.append(f"Write in {t['language']}, whatever language the book is in. Quote the book in its own words.")
+    return "\n\nThe student's preferences:\n" + "\n".join(f"- {r}" for r in rules) if rules else ""
+
 
 @dataclass
 class AskInput:
@@ -214,7 +241,7 @@ def system_prompt(inp: AskInput) -> str:
             "\nFor this question you can also see pages from the student's other books. Each book has a tag "
             "such as [B1]; cite pages as [B1 p. 12] so the student can open them."
         )
-    return system
+    return system + preferences()
 
 
 def library_block(inp: AskInput, per_page_chars: int = 6000) -> str:
@@ -297,7 +324,7 @@ def _summary_request(book_title: str, title: str, style: str, material: list[typ
     instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["brief"])
     parts = list(material) + [types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}')]
     cfg = types.GenerateContentConfig(
-        system_instruction=SUMMARY_SYSTEM.format(book=book_title),
+        system_instruction=SUMMARY_SYSTEM.format(book=book_title) + preferences(answers=False),
         temperature=0.3,
         http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
     )
@@ -469,9 +496,19 @@ class StudySet(BaseModel):
     practice: list[StudyPractice] = []
 
 
-def study_counts(pages: int) -> tuple[int, int, int, int]:
-    """How many cards, quiz questions, glossary terms and practice tasks to ask for, by chapter length."""
-    return max(6, min(20, round(pages * 1.5))), max(5, min(12, pages)), 15, max(3, min(8, round(pages / 2)))
+STUDY_SET_SCALE = {"fewer": 0.6, "standard": 1.0, "more": 1.5}
+
+
+def study_counts(pages: int, size: str = "standard") -> tuple[int, int, int, int]:
+    """How many cards, quiz questions, glossary terms and practice tasks to ask for, by chapter length.
+
+    `size` is the student's choice in Settings > Study: fewer, standard or more.
+    """
+    k = STUDY_SET_SCALE.get(size, 1.0)
+    cards = max(6, min(20, round(pages * 1.5)))
+    quiz = max(5, min(12, pages))
+    practice = max(3, min(8, round(pages / 2)))
+    return max(3, round(cards * k)), max(2, round(quiz * k)), max(5, round(15 * k)), max(1, round(practice * k))
 
 
 def _fit_pages(pages: list[tuple[int, str]], limit: int = STUDY_MAX_CHARS) -> list[tuple[int, str]]:
@@ -525,7 +562,7 @@ def generate_study_set(
     client = _client()
     model = model or config.get_model()
     ct = COURSE_TYPES[course_type(course)]
-    n_cards, n_quiz, n_terms, n_practice = study_counts(len(page_images or pages))
+    n_cards, n_quiz, n_terms, n_practice = study_counts(len(page_images or pages), config.get_study()["set_size"])
     if page_images:
         material: list[types.Part] = []
         for p, png in page_images[:MAX_SCANNED_PAGES]:
@@ -551,7 +588,7 @@ def generate_study_set(
             model=model,
             contents=[types.Content(role="user", parts=material + [types.Part.from_text(text=task)])],
             config=types.GenerateContentConfig(
-                system_instruction=STUDY_SYSTEM.format(book=book_title),
+                system_instruction=STUDY_SYSTEM.format(book=book_title) + preferences(answers=False),
                 temperature=0.4,
                 response_mime_type="application/json",
                 response_schema=StudySet,

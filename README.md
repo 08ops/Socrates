@@ -19,6 +19,17 @@ Groq and a local Qwen model as backups).
   flashcards, quizzes, a glossary and practice tailored to it. Study sessions use spaced repetition, and
   Socrates can mark your practice answers.
 - **Progress.** Reading time, pages read, streaks and cards due, for each book, folder and the whole library.
+- **Settings.** A full page (the gear icon) for everything you can tune:
+  - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.
+  - **Text:** interface text size, the font for chat and notes, chat and notes text size, line spacing.
+  - **Reading:** page style (original, warm, dimmed, dark), zoom, contents panel, side panel width, highlight
+    colour, which notes to use in a folder, read-aloud voice and speed.
+  - **Socrates:** answer length, your level, the language to reply in, chapter summary style.
+  - **AI models:** keys and models for Gemini, Groq and local Qwen.
+  - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.
+  - **About:** the version, and a button that opens your library folder.
+
+  Look, text and reading choices are saved on this computer; the rest is saved with your library.
 
 ## Run it
 
@@ -61,8 +72,8 @@ The version number is `VERSION` in `desktop/socrates_desktop.py`.
 
 ## AI keys
 
-Open **Settings** in the app. Everything there is optional except a Gemini key for AI features; reading,
-highlights, notes and search work without any.
+Open **Settings > AI models** in the app. Everything there is optional except a Gemini key for AI features;
+reading, highlights, notes and search work without any.
 
 - **Gemini** (needed for AI): a free key from <https://aistudio.google.com/apikey>.
 - **Groq** (optional backup for text questions): a free key from <https://console.groq.com/keys>.

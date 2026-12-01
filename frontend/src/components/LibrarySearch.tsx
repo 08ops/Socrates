@@ -52,7 +52,7 @@ export function SearchBox({
 export function Snippet({ text, lines = 3 }: { text: string; lines?: 2 | 3 }) {
   const parts = text.replace(/\s+/g, ' ').split(/\[\[|\]\]/)
   return (
-    <span className={`${lines === 2 ? 'line-clamp-2' : 'line-clamp-3'} font-serif text-[13px] leading-snug`}>
+    <span className={`${lines === 2 ? 'line-clamp-2' : 'line-clamp-3'} font-serif text-[0.8125rem] leading-snug`}>
       {parts.map((p, i) =>
         i % 2 ? (
           <mark key={i} className="rounded-sm bg-[#ffe066] px-0.5 text-ink dark:bg-[#7a6a1f]">
@@ -103,7 +103,7 @@ export function LibraryResults({
 
   return (
     <div>
-      <div className={`text-muted ${compact ? 'px-1 pb-1 text-[11px]' : 'mb-3 text-sm'}`}>
+      <div className={`text-muted ${compact ? 'px-1 pb-1 text-[0.6875rem]' : 'mb-3 text-sm'}`}>
         {result.books.length
           ? `${pages} page${pages === 1 ? '' : 's'} in ${result.books.length} book${result.books.length === 1 ? '' : 's'}`
           : result.best
@@ -117,8 +117,8 @@ export function LibraryResults({
         {books.map((b) => (
           <li key={b.id} className={compact ? '' : 'overflow-hidden rounded-xl border border-line bg-surface'}>
             <div className={`flex items-center gap-3 ${compact ? 'px-1 pb-1' : 'border-b border-line px-4 py-2.5'}`}>
-              {!compact && <Cover book={b} className="h-10 w-[30px] shrink-0 rounded-[3px] ring-1 ring-black/10" />}
-              <span className={`min-w-0 flex-1 truncate font-serif ${compact ? 'text-[13px] font-medium' : 'text-base'}`} title={b.title}>
+              {!compact && <Cover book={b} className="h-10 w-[1.875rem] shrink-0 rounded-[3px] ring-1 ring-black/10" />}
+              <span className={`min-w-0 flex-1 truncate font-serif ${compact ? 'text-[0.8125rem] font-medium' : 'text-base'}`} title={b.title}>
                 {b.id === currentBookId ? `This book · ${b.title}` : b.title}
               </span>
               <span className="shrink-0 text-xs text-muted">
@@ -129,7 +129,7 @@ export function LibraryResults({
               {b.hits.map((h) => (
                 <li key={h.page}>
                   <button onClick={() => onOpen(b.id, h.page)} className={`flex w-full gap-3 text-left hover:bg-sunken ${compact ? 'rounded-md p-2' : 'px-4 py-2.5'}`}>
-                    <span className={`shrink-0 font-semibold text-muted tabular-nums ${compact ? 'w-9 text-[11px]' : 'w-12 pt-px text-xs'}`}>p. {h.page}</span>
+                    <span className={`shrink-0 font-semibold text-muted tabular-nums ${compact ? 'w-9 text-[0.6875rem]' : 'w-12 pt-px text-xs'}`}>p. {h.page}</span>
                     <Snippet text={h.snippet} lines={compact ? 3 : 2} />
                   </button>
                 </li>

@@ -70,12 +70,12 @@ export function BookCard({
           <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
           <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
             {p && p.due > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink shadow">
+              <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink shadow">
                 <Layers size={11} /> {p.due} due
               </span>
             )}
             {!b.has_text && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] text-white">
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[0.6875rem] text-white">
                 <ScanLine size={11} /> scanned
               </span>
             )}
@@ -86,7 +86,7 @@ export function BookCard({
             </div>
           )}
         </div>
-        <div className="mt-2.5 line-clamp-2 font-serif text-[15px] leading-snug" title={b.title}>
+        <div className="mt-2.5 line-clamp-2 font-serif text-[0.9375rem] leading-snug" title={b.title}>
           {b.title}
         </div>
         <div className="mt-0.5 text-xs text-muted">

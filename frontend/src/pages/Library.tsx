@@ -212,7 +212,7 @@ function FolderCard({ folder: f, titles, onDropBook }: { folder: Folder; titles:
             {f.name}
           </span>
           {f.due > 0 && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink">
               <Layers size={11} /> {f.due}
             </span>
           )}

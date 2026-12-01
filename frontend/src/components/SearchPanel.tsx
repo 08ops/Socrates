@@ -47,7 +47,7 @@ export default function SearchPanel({
               aria-checked={scope === s.id}
               onClick={() => setScope(s.id)}
               title={s.label}
-              className={`min-w-0 flex-1 truncate rounded px-1.5 py-1 text-[11px] font-medium transition ${
+              className={`min-w-0 flex-1 truncate rounded px-1.5 py-1 text-[0.6875rem] font-medium transition ${
                 scope === s.id ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
               }`}
             >
@@ -106,14 +106,14 @@ function BookResults({ bookId, q, onJump, onAsk }: { bookId: number; q: string; 
       <div className="mb-2">
         <AskRow q={q} onAsk={onAsk} compact />
       </div>
-      <div className="px-1 pb-1 text-[11px] text-muted">
+      <div className="px-1 pb-1 text-[0.6875rem] text-muted">
         {hits.length ? `${hits.length} page${hits.length === 1 ? '' : 's'}${hits.length === 50 ? ' (first 50)' : ''}` : 'No matches.'}
       </div>
       <ul className="space-y-0.5">
         {hits.map((h) => (
           <li key={h.page}>
             <button onClick={() => onJump(h.page)} className="w-full rounded-md p-2 text-left hover:bg-sunken">
-              <span className="block text-[11px] font-semibold text-muted">p. {h.page}</span>
+              <span className="block text-[0.6875rem] font-semibold text-muted">p. {h.page}</span>
               <Snippet text={h.snippet} />
             </button>
           </li>

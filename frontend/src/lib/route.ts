@@ -1,6 +1,12 @@
 import type { CourseRef } from './api'
 
-/** Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/study, #/study/folder/3 */
+/**
+ * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/study,
+ * #/study/folder/3, #/settings/appearance
+ */
+
+export const SETTINGS_SECTIONS = ['appearance', 'text', 'reading', 'socrates', 'ai', 'study', 'about'] as const
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
 export interface BookOptions {
   page?: number // open at this page instead of where the student left off
@@ -14,9 +20,15 @@ export type Route =
   | { view: 'folder'; id: number }
   | ({ view: 'book'; id: number } & BookOptions)
   | { view: 'study'; course: CourseRef | null } // null: every course
+  | { view: 'settings'; section: SettingsSection }
 
 export function parseRoute(hash = window.location.hash): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?')
+  const settings = path.match(/^\/settings(?:\/(\w+))?/)
+  if (settings) {
+    const section = SETTINGS_SECTIONS.find((s) => s === settings[1]) ?? 'appearance'
+    return { view: 'settings', section }
+  }
   const folder = path.match(/^\/folder\/(\d+)/)
   if (folder) return { view: 'folder', id: Number(folder[1]) }
   const study = path.match(/^\/study(?:\/(folder|book)\/(\d+))?/)
@@ -59,6 +71,30 @@ export const openStudy = (course?: CourseRef) => {
 }
 export const openLibrary = () => {
   window.location.hash = ''
+}
+
+/**
+ * Settings, at a section. Remembers the page it was opened from, so Back returns there. Moving between
+ * sections replaces the history entry instead of adding one, so Back still leaves Settings in one step.
+ */
+export const openSettings = (section?: SettingsSection) => {
+  if (parseRoute().view === 'settings') {
+    if (section) showSettingsSection(section)
+    return
+  }
+  const from = window.location.hash || '#/'
+  window.location.hash = `#/settings${section ? `/${section}` : ''}`
+  window.history.replaceState({ from }, '')
+}
+export const showSettingsSection = (section: SettingsSection) => {
+  window.history.replaceState(window.history.state, '', `#/settings/${section}`)
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
+/** Where Settings was opened from, if it was opened from inside Socrates. */
+export const settingsOpenedFrom = (): string | null => (window.history.state as { from?: string } | null)?.from ?? null
+export const leaveSettings = () => {
+  if (settingsOpenedFrom()) window.history.back()
+  else openLibrary()
 }
 
 /** Drop one-time options (like "ask this") from the address, so reloading doesn't repeat them. */

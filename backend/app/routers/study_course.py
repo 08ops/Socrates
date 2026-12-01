@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from .. import config
 from ..db import get_session
 from ..models import Book, Card, Chapter, Folder, QuizAttempt, QuizQuestion
 from ..services import gemini_service as gem
@@ -26,9 +27,6 @@ from .study import _card_out, _question_out, course_type_for
 router = APIRouter(prefix="/api/study", tags=["study"])
 
 MASTERED_DAYS = 21  # a card whose next review is this far away is known well
-SESSION_CARDS = 15
-SESSION_QUIZ = 4
-SESSION_PRACTICE = 2
 
 
 def _types() -> list[dict]:
@@ -195,6 +193,7 @@ def study_session(
         if not ch or ch.book_id not in ids:
             raise HTTPException(404, "Chapter not found")
     titles = _book_titles(session, ids)
+    sizes = config.get_study()  # a mixed session's size, from Settings > Study
 
     def card_scope(q):
         q = q.where(Card.book_id.in_(ids))  # type: ignore[union-attr]
@@ -209,7 +208,7 @@ def study_session(
 
     cards: list[dict] = []
     if kind in ("mixed", "cards"):
-        due = session.exec(card_scope(select(Card)).where(Card.kind != "practice", Card.due <= now).order_by(Card.due).limit(SESSION_CARDS if kind == "mixed" else 100)).all()
+        due = session.exec(card_scope(select(Card)).where(Card.kind != "practice", Card.due <= now).order_by(Card.due).limit(sizes["session_cards"] if kind == "mixed" else 100)).all()
         cards = [card_item(c, "card") for c in due]
 
     quiz: list[dict] = []
@@ -223,7 +222,7 @@ def study_session(
                 best[key] = max(best.get(key, 0), round(100 * a.score / a.total))
         random.shuffle(qs)
         qs.sort(key=lambda q: best.get((q.book_id, q.chapter_id), -1))
-        limit = SESSION_QUIZ if kind == "mixed" else (len(qs) if chapter_id is not None else 10)
+        limit = sizes["session_quiz"] if kind == "mixed" else (len(qs) if chapter_id is not None else 10)
         quiz = [{"type": "quiz", "question": _question_out(q), "book_title": titles.get(q.book_id, "")} for q in qs[:limit]]
 
     practice: list[dict] = []
@@ -231,7 +230,7 @@ def study_session(
         q = card_scope(select(Card)).where(Card.kind == "practice")
         if kind == "mixed":
             q = q.where(Card.due <= now)
-        rows = session.exec(q.order_by(Card.due).limit(SESSION_PRACTICE if kind == "mixed" else 10)).all()
+        rows = session.exec(q.order_by(Card.due).limit(sizes["session_practice"] if kind == "mixed" else 10)).all()
         practice = [card_item(c, "practice") for c in rows]
 
     items: list[dict] = []

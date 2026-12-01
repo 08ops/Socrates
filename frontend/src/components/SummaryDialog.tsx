@@ -2,6 +2,7 @@ import { Check, Copy, Loader2, NotebookPen, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { streamPost, type Book, type Chapter, type SummaryStyle } from '../lib/api'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { reading } from '../lib/readingPrefs'
 import { markdownToSpeech } from '../lib/speech'
 import ListenButton from './ListenButton'
 import Markdown from './Markdown'
@@ -30,7 +31,7 @@ export default function SummaryDialog({
   onNeedKey: () => void
 }) {
   const toast = useToast()
-  const [style, setStyle] = useState<SummaryStyle>(() => (localStorage.getItem('socrates-summary-style') as SummaryStyle) || 'brief')
+  const [style, setStyle] = useState<SummaryStyle>(reading.summaryStyle)
   const [text, setText] = useState('')
   const [state, setState] = useState<'loading' | 'streaming' | 'done' | 'error'>('loading')
   const [cached, setCached] = useState(false)
@@ -95,7 +96,7 @@ export default function SummaryDialog({
 
   const pickStyle = (s: SummaryStyle) => {
     setStyle(s)
-    localStorage.setItem('socrates-summary-style', s)
+    reading.setSummaryStyle(s)
     run(s)
   }
 

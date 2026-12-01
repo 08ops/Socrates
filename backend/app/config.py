@@ -1,7 +1,7 @@
 """Paths and user settings (Gemini key and model, local Qwen via Ollama).
 
 Settings come from, in order of priority:
-  1. data/settings.json  (written by the in-app Settings dialog)
+  1. data/settings.json  (written by the in-app Settings page)
   2. .env / environment variables (GEMINI_API_KEY, GEMINI_MODEL, GEMINI_DEEP_MODEL,
      GEMINI_BACKUP_MODELS, GROQ_API_KEY, GROQ_MODELS, OLLAMA_URL, OLLAMA_MODEL)
 """
@@ -35,6 +35,17 @@ DEFAULT_BACKUP_MODELS = ["gemini-2.5-flash", "gemini-4-hydrogen"]
 DEFAULT_GROQ_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost": on Windows that tries IPv6 first and is slower
 DEFAULT_LOCAL_MODEL = "qwen3.5:4b"
+
+# How Socrates answers (Settings > Socrates). "" for the level means "let Socrates judge".
+ANSWER_LENGTHS = ("short", "balanced", "detailed")
+LEVELS = ("", "beginner", "intermediate", "advanced")
+MAX_LANGUAGE = 40
+# Study sessions and study sets (Settings > Study): (default, lowest, highest).
+SESSION_SIZES = {"session_cards": (15, 5, 50), "session_quiz": (4, 0, 20), "session_practice": (2, 0, 10)}
+STUDY_SET_SIZES = ("fewer", "standard", "more")
+
+# Set by the desktop app (desktop/socrates_desktop.py); empty when run from source.
+APP_VERSION = os.environ.get("SOCRATES_VERSION", "")
 
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv(DATA_DIR / ".env")  # a .env beside the library also works (handy for the desktop app)
@@ -108,7 +119,40 @@ def get_flag(name: str, default: bool = True) -> bool:
     return default if value is None else bool(value)
 
 
-def save_settings(**values: str | bool | list[str] | None) -> None:
+def _choice(data: dict, name: str, choices: tuple[str, ...], default: str) -> str:
+    value = data.get(name)
+    return value if value in choices else default
+
+
+def _bounded(data: dict, name: str, default: int, lo: int, hi: int) -> int:
+    value = data.get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return default
+    try:
+        return max(lo, min(hi, int(value)))
+    except ValueError:
+        return default
+
+
+def get_tutor() -> dict:
+    """How Socrates answers: answer length, the student's level, and the language to reply in."""
+    data = _read_settings_file()
+    return {
+        "answer_length": _choice(data, "answer_length", ANSWER_LENGTHS, "balanced"),
+        "level": _choice(data, "level", LEVELS, ""),
+        "language": str(data.get("language") or "").strip()[:MAX_LANGUAGE],
+    }
+
+
+def get_study() -> dict:
+    """Study session sizes and how much each new study set holds."""
+    data = _read_settings_file()
+    out: dict = {name: _bounded(data, name, *limits) for name, limits in SESSION_SIZES.items()}
+    out["set_size"] = _choice(data, "set_size", STUDY_SET_SIZES, "standard")
+    return out
+
+
+def save_settings(**values: str | bool | int | list[str] | None) -> None:
     """Save the given settings; None means 'leave unchanged'."""
     data = _read_settings_file()
     for name, value in values.items():

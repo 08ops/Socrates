@@ -271,7 +271,7 @@ function TabButton({ active, onClick, icon, label, count }: { active: boolean; o
     >
       {icon} {label}
       {count !== undefined && (
-        <span className={`rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>{count}</span>
+        <span className={`rounded-full px-1.5 text-[0.6875rem] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>{count}</span>
       )}
     </button>
   )

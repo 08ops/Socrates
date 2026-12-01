@@ -30,6 +30,7 @@ LOG = DATA / "socrates-desktop.log"
 
 # The backend reads these when it's imported.
 os.environ["SOCRATES_DATA_DIR"] = str(DATA)
+os.environ["SOCRATES_VERSION"] = VERSION  # shown in Settings > About
 os.environ.setdefault("SOCRATES_FRONTEND_DIST", str(BUNDLE / "frontend" / "dist"))
 if not FROZEN:
     sys.path.insert(0, str(BUNDLE / "backend"))

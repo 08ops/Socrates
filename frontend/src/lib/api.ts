@@ -154,6 +154,26 @@ export interface Settings {
   backup_models: string[]
   groq: { has_key: boolean; key_hint: string; models: string[] }
   local: LocalStatus
+  tutor: TutorSettings
+  study: StudySettings
+  app: { version: string; data_dir: string }
+}
+
+export type AnswerLength = 'short' | 'balanced' | 'detailed'
+export type Level = '' | 'beginner' | 'intermediate' | 'advanced' // '' lets Socrates judge
+export type StudySetSize = 'fewer' | 'standard' | 'more'
+
+export interface TutorSettings {
+  answer_length: AnswerLength
+  level: Level
+  language: string // '' answers in the student's language
+}
+
+export interface StudySettings {
+  session_cards: number
+  session_quiz: number
+  session_practice: number
+  set_size: StudySetSize
 }
 
 export interface SettingsUpdate {
@@ -164,8 +184,16 @@ export interface SettingsUpdate {
   groq_key?: string
   groq_models?: string[]
   local_model?: string
+  ollama_url?: string
   local_easy?: boolean
   local_fallback?: boolean
+  answer_length?: AnswerLength
+  level?: Level
+  language?: string
+  session_cards?: number
+  session_quiz?: number
+  session_practice?: number
+  set_size?: StudySetSize
 }
 
 /** A course: a folder of books, or one book on its own. */
@@ -415,6 +443,7 @@ export const api = {
 
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
+  openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
   models: () => request<{ name: string; display_name: string }[]>('/api/settings/models'),
   downloadProgress: () => request<ModelDownload>('/api/settings/local/download'),
   startDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'POST' }),

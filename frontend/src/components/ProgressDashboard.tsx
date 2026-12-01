@@ -112,7 +112,7 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
       ) : (
         <div className="flex">
           {/* y-axis */}
-          <div className="relative mr-2 w-7 shrink-0 text-right text-[11px] text-muted tabular-nums" style={{ height: CHART_HEIGHT }} aria-hidden>
+          <div className="relative mr-2 w-7 shrink-0 text-right text-[0.6875rem] text-muted tabular-nums" style={{ height: CHART_HEIGHT }} aria-hidden>
             {ticks.map((t) => (
               <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: y(t) }}>
                 {t}
@@ -137,7 +137,7 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
                       role="listitem"
                       tabIndex={0}
                       aria-label={`${name}: ${Math.round(d.minutes)} minutes, ${d.pages} pages, ${d.reviews} cards reviewed`}
-                      className="relative flex h-full flex-1 items-end justify-center px-[3px] outline-none focus-visible:bg-sunken/60"
+                      className="relative flex h-full flex-1 items-end justify-center px-[0.1875rem] outline-none focus-visible:bg-sunken/60"
                       onPointerEnter={() => setHover(i)}
                       onPointerLeave={() => setHover((v) => (v === i ? null : v))}
                       onFocus={() => setHover(i)}
@@ -167,7 +167,7 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
               </div>
             </div>
             {/* x-axis: every other day, ending on today */}
-            <div className="mt-1 flex text-[11px] text-muted tabular-nums" aria-hidden>
+            <div className="mt-1 flex text-[0.6875rem] text-muted tabular-nums" aria-hidden>
               {days.map((d, i) => (
                 <span key={d.day} className="flex-1 text-center">
                   {i === days.length - 1

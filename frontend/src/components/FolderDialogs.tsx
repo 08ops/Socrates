@@ -122,12 +122,12 @@ export function AddBooksDialog({
                   onClick={() => toggle(b.id)}
                   className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition ${on ? 'bg-accent-soft' : 'hover:bg-sunken'}`}
                 >
-                  <span className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border ${on ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface'}`}>
+                  <span className={`flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded border ${on ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface'}`}>
                     {on && <Check size={12} strokeWidth={3} />}
                   </span>
                   <Cover book={b} className="h-11 w-8 shrink-0 rounded-[3px] ring-1 ring-black/10" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-serif text-[15px]">{b.title}</span>
+                    <span className="block truncate font-serif text-[0.9375rem]">{b.title}</span>
                     <span className="flex items-center gap-1 text-xs text-muted">
                       {b.page_count} pages
                       {b.folder_id && names.has(b.folder_id) && (

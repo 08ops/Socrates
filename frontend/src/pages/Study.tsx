@@ -391,7 +391,7 @@ function BookMaterials({
                     .join(' · ')}
                 </div>
               </div>
-              {ch.due > 0 && <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">{ch.due} due</span>}
+              {ch.due > 0 && <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink">{ch.due} due</span>}
               {ch.questions > 0 && (
                 <button className="btn shrink-0 py-1 text-xs" onClick={() => onQuiz(ch)}>
                   Quiz
@@ -520,7 +520,7 @@ function Glossary({ books, onClose }: { books: { id: number; title: string }[]; 
                       </button>
                     )}
                   </dt>
-                  <dd className="mt-1 text-[15px] text-ink/85">
+                  <dd className="mt-1 text-[0.9375rem] text-ink/85">
                     <Markdown text={t.definition} />
                   </dd>
                 </div>

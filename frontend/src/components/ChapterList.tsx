@@ -90,7 +90,7 @@ export default function ChapterList({
 
         {ranges.length > 0 && (
           <>
-            <div className="px-2 pt-1 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">Your ranges</div>
+            <div className="px-2 pt-1 pb-1 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Your ranges</div>
             <ul className="mb-3">
               {ranges.map((c) => (
                 <Row key={c.id} c={c} currentId={currentId} minLevel={minLevel} onJump={onJump} onSummarize={onSummarize} onDeleteRange={onDeleteRange} />
@@ -133,8 +133,8 @@ function Row({
         style={{ paddingLeft: 8 + (c.manual ? 0 : (c.level - minLevel) * 12) }}
         title={`${c.title} (pages ${c.start_page}–${c.end_page})`}
       >
-        <span className={`line-clamp-2 min-w-0 flex-1 ${c.level - minLevel > 0 && !c.manual ? 'text-[13px]' : ''}`}>{c.title}</span>
-        <span className="shrink-0 text-[11px] text-muted tabular-nums">{c.start_page}</span>
+        <span className={`line-clamp-2 min-w-0 flex-1 ${c.level - minLevel > 0 && !c.manual ? 'text-[0.8125rem]' : ''}`}>{c.title}</span>
+        <span className="shrink-0 text-[0.6875rem] text-muted tabular-nums">{c.start_page}</span>
       </button>
       <div className="absolute top-1 right-1 flex items-center">
         {c.manual && (

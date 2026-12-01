@@ -1,0 +1,689 @@
+import {
+  ArrowLeft,
+  BookOpen,
+  FolderOpen,
+  GraduationCap,
+  Info,
+  KeyRound,
+  Layers,
+  Loader2,
+  Monitor,
+  Moon,
+  Palette,
+  Sun,
+  Type,
+  Volume2,
+  X,
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import AiSettings from '../components/AiSettings'
+import Markdown from '../components/Markdown'
+import { Group, Heading, Row, Segmented, Slider, Stepper, Tiles, Toggle, type Option } from '../components/SettingsControls'
+import { useToast } from '../components/Toast'
+import { api, type AnswerLength, type Level, type Settings, type SettingsUpdate, type StudySetSize, type SummaryStyle } from '../lib/api'
+import {
+  ACCENTS,
+  accentSwatch,
+  CHAT_SIZE,
+  FONTS,
+  isHex,
+  NOTES_SIZE,
+  resetAppearance,
+  setAppearance,
+  TEXT_SIZE,
+  TONES,
+  useAppearance,
+  useDark,
+  type Leading,
+  type Theme,
+} from '../lib/appearance'
+import { HIGHLIGHT_COLORS } from '../lib/highlights'
+import { PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
+import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
+import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
+
+const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
+  { id: 'appearance', label: 'Appearance', icon: <Palette size={16} /> },
+  { id: 'text', label: 'Text', icon: <Type size={16} /> },
+  { id: 'reading', label: 'Reading', icon: <BookOpen size={16} /> },
+  { id: 'socrates', label: 'Socrates', icon: <GraduationCap size={16} /> },
+  { id: 'ai', label: 'AI models', icon: <KeyRound size={16} /> },
+  { id: 'study', label: 'Study', icon: <Layers size={16} /> },
+  { id: 'about', label: 'About', icon: <Info size={16} /> },
+]
+
+/** #/settings/<section>: everything that can be tuned. */
+export default function SettingsPage({ section, onSaved }: { section: SettingsSection; onSaved: (s: Settings) => void }) {
+  const toast = useToast()
+  const [server, setServer] = useState<Settings | null>(null)
+  const [saved, setSaved] = useState(false) // shows "Saved" for a moment after each change
+  const savedTimer = useRef<number | undefined>(undefined)
+  const from = settingsOpenedFrom()
+
+  useEffect(() => {
+    api
+      .settings()
+      .then(setServer)
+      .catch((e: Error) => toast(e.message, 'error'))
+  }, [toast])
+
+  useEffect(() => {
+    document.title = 'Settings · Socrates'
+    return () => {
+      document.title = 'Socrates'
+    }
+  }, [])
+
+  const update = useCallback(
+    (s: Settings) => {
+      setServer(s)
+      onSaved(s)
+    },
+    [onSaved],
+  )
+
+  /** Save settings kept by the server (Socrates and Study) as soon as they change. */
+  const save = useCallback(
+    async (patch: SettingsUpdate) => {
+      try {
+        update(await api.saveSettings(patch))
+        setSaved(true)
+        window.clearTimeout(savedTimer.current)
+        savedTimer.current = window.setTimeout(() => setSaved(false), 1800)
+      } catch (e) {
+        toast((e as Error).message, 'error')
+      }
+    },
+    [toast, update],
+  )
+
+  const loading = (
+    <div className="flex justify-center py-24 text-muted">
+      <Loader2 className="animate-spin" />
+    </div>
+  )
+
+  return (
+    <div className="mx-auto max-w-5xl px-6 pt-8 pb-24">
+      <div className="flex items-center gap-2">
+        {from && (
+          <button className="btn-icon -ml-2" onClick={leaveSettings} title="Back">
+            <ArrowLeft size={19} />
+          </button>
+        )}
+        <h1 className="font-serif text-3xl tracking-tight">Settings</h1>
+      </div>
+
+      <div className="mt-7 grid gap-8 md:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:sticky md:top-20 md:mx-0 md:flex-col md:self-start md:overflow-visible md:px-0" aria-label="Settings">
+          {NAV.map((n) => (
+            <button
+              key={n.id}
+              className={`nav-link shrink-0 text-sm ${section === n.id ? 'active' : ''}`}
+              aria-current={section === n.id ? 'page' : undefined}
+              onClick={() => showSettingsSection(n.id)}
+            >
+              {n.icon} {n.label}
+              {n.id === 'ai' && server && <span className={`ml-auto h-1.5 w-1.5 rounded-full ${server.has_key ? 'bg-emerald-500' : 'bg-amber-500'}`} />}
+            </button>
+          ))}
+        </nav>
+
+        <div className="min-w-0">
+          {section === 'appearance' && <AppearanceSection />}
+          {section === 'text' && <TextSection />}
+          {section === 'reading' && <ReadingSection />}
+          {section === 'socrates' && (server ? <SocratesSection settings={server} save={save} saved={saved} /> : loading)}
+          {section === 'study' && (server ? <StudySection settings={server} save={save} saved={saved} /> : loading)}
+          {section === 'about' && (server ? <AboutSection settings={server} /> : loading)}
+          {/* Kept mounted so typed changes survive a visit to another section. */}
+          {server ? (
+            <div className={section === 'ai' ? '' : 'hidden'}>
+              <Heading title="AI models" />
+              <AiSettings settings={server} onSaved={update} />
+            </div>
+          ) : (
+            section === 'ai' && loading
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// --------------------------------------------------------------------------- Appearance
+const THEMES: Option<Theme>[] = [
+  { id: 'system', label: 'System', icon: <Monitor size={14} /> },
+  { id: 'light', label: 'Light', icon: <Sun size={14} /> },
+  { id: 'dark', label: 'Dark', icon: <Moon size={14} /> },
+]
+
+function AppearanceSection() {
+  const a = useAppearance()
+  const dark = useDark()
+  const custom = isHex(a.accent)
+  return (
+    <>
+      <Heading title="Appearance" onReset={() => resetAppearance(['theme', 'accent', 'tone', 'reduceMotion'])} />
+      <div className="space-y-7">
+        <Group>
+          <Row label="Theme">
+            <Segmented label="Theme" value={a.theme} options={THEMES} onChange={(theme) => setAppearance({ theme })} />
+          </Row>
+          <Row label="Accent colour" stack>
+            <div className="flex flex-wrap items-center gap-2.5" role="radiogroup" aria-label="Accent colour">
+              {ACCENTS.map((c) => (
+                <Swatch key={c.id} color={dark ? c.dark : c.light} label={c.label} selected={a.accent === c.id} onClick={() => setAppearance({ accent: c.id })} />
+              ))}
+              <label
+                className={`relative grid h-8 w-8 cursor-pointer place-items-center rounded-full ring-offset-2 ring-offset-surface transition ${custom ? 'ring-2 ring-ink' : 'hover:scale-110'}`}
+                style={{ background: custom ? accentSwatch(a.accent, dark) : 'conic-gradient(#e5484d, #f5a524, #46a758, #12a594, #3e63dd, #8e4ec6, #e5484d)' }}
+                title="Custom"
+              >
+                <input
+                  type="color"
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  value={custom ? a.accent : ACCENTS[0].light}
+                  onChange={(e) => setAppearance({ accent: e.target.value })}
+                  aria-label="Custom colour"
+                />
+              </label>
+            </div>
+          </Row>
+          <Row label="Background" stack>
+            <Tiles
+              label="Background"
+              value={a.tone}
+              options={TONES}
+              onChange={(tone) => setAppearance({ tone })}
+              render={(tone) => (
+                <div className={`tone-${tone} ${dark ? 'dark' : ''} flex h-20 overflow-hidden rounded-lg border border-line bg-paper`}>
+                  <div className="w-1/3 space-y-1.5 border-r border-line bg-surface p-2">
+                    <div className="h-1.5 w-3/4 rounded-full bg-muted/50" />
+                    <div className="h-1.5 w-1/2 rounded-full bg-muted/30" />
+                    <div className="h-1.5 w-2/3 rounded-full bg-muted/30" />
+                  </div>
+                  <div className="flex-1 space-y-1.5 p-2.5">
+                    <div className="h-2 w-3/4 rounded-full bg-ink/80" />
+                    <div className="h-1.5 w-full rounded-full bg-muted/40" />
+                    <div className="h-1.5 w-5/6 rounded-full bg-muted/40" />
+                    <div className="mt-2 h-3 w-10 rounded bg-accent" />
+                  </div>
+                </div>
+              )}
+            />
+          </Row>
+          <Row label="Reduce motion">
+            <Toggle label="Reduce motion" checked={a.reduceMotion} onChange={(reduceMotion) => setAppearance({ reduceMotion })} />
+          </Row>
+        </Group>
+      </div>
+    </>
+  )
+}
+
+function Swatch({ color, label, selected, onClick }: { color: string; label: string; selected: boolean; onClick: () => void }) {
+  return (
+    <button
+      role="radio"
+      aria-checked={selected}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={`h-8 w-8 rounded-full ring-offset-2 ring-offset-surface transition ${selected ? 'ring-2 ring-ink' : 'hover:scale-110'}`}
+      style={{ background: color }}
+    />
+  )
+}
+
+// --------------------------------------------------------------------------- Text
+const LEADINGS: Option<Leading>[] = [
+  { id: 'compact', label: 'Compact' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'relaxed', label: 'Relaxed' },
+]
+
+const SAMPLE_ANSWER = `**Osmosis** is the movement of water through a partially permeable membrane, from a dilute solution to a more concentrated one (p. 42).
+
+- It needs no energy from the cell
+- It stops when both sides are equally concentrated`
+
+function TextSection() {
+  const a = useAppearance()
+  return (
+    <>
+      <Heading title="Text" onReset={() => resetAppearance(['textSize', 'chatSize', 'notesSize', 'font', 'leading'])} />
+      <div className="space-y-7">
+        <Group>
+          <Row label="Text size">
+            <Slider label="Text size" {...TEXT_SIZE} value={a.textSize} format={(v) => `${v}%`} onRelease={(textSize) => setAppearance({ textSize })} />
+          </Row>
+          <Row label="Chat and notes font" stack>
+            <Tiles
+              label="Chat and notes font"
+              value={a.font}
+              options={FONTS}
+              onChange={(font) => setAppearance({ font })}
+              render={(id) => (
+                <div className="grid h-16 place-items-center rounded-lg bg-paper text-3xl" style={{ fontFamily: FONTS.find((f) => f.id === id)?.css }}>
+                  Aa
+                </div>
+              )}
+            />
+          </Row>
+          <Row label="Chat text size">
+            <Slider label="Chat text size" {...CHAT_SIZE} value={a.chatSize} format={(v) => `${v} px`} onChange={(chatSize) => setAppearance({ chatSize })} />
+          </Row>
+          <Row label="Notes text size">
+            <Slider label="Notes text size" {...NOTES_SIZE} value={a.notesSize} format={(v) => `${v} px`} onChange={(notesSize) => setAppearance({ notesSize })} />
+          </Row>
+          <Row label="Line spacing">
+            <Segmented label="Line spacing" value={a.leading} options={LEADINGS} onChange={(leading) => setAppearance({ leading })} />
+          </Row>
+        </Group>
+
+        <Group title="Preview">
+          <div className="grid divide-line sm:grid-cols-2 sm:divide-x">
+            <div className="space-y-3 p-5">
+              <div className="chat-text ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2">What is osmosis?</div>
+              <Markdown text={SAMPLE_ANSWER} />
+            </div>
+            <div className="notebook-editor border-t border-line sm:border-t-0">
+              <div className="ProseMirror" style={{ paddingBottom: '1.25rem', minHeight: 0 }}>
+                <h3>Cell transport</h3>
+                <p>
+                  Water moves by <strong>osmosis</strong>; small molecules spread out by <em>diffusion</em>.
+                </p>
+                <blockquote>
+                  <p>Active transport moves substances against a concentration gradient.</p>
+                </blockquote>
+              </div>
+            </div>
+          </div>
+        </Group>
+      </div>
+    </>
+  )
+}
+
+// --------------------------------------------------------------------------- Reading
+function ReadingSection() {
+  // Read once, and again after Reset.
+  const [version, setVersion] = useState(0)
+  return <ReadingRows key={version} onReset={() => setVersion((v) => v + 1)} />
+}
+
+function ReadingRows({ onReset }: { onReset: () => void }) {
+  const [pages, setPages] = useState(reading.pages)
+  const [zoom, setZoom] = useState(reading.zoom)
+  const [outline, setOutline] = useState(reading.outline)
+  const [width, setWidth] = useState(reading.panelWidth)
+  const [color, setColor] = useState(reading.highlightColor)
+  const [notes, setNotes] = useState(reading.notesTarget)
+
+  return (
+    <>
+      <Heading
+        title="Reading"
+        onReset={() => {
+          reading.reset()
+          onReset()
+        }}
+      />
+      <div className="space-y-7">
+        <Group>
+          <Row label="Pages" stack>
+            <Tiles<PageStyle>
+              label="Pages"
+              value={pages}
+              options={PAGE_STYLES}
+              onChange={(p) => {
+                setPages(p)
+                reading.setPages(p)
+              }}
+              render={(id) => (
+                <div className={`pages-${id} grid h-20 place-items-center rounded-lg bg-pdfbg`}>
+                  <div className="page-filter relative h-16 w-12 space-y-1 overflow-hidden rounded-sm bg-white p-1.5 shadow-sm">
+                    <div className="h-1 w-3/4 rounded-full bg-[#222]" />
+                    <div className="h-0.5 w-full rounded-full bg-[#666]" />
+                    <div className="h-0.5 w-full rounded-full bg-[#666]" />
+                    <div className="h-3 w-full rounded-sm bg-[#7aa7e0]" />
+                    <div className="h-0.5 w-5/6 rounded-full bg-[#666]" />
+                    <div className="h-0.5 w-full rounded-full bg-[#666]" />
+                  </div>
+                </div>
+              )}
+            />
+          </Row>
+          <Row label="Zoom" htmlFor="zoom">
+            <select
+              id="zoom"
+              className="input w-32 py-1.5"
+              value={zoom}
+              onChange={(e) => {
+                const z = Number(e.target.value)
+                setZoom(z)
+                reading.setZoom(z)
+              }}
+            >
+              {ZOOMS.map((z) => (
+                <option key={z} value={z}>
+                  {Math.round(z * 100)}%
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label="Contents panel">
+            <Toggle
+              label="Contents panel"
+              checked={outline}
+              onChange={(v) => {
+                setOutline(v)
+                reading.setOutline(v)
+              }}
+            />
+          </Row>
+          <Row label="Side panel width">
+            <Slider
+              label="Side panel width"
+              min={PANEL_WIDTH.min}
+              max={PANEL_WIDTH.max}
+              step={10}
+              value={width}
+              format={(v) => `${v} px`}
+              onChange={(w) => {
+                setWidth(w)
+                reading.setPanelWidth(w)
+              }}
+            />
+          </Row>
+          <Row label="Highlight colour">
+            <div className="flex items-center gap-2.5" role="radiogroup" aria-label="Highlight colour">
+              {HIGHLIGHT_COLORS.map((c) => (
+                <Swatch
+                  key={c.id}
+                  color={c.css}
+                  label={c.label}
+                  selected={color === c.id}
+                  onClick={() => {
+                    setColor(c.id)
+                    reading.setHighlightColor(c.id)
+                  }}
+                />
+              ))}
+            </div>
+          </Row>
+          <Row label="Notes in a folder">
+            <Segmented
+              label="Notes in a folder"
+              value={notes}
+              options={[
+                { id: 'book', label: 'This book' },
+                { id: 'folder', label: 'Shared' },
+              ]}
+              onChange={(t) => {
+                setNotes(t)
+                reading.setNotesTarget(t)
+              }}
+            />
+          </Row>
+        </Group>
+
+        <Group title="Read aloud">{speechSupported ? <ReadAloud /> : <p className="px-5 py-3.5 text-sm text-muted">This browser can't read aloud.</p>}</Group>
+      </div>
+    </>
+  )
+}
+
+/** Voice and speed for reading aloud. */
+function ReadAloud() {
+  const [voiceList, setVoiceList] = useState<SpeechSynthesisVoice[]>(listVoices)
+  const [voice, setVoice] = useState(() => speechSettings().voice)
+  const [rate, setRate] = useState(() => speechSettings().rate)
+
+  // Browsers load their voices a moment after the page.
+  useEffect(() => {
+    const load = () => setVoiceList(listVoices())
+    window.speechSynthesis.addEventListener('voiceschanged', load)
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', load)
+  }, [])
+
+  const update = (next: { voice?: string; rate?: number }) => {
+    const s = { voice: next.voice ?? voice, rate: next.rate ?? rate }
+    setVoice(s.voice)
+    setRate(s.rate)
+    saveSpeechSettings(s)
+  }
+
+  return (
+    <>
+      <Row label="Voice" htmlFor="voice">
+        <div className="flex w-full max-w-md items-center gap-2">
+          <select id="voice" className="input min-w-0 flex-1 py-1.5" value={voice} onChange={(e) => update({ voice: e.target.value })}>
+            <option value="">System default</option>
+            {voiceList.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+          <button className="btn shrink-0" onClick={() => speak('settings-test', 'This is how Socrates will read your book to you.')}>
+            <Volume2 size={14} /> Test
+          </button>
+        </div>
+      </Row>
+      <Row label="Speed">
+        <Slider label="Speed" min={0.6} max={1.8} step={0.1} value={rate} format={(v) => `${v.toFixed(1)}×`} onChange={(r) => update({ rate: r })} />
+      </Row>
+    </>
+  )
+}
+
+// --------------------------------------------------------------------------- Socrates
+const LENGTHS: Option<AnswerLength>[] = [
+  { id: 'short', label: 'Short' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'detailed', label: 'Detailed' },
+]
+const LEVELS: Option<Level>[] = [
+  { id: '', label: 'Auto' },
+  { id: 'beginner', label: 'Beginner' },
+  { id: 'intermediate', label: 'Intermediate' },
+  { id: 'advanced', label: 'Advanced' },
+]
+const SUMMARIES: Option<SummaryStyle>[] = [
+  { id: 'brief', label: 'Brief' },
+  { id: 'detailed', label: 'Detailed' },
+  { id: 'keypoints', label: 'Key points' },
+]
+const LANGUAGES = [
+  'English',
+  'French',
+  'Spanish',
+  'Portuguese',
+  'German',
+  'Italian',
+  'Dutch',
+  'Arabic',
+  'Hindi',
+  'Chinese',
+  'Japanese',
+  'Korean',
+  'Russian',
+  'Turkish',
+  'Swahili',
+  'Hausa',
+  'Yoruba',
+  'Igbo',
+  'Twi',
+  'Amharic',
+  'Zulu',
+]
+
+interface ServerSection {
+  settings: Settings
+  save: (patch: SettingsUpdate) => Promise<void>
+  saved: boolean
+}
+
+function SocratesSection({ settings, save, saved }: ServerSection) {
+  // Shown straight away; the server's copy follows.
+  const [t, setT] = useState(settings.tutor)
+  const pick = (patch: Partial<typeof t>) => {
+    setT((old) => ({ ...old, ...patch }))
+    save(patch)
+  }
+  const [language, setLanguage] = useState(t.language)
+  const [summary, setSummary] = useState(reading.summaryStyle)
+  const saveLanguage = (value: string) => {
+    const v = value.trim()
+    setLanguage(v)
+    if (v !== t.language) pick({ language: v })
+  }
+  return (
+    <>
+      <Heading title="Socrates" saved={saved} />
+      <div className="space-y-7">
+        <Group>
+          <Row label="Answer length">
+            <Segmented label="Answer length" value={t.answer_length} options={LENGTHS} onChange={(answer_length) => pick({ answer_length })} />
+          </Row>
+          <Row label="Level">
+            <Segmented label="Level" value={t.level} options={LEVELS} onChange={(level) => pick({ level })} />
+          </Row>
+          <Row label="Reply language" htmlFor="language">
+            <div className="flex w-full max-w-60 items-center gap-1">
+              <input
+                id="language"
+                className="input py-1.5"
+                list="socrates-languages"
+                placeholder="Auto"
+                maxLength={40}
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                onBlur={(e) => saveLanguage(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              />
+              {language && (
+                <button className="btn-icon" onClick={() => saveLanguage('')} title="Clear">
+                  <X size={15} />
+                </button>
+              )}
+              <datalist id="socrates-languages">
+                {LANGUAGES.map((l) => (
+                  <option key={l} value={l} />
+                ))}
+              </datalist>
+            </div>
+          </Row>
+          <Row label="Chapter summaries">
+            <Segmented
+              label="Chapter summaries"
+              value={summary}
+              options={SUMMARIES}
+              onChange={(s) => {
+                setSummary(s)
+                reading.setSummaryStyle(s)
+              }}
+            />
+          </Row>
+        </Group>
+      </div>
+    </>
+  )
+}
+
+// --------------------------------------------------------------------------- Study
+const SET_SIZES: Option<StudySetSize>[] = [
+  { id: 'fewer', label: 'Fewer' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'more', label: 'More' },
+]
+type SessionKey = 'session_cards' | 'session_quiz' | 'session_practice'
+const SESSION_ROWS: { key: SessionKey; label: string; min: number; max: number }[] = [
+  { key: 'session_cards', label: 'Flashcards', min: 5, max: 50 },
+  { key: 'session_quiz', label: 'Quiz questions', min: 0, max: 20 },
+  { key: 'session_practice', label: 'Practice tasks', min: 0, max: 10 },
+]
+
+function StudySection({ settings, save, saved }: ServerSection) {
+  // Numbers change on every click, so they're saved once the clicking stops. The ref holds the latest
+  // numbers, so quick clicks each count even before the page has redrawn.
+  const [sizes, setSizes] = useState(settings.study)
+  const latest = useRef(settings.study)
+  const [setSize, setSetSize] = useState(settings.study.set_size)
+  const timer = useRef<number | undefined>(undefined)
+  const pending = useRef<SettingsUpdate>({})
+  const step = (row: (typeof SESSION_ROWS)[number], delta: number) => {
+    const value = Math.max(row.min, Math.min(row.max, latest.current[row.key] + delta))
+    latest.current = { ...latest.current, [row.key]: value }
+    setSizes(latest.current)
+    pending.current = { ...pending.current, [row.key]: value }
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      save(pending.current)
+      pending.current = {}
+    }, 600)
+  }
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+      if (Object.keys(pending.current).length) save(pending.current)
+    },
+    [save],
+  )
+
+  return (
+    <>
+      <Heading title="Study" saved={saved} />
+      <div className="space-y-7">
+        <Group title="Each session">
+          {SESSION_ROWS.map((r) => (
+            <Row key={r.key} label={r.label}>
+              <Stepper label={r.label} min={r.min} max={r.max} value={sizes[r.key]} onStep={(d) => step(r, d)} />
+            </Row>
+          ))}
+        </Group>
+        <Group title="New study sets">
+          <Row label="Per chapter">
+            <Segmented
+              label="Study set size"
+              value={setSize}
+              options={SET_SIZES}
+              onChange={(set_size) => {
+                setSetSize(set_size)
+                save({ set_size })
+              }}
+            />
+          </Row>
+        </Group>
+      </div>
+    </>
+  )
+}
+
+// --------------------------------------------------------------------------- About
+function AboutSection({ settings }: { settings: Settings }) {
+  const toast = useToast()
+  const open = () => api.openDataFolder().catch((e: Error) => toast(e.message, 'error'))
+  return (
+    <>
+      <Heading title="About" />
+      <Group>
+        <Row label="Version">
+          <span className="text-sm text-muted tabular-nums">{settings.app.version ? `Socrates ${settings.app.version}` : 'Socrates (from source)'}</span>
+        </Row>
+        <Row label="Library folder" stack>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-2 font-mono text-xs select-all" title={settings.app.data_dir}>
+              {settings.app.data_dir}
+            </code>
+            <button className="btn shrink-0" onClick={open}>
+              <FolderOpen size={14} /> Open
+            </button>
+          </div>
+        </Row>
+      </Group>
+    </>
+  )
+}

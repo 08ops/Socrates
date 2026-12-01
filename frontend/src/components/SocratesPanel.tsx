@@ -304,7 +304,7 @@ export default function SocratesPanel({
                     </button>
                     <CopyButton text={m.content} />
                     <ListenButton id={`msg-${m.id}`} text={() => markdownToSpeech(m.content)} />
-                    {m.provider && <span className="ml-auto truncate pl-2 text-[11px] text-muted">{m.provider}</span>}
+                    {m.provider && <span className="ml-auto truncate pl-2 text-[0.6875rem] text-muted">{m.provider}</span>}
                   </div>
                 </div>
               ),
@@ -344,7 +344,7 @@ export default function SocratesPanel({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(c)}
                 >
-                  <span className="shrink-0 font-mono text-[13px] font-medium text-accent">/{c.name}</span>
+                  <span className="shrink-0 font-mono text-[0.8125rem] font-medium text-accent">/{c.name}</span>
                   {c.arg && <span className="shrink-0 font-mono text-xs text-muted">{c.arg.required ? `<${c.arg.label}>` : `[${c.arg.label}]`}</span>}
                   <span className="ml-auto truncate pl-2 text-xs text-muted">{c.does}</span>
                 </button>
@@ -413,15 +413,15 @@ export default function SocratesPanel({
             }}
             rows={1}
             placeholder={session ? 'Your answer…' : attachment ? 'Ask about this, or type /' : `Ask about page ${page}, or type /`}
-            className="input max-h-40 min-h-[38px] resize-none py-2"
+            className="input max-h-40 min-h-[2.375rem] resize-none py-2"
             aria-label="Message Socrates"
           />
           {busy ? (
-            <button className="btn-primary h-[38px]" onClick={() => abort.current?.abort()} title="Stop">
+            <button className="btn-primary h-[2.375rem]" onClick={() => abort.current?.abort()} title="Stop">
               <Square size={14} />
             </button>
           ) : (
-            <button className="btn-primary h-[38px]" onClick={submit} disabled={!canSend} title="Send (Enter)">
+            <button className="btn-primary h-[2.375rem]" onClick={submit} disabled={!canSend} title="Send (Enter)">
               <SendHorizonal size={15} />
             </button>
           )}
@@ -454,7 +454,7 @@ function Answer({
             <li key={s.tag} className="flex items-baseline gap-1.5">
               <BookOpen size={12} className="shrink-0 translate-y-0.5 text-muted" />
               <span className="min-w-0">
-                <span className="font-serif text-[13px] text-ink">{s.title}</span>
+                <span className="font-serif text-[0.8125rem] text-ink">{s.title}</span>
                 {s.pages.map((p) => (
                   <button key={p} className="ml-1.5 font-medium text-accent tabular-nums hover:underline" onClick={() => onSource(s.book_id, p)}>
                     p. {p}
@@ -476,7 +476,7 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
   const command = reply ? null : COMMAND_OF[mode]
   const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
   return (
-    <div className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-sm">
+    <div className="chat-text ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2">
       {(command || showPage) && (
         <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
           {command && <span className="font-mono font-medium text-accent">/{command}</span>}

@@ -201,14 +201,14 @@ function CardStep({ card, source, onGrade }: { card: StudyCard; source: string; 
       <div className="mt-6">
         {!shown ? (
           <button className="btn-primary w-full justify-center py-3 text-base" onClick={() => setShown(true)}>
-            Show answer <kbd className="ml-1 rounded bg-white/20 px-1.5 text-[11px]">Space</kbd>
+            Show answer <kbd className="ml-1 rounded bg-white/20 px-1.5 text-[0.6875rem]">Space</kbd>
           </button>
         ) : (
           <div className="grid grid-cols-4 gap-2">
             {GRADES.map((g, i) => (
               <button key={g.label} className={`btn flex-col gap-0 py-2.5 ${g.cls}`} onClick={() => onGrade(i)} title={`Press ${i + 1}`}>
                 <span className="text-sm">{g.label}</span>
-                <span className="text-[11px] font-normal text-muted">{card.previews[i]}</span>
+                <span className="text-[0.6875rem] font-normal text-muted">{card.previews[i]}</span>
               </button>
             ))}
           </div>
@@ -279,7 +279,7 @@ function QuizStep({ q, source, onAnswer, onNext }: { q: QuizQuestion; source: st
               onClick={() => pick(k)}
               disabled={picked !== null}
             >
-              <kbd className="mt-0.5 shrink-0 rounded border border-line px-1.5 text-[11px] text-muted">{i + 1}</kbd>
+              <kbd className="mt-0.5 shrink-0 rounded border border-line px-1.5 text-[0.6875rem] text-muted">{i + 1}</kbd>
               <span className="min-w-0 flex-1">
                 <Markdown text={q.options[k]} />
               </span>
@@ -297,7 +297,7 @@ function QuizStep({ q, source, onAnswer, onNext }: { q: QuizQuestion; source: st
             </div>
           )}
           <button className="btn-primary mt-6 w-full justify-center py-3 text-base" onClick={onNext}>
-            Next <kbd className="ml-1 rounded bg-white/20 px-1.5 text-[11px]">Enter</kbd>
+            Next <kbd className="ml-1 rounded bg-white/20 px-1.5 text-[0.6875rem]">Enter</kbd>
           </button>
         </>
       )}
@@ -346,7 +346,7 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
         <Markdown text={card.front} />
       </div>
       <textarea
-        className="input mt-4 min-h-36 resize-y p-4 text-[15px] leading-relaxed"
+        className="input mt-4 min-h-36 resize-y p-4 text-[0.9375rem] leading-relaxed"
         placeholder="Your answer"
         value={attempt}
         onChange={(e) => setAttempt(e.target.value)}
