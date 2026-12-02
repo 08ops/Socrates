@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -24,13 +25,18 @@ MUTEX_NAME = "Socrates.Desktop.SingleInstance"  # also in installer.iss (AppMute
 
 FROZEN = getattr(sys, "frozen", False)
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+EXE = Path(sys.executable)
+# The installer leaves its uninstaller beside Socrates.exe; the portable zip doesn't. Only an installed copy
+# updates itself (the zip can be anywhere, even somewhere read-only).
+INSTALL_KIND = "source" if not FROZEN else "installer" if (EXE.parent / "unins000.exe").exists() else "portable"
 DATA = Path(os.environ.get("SOCRATES_DATA_DIR") or Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME)
 DATA.mkdir(parents=True, exist_ok=True)
 LOG = DATA / "socrates-desktop.log"
 
 # The backend reads these when it's imported.
 os.environ["SOCRATES_DATA_DIR"] = str(DATA)
-os.environ["SOCRATES_VERSION"] = VERSION  # shown in Settings > About
+os.environ["SOCRATES_VERSION"] = VERSION  # shown in Settings, and compared with new releases
+os.environ["SOCRATES_INSTALL_KIND"] = INSTALL_KIND
 os.environ.setdefault("SOCRATES_FRONTEND_DIST", str(BUNDLE / "frontend" / "dist"))
 if not FROZEN:
     sys.path.insert(0, str(BUNDLE / "backend"))
@@ -110,9 +116,63 @@ class Api:
         return write_file(path, data_b64)
 
 
+    def install_update(self) -> str | None:
+        """Close Socrates, run the downloaded update, and open Socrates again. Returns a problem, or None."""
+        import webview
+
+        from app.services import updates
+
+        if INSTALL_KIND != "installer":
+            return "Only the installed version of Socrates can update itself."
+        installer = updates.ready_installer()
+        if installer is None:
+            return "The update isn't fully downloaded yet."
+        try:
+            launch_installer(installer)
+        except OSError as exc:
+            return f"Couldn't start the update: {exc}"
+        # Close after this call has returned to the page.
+        threading.Timer(0.4, lambda: webview.windows[0].destroy()).start()
+        return None
+
+
 def write_file(path: str, data_b64: str) -> str:
     Path(path).write_bytes(base64.b64decode(data_b64))
     return path
+
+
+def _ps_quote(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def updater_script(pid: int, installer: Path, app: Path) -> str:
+    """PowerShell that waits for this Socrates to close, runs the installer, then opens Socrates again.
+
+    /SILENT shows the installer's progress but asks nothing. Socrates reopens even if the update failed, so
+    the student is never left without it.
+    """
+    return (
+        f"Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue; "
+        f"Start-Process -FilePath {_ps_quote(installer)} -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL' -Wait; "
+        f"Start-Process -FilePath {_ps_quote(app)}"
+    )
+
+
+def launch_installer(installer: Path, app: Path = EXE, pid: int | None = None) -> subprocess.Popen:
+    """Start the updater in its own process, so it keeps going after Socrates closes."""
+    script = updater_script(pid if pid is not None else os.getpid(), installer, app)
+    powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    # A hidden console of its own (PowerShell does nothing when fully detached), in its own process group so
+    # closing Socrates doesn't stop it.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    return subprocess.Popen(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()],
+        creationflags=flags,
+        close_fds=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def main() -> None:

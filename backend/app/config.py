@@ -46,6 +46,8 @@ STUDY_SET_SIZES = ("fewer", "standard", "more")
 
 # Set by the desktop app (desktop/socrates_desktop.py); empty when run from source.
 APP_VERSION = os.environ.get("SOCRATES_VERSION", "")
+# How this copy was installed: "installer" (it can update itself), "portable" (the zip), or "source" (start.py).
+INSTALL_KIND = os.environ.get("SOCRATES_INSTALL_KIND", "source")
 
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv(DATA_DIR / ".env")  # a .env beside the library also works (handy for the desktop app)
@@ -114,7 +116,8 @@ def get_local_model() -> str:
 
 
 def get_flag(name: str, default: bool = True) -> bool:
-    """On/off settings: local_easy (Qwen does Define/Simplify), local_fallback (Qwen steps in at Gemini's limit)."""
+    """On/off settings: local_easy (Qwen does Define/Simplify), local_fallback (Qwen steps in at Gemini's limit),
+    auto_update (check for and download updates by itself)."""
     value = _read_settings_file().get(name)
     return default if value is None else bool(value)
 

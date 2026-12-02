@@ -27,6 +27,8 @@ Groq and a local Qwen model as backups).
   - **Socrates:** answer length, your level, the language to reply in, chapter summary style.
   - **AI models:** keys and models for Gemini, Groq and local Qwen.
   - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.
+  - **Updates:** the installed app finds new versions, downloads them in the background and installs them with
+    **Restart and update** (see "Releasing an update" below).
   - **About:** the version, and a button that opens your library folder.
 
   Look, text and reading choices are saved on this computer; the rest is saved with your library.
@@ -69,6 +71,22 @@ python desktop/build.py --no-installer   # just desktop/dist/Socrates/Socrates.e
 ```
 
 The version number is `VERSION` in `desktop/socrates_desktop.py`.
+
+### Releasing an update
+
+Installed copies check this repository's GitHub Releases when they start (at most every six hours) and from
+**Settings > Updates > Check now**. When there's a newer version, they download the installer in the background
+(resuming after a lost connection, and checking it against the size and SHA-256 GitHub lists), then offer
+**Restart and update**: Socrates closes, the installer runs, and Socrates opens again on the new version.
+Libraries are never touched. The portable zip and `start.py` only point to the download page.
+
+1. Raise `VERSION` in `desktop/socrates_desktop.py` (for example `1.0.0` to `1.0.1` for fixes, `1.1.0` for new features).
+2. Build: `python desktop/build.py --python backend/.venv/Scripts/python.exe`.
+3. On GitHub, **Releases > Draft a new release**. Tag it with the same version and a `v` (`v1.0.1`), write what's new
+   (people see it in Settings > Updates), attach `desktop/dist/Socrates-Setup-1.0.1.exe`, and **Publish**.
+
+The repository has to be public for others to download releases. Drafts and pre-releases are ignored, so a
+release can be prepared before anyone gets it.
 
 ## AI keys
 

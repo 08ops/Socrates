@@ -4,6 +4,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
 import { bookHash, openLibrary, openSettings, openStudy, parseRoute } from './lib/route'
+import { useUpdates } from './lib/updates'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
 import Reader from './pages/Reader'
@@ -14,6 +15,7 @@ export default function App() {
   const [route, setRoute] = useState(() => parseRoute())
   const [settings, setSettings] = useState<Settings | null>(null)
   const dark = useDark()
+  const updates = useUpdates()
 
   useEffect(() => {
     const onHash = () => setRoute(parseRoute())
@@ -58,8 +60,13 @@ export default function App() {
             <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
-            <button className={`btn-icon ${route.view === 'settings' ? 'active' : ''}`} onClick={showSettings} title="Settings">
+            <button
+              className={`btn-icon relative ${route.view === 'settings' ? 'active' : ''}`}
+              onClick={() => (updates?.available && route.view !== 'settings' ? openSettings('updates') : showSettings())}
+              title={updates?.available ? 'Update available' : 'Settings'}
+            >
               <SettingsIcon size={17} />
+              {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-paper" />}
             </button>
           </div>
         </div>

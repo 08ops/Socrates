@@ -41,6 +41,7 @@ import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { escapeHtml } from '../lib/markdown'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
+import { useUpdates } from '../lib/updates'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
@@ -74,6 +75,7 @@ export default function Reader({
   onOpenSettings: () => void
 }) {
   const toast = useToast()
+  const updates = useUpdates()
   const viewer = useRef<PdfViewerHandle>(null)
   const bookNotes = useRef<NotebookHandle>(null)
   const folderNotes = useRef<NotebookHandle>(null)
@@ -495,8 +497,13 @@ export default function Reader({
         <button className="btn-icon" onClick={onToggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
           {dark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
-        <button className="btn-icon" onClick={onOpenSettings} title="Settings">
+        <button
+          className="btn-icon relative"
+          onClick={() => (updates?.available ? openSettings('updates') : onOpenSettings())}
+          title={updates?.available ? 'Update available' : 'Settings'}
+        >
           <SettingsIcon size={16} />
+          {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" />}
         </button>
         <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title="Socrates, notes and study">
           <PanelRight size={17} />

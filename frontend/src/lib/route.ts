@@ -5,7 +5,7 @@ import type { CourseRef } from './api'
  * #/study/folder/3, #/settings/appearance
  */
 
-export const SETTINGS_SECTIONS = ['appearance', 'text', 'reading', 'socrates', 'ai', 'study', 'about'] as const
+export const SETTINGS_SECTIONS = ['appearance', 'text', 'reading', 'socrates', 'ai', 'study', 'updates', 'about'] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
 export interface BookOptions {

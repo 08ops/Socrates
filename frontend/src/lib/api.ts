@@ -194,6 +194,20 @@ export interface SettingsUpdate {
   session_quiz?: number
   session_practice?: number
   set_size?: StudySetSize
+  auto_update?: boolean
+}
+
+/** Settings > Updates (backend/app/services/updates.py). */
+export interface UpdateStatus {
+  current: string // '' when run from source
+  kind: 'installer' | 'portable' | 'source'
+  checking: boolean
+  checked_at: number // seconds since 1970; 0 = not yet
+  error: string
+  latest: { version: string; notes: string; published_at: string; url: string; size: number } | null
+  available: boolean
+  download: { running: boolean; done_bytes: number; total_bytes: number; speed: number; error: string; ready: boolean }
+  auto: boolean
 }
 
 /** A course: a folder of books, or one book on its own. */
@@ -444,6 +458,9 @@ export const api = {
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
   openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
+  updates: () => request<UpdateStatus>('/api/updates'),
+  checkUpdates: () => request<UpdateStatus>('/api/updates/check', { method: 'POST' }),
+  downloadUpdate: () => request<UpdateStatus>('/api/updates/download', { method: 'POST' }),
   models: () => request<{ name: string; display_name: string }[]>('/api/settings/models'),
   downloadProgress: () => request<ModelDownload>('/api/settings/local/download'),
   startDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'POST' }),

@@ -58,6 +58,7 @@ class SettingsIn(BaseModel):
     ollama_url: str | None = None
     local_easy: bool | None = None
     local_fallback: bool | None = None
+    auto_update: bool | None = None  # check for and download updates by itself
     answer_length: Literal["short", "balanced", "detailed"] | None = None
     level: Literal["", "beginner", "intermediate", "advanced"] | None = None
     language: str | None = Field(None, max_length=config.MAX_LANGUAGE)

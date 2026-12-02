@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
+  ArrowUpCircle,
   BookOpen,
+  ExternalLink,
   FolderOpen,
   GraduationCap,
   Info,
@@ -40,6 +42,7 @@ import {
 import { HIGHLIGHT_COLORS } from '../lib/highlights'
 import { PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
+import { checkForUpdates, downloadUpdate, installUpdate, refreshUpdates, useUpdates } from '../lib/updates'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 
 const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
@@ -49,6 +52,7 @@ const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'socrates', label: 'Socrates', icon: <GraduationCap size={16} /> },
   { id: 'ai', label: 'AI models', icon: <KeyRound size={16} /> },
   { id: 'study', label: 'Study', icon: <Layers size={16} /> },
+  { id: 'updates', label: 'Updates', icon: <ArrowUpCircle size={16} /> },
   { id: 'about', label: 'About', icon: <Info size={16} /> },
 ]
 
@@ -56,6 +60,7 @@ const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
 export default function SettingsPage({ section, onSaved }: { section: SettingsSection; onSaved: (s: Settings) => void }) {
   const toast = useToast()
   const [server, setServer] = useState<Settings | null>(null)
+  const updates = useUpdates()
   const [saved, setSaved] = useState(false) // shows "Saved" for a moment after each change
   const savedTimer = useRef<number | undefined>(undefined)
   const from = settingsOpenedFrom()
@@ -125,6 +130,7 @@ export default function SettingsPage({ section, onSaved }: { section: SettingsSe
             >
               {n.icon} {n.label}
               {n.id === 'ai' && server && <span className={`ml-auto h-1.5 w-1.5 rounded-full ${server.has_key ? 'bg-emerald-500' : 'bg-amber-500'}`} />}
+              {n.id === 'updates' && updates?.available && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}
             </button>
           ))}
         </nav>
@@ -135,6 +141,7 @@ export default function SettingsPage({ section, onSaved }: { section: SettingsSe
           {section === 'reading' && <ReadingSection />}
           {section === 'socrates' && (server ? <SocratesSection settings={server} save={save} saved={saved} /> : loading)}
           {section === 'study' && (server ? <StudySection settings={server} save={save} saved={saved} /> : loading)}
+          {section === 'updates' && (server ? <UpdatesSection save={save} saved={saved} /> : loading)}
           {section === 'about' && (server ? <AboutSection settings={server} /> : loading)}
           {/* Kept mounted so typed changes survive a visit to another section. */}
           {server ? (
@@ -657,6 +664,134 @@ function StudySection({ settings, save, saved }: ServerSection) {
             />
           </Row>
         </Group>
+      </div>
+    </>
+  )
+}
+
+// --------------------------------------------------------------------------- Updates
+const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`
+
+function ago(seconds: number) {
+  const mins = Math.round((Date.now() / 1000 - seconds) / 60)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const hours = Math.round(mins / 60)
+  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`
+}
+
+function UpdatesSection({ save, saved }: { save: (patch: SettingsUpdate) => Promise<void>; saved: boolean }) {
+  const toast = useToast()
+  const u = useUpdates()
+  const [installing, setInstalling] = useState(false)
+  if (!u)
+    return (
+      <div className="flex justify-center py-24 text-muted">
+        <Loader2 className="animate-spin" />
+      </div>
+    )
+  const v = u.latest?.version
+  const dl = u.download
+  const act = (p: Promise<unknown>) => p.catch((e: Error) => toast(e.message, 'error'))
+  const install = async () => {
+    setInstalling(true)
+    const problem = await installUpdate()
+    if (problem) {
+      toast(problem, 'error')
+      setInstalling(false)
+    }
+  }
+
+  let state: ReactNode
+  let action: ReactNode = (
+    <button className="btn shrink-0" onClick={() => act(checkForUpdates())}>
+      Check now
+    </button>
+  )
+  if (u.checking) {
+    state = (
+      <span className="flex items-center gap-2">
+        <Loader2 size={14} className="animate-spin text-muted" /> Checking…
+      </span>
+    )
+    action = null
+  } else if (u.error) {
+    state = <span className="text-danger">{u.error}</span>
+  } else if (!u.available) {
+    state = (
+      <span>
+        Up to date{u.checked_at > 0 && <span className="ml-2 text-xs font-normal text-muted">Checked {ago(u.checked_at)}</span>}
+      </span>
+    )
+  } else if (u.kind !== 'installer') {
+    state = `Socrates ${v} is available`
+    action = (
+      <a className="btn-primary shrink-0" href={u.latest?.url} target="_blank" rel="noreferrer">
+        Download <ExternalLink size={13} />
+      </a>
+    )
+  } else if (dl.ready) {
+    state = `Socrates ${v} is ready to install`
+    action = (
+      <button className="btn-primary shrink-0" onClick={install} disabled={installing}>
+        {installing && <Loader2 size={14} className="animate-spin" />} Restart and update
+      </button>
+    )
+  } else if (dl.running) {
+    const pct = dl.total_bytes ? Math.min(100, (100 * dl.done_bytes) / dl.total_bytes) : 0
+    state = (
+      <div className="w-full">
+        <div className="flex items-baseline gap-2">
+          Downloading Socrates {v}
+          <span className="text-xs font-normal text-muted tabular-nums">
+            {mb(dl.done_bytes)} of {mb(dl.total_bytes)}
+            {dl.speed > 0 && ` · ${Math.round(dl.speed / 1000)} KB/s`}
+          </span>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken">
+          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+    )
+    action = null
+  } else {
+    state = dl.error ? <span className="text-danger">{dl.error}</span> : `Socrates ${v} is available`
+    action = (
+      <button className="btn-primary shrink-0" onClick={() => act(downloadUpdate())}>
+        {dl.error ? 'Try again' : `Download (${mb(u.latest?.size ?? 0)})`}
+      </button>
+    )
+  }
+
+  return (
+    <>
+      <Heading title="Updates" saved={saved} />
+      <div className="space-y-7">
+        <Group>
+          <Row label="Version">
+            <span className="text-sm text-muted tabular-nums">{u.current ? `Socrates ${u.current}` : 'Socrates (from source)'}</span>
+          </Row>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5 text-sm font-medium" role="status">
+            <div className="min-w-0 flex-1">{state}</div>
+            {action}
+          </div>
+          <Row label="Update automatically">
+            <Toggle
+              label="Update automatically"
+              checked={u.auto}
+              onChange={(auto_update) => {
+                save({ auto_update }).then(refreshUpdates)
+              }}
+            />
+          </Row>
+        </Group>
+        {u.available && u.latest?.notes && (
+          <Group title={`What's new in ${v}`}>
+            <div className="px-5 py-4">
+              <Markdown text={u.latest.notes} />
+            </div>
+          </Group>
+        )}
       </div>
     </>
   )

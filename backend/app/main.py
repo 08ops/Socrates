@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from .config import DATA_DIR, FRONTEND_DIST, IMAGES_DIR
 from .db import init_db
-from .routers import ai, books, folders, highlights, notebooks, progress, search, settings, study, study_course
+from .routers import ai, books, folders, highlights, notebooks, progress, search, settings, study, study_course, updates
 
 app = FastAPI(title="Socrates", version="0.1.0")
 
@@ -39,6 +39,7 @@ app.include_router(ai.router)
 app.include_router(highlights.router)
 app.include_router(notebooks.router)
 app.include_router(settings.router)
+app.include_router(updates.router)
 app.include_router(study.router)
 app.include_router(study_course.router)
 app.include_router(progress.router)
