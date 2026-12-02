@@ -115,7 +115,6 @@ class Api:
         path = chosen if isinstance(chosen, str) else chosen[0]
         return write_file(path, data_b64)
 
-
     def install_update(self) -> str | None:
         """Close Socrates, run the downloaded update, and open Socrates again. Returns a problem, or None."""
         import webview
@@ -225,6 +224,12 @@ def main() -> None:
                 break
             time.sleep(0.1)
         print(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} closed")
+    # Leave now. A normal Python exit first shuts down .NET (pywebview's window runs on it), which takes about
+    # 8 seconds; all that time Socrates still counts as open, so reopening it says "already open" and an
+    # update waits to install. Everything is saved by this point.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":
