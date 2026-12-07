@@ -604,6 +604,15 @@ def generate_study_set(
 _NOT_FOR_TEXT = ("image", "banana", "tts", "embedding", "audio", "live")
 
 
+def check_key(key: str) -> None:
+    """Ask Google whether `key` works, before it is saved. Raises GeminiError ("bad_key" if Google rejects it)."""
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
+    try:
+        next(iter(client.models.list()), None)
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc) from exc
+
+
 def list_models() -> list[dict]:
     client = _client()
     try:

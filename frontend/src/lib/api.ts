@@ -156,7 +156,7 @@ export interface Settings {
   local: LocalStatus
   tutor: TutorSettings
   study: StudySettings
-  app: { version: string; data_dir: string }
+  app: { version: string; data_dir: string; tour_done: boolean }
 }
 
 export type AnswerLength = 'short' | 'balanced' | 'detailed'
@@ -195,6 +195,7 @@ export interface SettingsUpdate {
   session_practice?: number
   set_size?: StudySetSize
   auto_update?: boolean
+  tour_done?: boolean
 }
 
 /** Settings > Updates (backend/app/services/updates.py). */
@@ -457,6 +458,8 @@ export const api = {
 
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
+  /** Check a Gemini key with Google, then save it. Rejected keys aren't saved; `warning` when it couldn't be checked. */
+  connectGemini: (key: string) => request<Settings & { warning: string }>('/api/settings/gemini-key', json('POST', { api_key: key })),
   openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
   updates: () => request<UpdateStatus>('/api/updates'),
   checkUpdates: () => request<UpdateStatus>('/api/updates/check', { method: 'POST' }),

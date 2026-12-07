@@ -1,8 +1,8 @@
 import { Check, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
-/** A section's title, with a Reset button and a "Saved" mark when there is one. */
-export function Heading({ title, onReset, saved }: { title: string; onReset?: () => void; saved?: boolean }) {
+/** A section's title, with a Reset button and a "Saved" mark when there is one, and any other button. */
+export function Heading({ title, onReset, saved, action }: { title: string; onReset?: () => void; saved?: boolean; action?: ReactNode }) {
   return (
     <div className="mb-6 flex min-h-9 items-center gap-3">
       <h2 className="font-serif text-2xl tracking-tight">{title}</h2>
@@ -11,8 +11,9 @@ export function Heading({ title, onReset, saved }: { title: string; onReset?: ()
           <Check size={13} className="text-accent" /> Saved
         </span>
       )}
+      {action && <div className="ml-auto">{action}</div>}
       {onReset && (
-        <button className="btn ml-auto py-1 text-xs" onClick={onReset}>
+        <button className={`btn py-1 text-xs ${action ? '' : 'ml-auto'}`} onClick={onReset}>
           <RotateCcw size={13} /> Reset
         </button>
       )}

@@ -38,7 +38,7 @@ def _status(fresh: bool = False) -> dict:
         },
         "tutor": config.get_tutor(),
         "study": config.get_study(),
-        "app": {"version": config.APP_VERSION, "data_dir": str(config.DATA_DIR)},
+        "app": {"version": config.APP_VERSION, "data_dir": str(config.DATA_DIR), "tour_done": config.get_flag("tour_done", False)},
     }
 
 
@@ -59,6 +59,7 @@ class SettingsIn(BaseModel):
     local_easy: bool | None = None
     local_fallback: bool | None = None
     auto_update: bool | None = None  # check for and download updates by itself
+    tour_done: bool | None = None  # the welcome tour was finished or skipped
     answer_length: Literal["short", "balanced", "detailed"] | None = None
     level: Literal["", "beginner", "intermediate", "advanced"] | None = None
     language: str | None = Field(None, max_length=config.MAX_LANGUAGE)
@@ -79,6 +80,27 @@ def update_settings(body: SettingsIn) -> dict:
     config.save_settings(**values)
     tutor.reset_cooldowns()
     return _status(fresh=True)
+
+
+class KeyIn(BaseModel):
+    api_key: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/gemini-key")
+def connect_gemini(body: KeyIn) -> dict:
+    """Check a Gemini key with Google, then save it (the welcome tour). A key Google rejects isn't saved. If Google
+    can't be reached, the key is saved anyway and `warning` says it couldn't be checked."""
+    key = body.api_key.strip()
+    warning = ""
+    try:
+        gem.check_key(key)
+    except gem.GeminiError as exc:
+        if exc.kind == "bad_key":
+            raise HTTPException(400, "Google didn't accept this key. Copy it again from aistudio.google.com/apikey.") from exc
+        warning = f"The key is saved, but it couldn't be checked: {exc}"
+    config.save_settings(api_key=key)
+    tutor.reset_cooldowns()
+    return {**_status(fresh=True), "warning": warning}
 
 
 class OpenIn(BaseModel):

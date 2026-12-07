@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowUpCircle,
   BookOpen,
+  CircleHelp,
+  Compass,
   ExternalLink,
   FolderOpen,
   GraduationCap,
@@ -42,6 +44,7 @@ import {
 import { HIGHLIGHT_COLORS } from '../lib/highlights'
 import { PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
+import { openTour } from '../lib/tour'
 import { checkForUpdates, downloadUpdate, installUpdate, refreshUpdates, useUpdates } from '../lib/updates'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 
@@ -57,7 +60,7 @@ const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
 ]
 
 /** #/settings/<section>: everything that can be tuned. */
-export default function SettingsPage({ section, onSaved }: { section: SettingsSection; onSaved: (s: Settings) => void }) {
+export default function SettingsPage({ section, shared, onSaved }: { section: SettingsSection; shared: Settings | null; onSaved: (s: Settings) => void }) {
   const toast = useToast()
   const [server, setServer] = useState<Settings | null>(null)
   const updates = useUpdates()
@@ -71,6 +74,13 @@ export default function SettingsPage({ section, onSaved }: { section: SettingsSe
       .then(setServer)
       .catch((e: Error) => toast(e.message, 'error'))
   }, [toast])
+
+  // Settings saved elsewhere while this page is open (a key added in the welcome tour).
+  const [lastShared, setLastShared] = useState(shared)
+  if (shared !== lastShared) {
+    setLastShared(shared)
+    if (shared) setServer(shared)
+  }
 
   useEffect(() => {
     document.title = 'Settings · Socrates'
@@ -146,7 +156,14 @@ export default function SettingsPage({ section, onSaved }: { section: SettingsSe
           {/* Kept mounted so typed changes survive a visit to another section. */}
           {server ? (
             <div className={section === 'ai' ? '' : 'hidden'}>
-              <Heading title="AI models" />
+              <Heading
+                title="AI models"
+                action={
+                  <button className="btn py-1 text-xs" onClick={() => openTour('ai')}>
+                    <CircleHelp size={13} /> How it works
+                  </button>
+                }
+              />
               <AiSettings settings={server} onSaved={update} />
             </div>
           ) : (
@@ -817,6 +834,11 @@ function AboutSection({ settings }: { settings: Settings }) {
               <FolderOpen size={14} /> Open
             </button>
           </div>
+        </Row>
+        <Row label="Welcome tour">
+          <button className="btn" onClick={() => openTour()}>
+            <Compass size={14} /> Show the tour
+          </button>
         </Row>
       </Group>
     </>

@@ -21,6 +21,36 @@ def test_defaults(client, settings_file):
     assert s["app"]["data_dir"] == str(config.DATA_DIR)
 
 
+def test_welcome_tour_shows_until_finished(client, settings_file):
+    assert client.get("/api/settings").json()["app"]["tour_done"] is False  # a new library sees the tour
+    assert client.put("/api/settings", json={"tour_done": True}).json()["app"]["tour_done"] is True
+    assert client.get("/api/settings").json()["app"]["tour_done"] is True
+    assert client.put("/api/settings", json={"tour_done": False}).json()["app"]["tour_done"] is False  # shown again
+
+
+def test_gemini_key_is_checked_before_saving(client, settings_file, monkeypatch):
+    def rejects(key):
+        raise gem.GeminiError("Gemini rejected the API key. Check it in Settings.", "bad_key")
+
+    monkeypatch.setattr(gem, "check_key", rejects)
+    r = client.post("/api/settings/gemini-key", json={"api_key": "AIza-wrong"})
+    assert r.status_code == 400 and "didn't accept" in r.json()["detail"]
+    assert client.get("/api/settings").json()["has_key"] is False  # a rejected key isn't kept
+
+    def offline(key):
+        raise gem.GeminiError("Couldn't reach Gemini.", "offline")
+
+    monkeypatch.setattr(gem, "check_key", offline)
+    s = client.post("/api/settings/gemini-key", json={"api_key": " AIza-maybe-1234 "}).json()
+    assert s["has_key"] and s["key_hint"] == "…1234" and "couldn't be checked" in s["warning"]
+
+    checked = []
+    monkeypatch.setattr(gem, "check_key", checked.append)
+    s = client.post("/api/settings/gemini-key", json={"api_key": "AIza-good-5678"}).json()
+    assert checked == ["AIza-good-5678"] and s["key_hint"] == "…5678" and s["warning"] == ""
+    assert client.post("/api/settings/gemini-key", json={"api_key": ""}).status_code == 422
+
+
 def test_save_answer_style_and_study_sizes(client, settings_file):
     r = client.put("/api/settings", json={"answer_length": "short", "level": "advanced", "language": " French ", "session_cards": 30, "set_size": "more"})
     assert r.status_code == 200

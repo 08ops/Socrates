@@ -6,6 +6,9 @@ Groq and a local Qwen model as backups).
 
 ## What it does
 
+- **Welcome tour.** The first time Socrates opens, a short tour shows where things are, explains how the AI
+  works (what is sent, the free limits, the backups) and helps add a Gemini key. **Settings > About** shows it
+  again, and **Settings > AI models > How it works** opens its AI part.
 - **Library.** Add PDFs by dropping them in. Group a course's books into folders, with combined progress
   and one set of notes they share. Search every book at once.
 - **Reader.** Contents, highlights, full-text search (this book, its folder or all books), read-aloud,
@@ -29,7 +32,7 @@ Groq and a local Qwen model as backups).
   - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.
   - **Updates:** the installed app finds new versions, downloads them in the background and installs them with
     **Restart and update** (see "Releasing an update" below).
-  - **About:** the version, and a button that opens your library folder.
+  - **About:** the version, a button that opens your library folder, and the welcome tour.
 
   Look, text and reading choices are saved on this computer; the rest is saved with your library.
 
@@ -55,10 +58,10 @@ development), `--get-qwen` (download the local model; Ctrl+C pauses and running 
 Socrates also comes as a normal Windows program: its own window, no browser tab and no terminal, and nothing
 else to install. Each person's library lives in `%LOCALAPPDATA%\Socrates`.
 
-- **Installer:** run `Socrates-Setup-1.0.0.exe`. It installs for your user account (no admin password),
+- **Installer:** run `Socrates-Setup-<version>.exe`. It installs for your user account (no admin password),
   adds Socrates to the Start menu (and the Desktop if you tick it), and can be removed from Settings > Apps.
   Uninstalling keeps your library.
-- **Portable:** unzip `Socrates-1.0.0-portable.zip` anywhere and run `Socrates\Socrates.exe`.
+- **Portable:** unzip `Socrates-<version>-portable.zip` anywhere and run `Socrates\Socrates.exe`.
 
 It needs Microsoft Edge WebView2, which comes with Windows 11 and up-to-date Windows 10. The program isn't
 code-signed yet, so Windows may show "Windows protected your PC" the first time: choose **More info > Run anyway**.
@@ -90,8 +93,9 @@ release can be prepared before anyone gets it.
 
 ## AI keys
 
-Open **Settings > AI models** in the app. Everything there is optional except a Gemini key for AI features;
-reading, highlights, notes and search work without any.
+Open **Settings > AI models** in the app, or add the Gemini key in the last step of the welcome tour (it checks
+the key with Google first and doesn't keep one Google rejects). Everything there is optional except a Gemini key
+for AI features; reading, highlights, notes and search work without any.
 
 - **Gemini** (needed for AI): a free key from <https://aistudio.google.com/apikey>.
 - **Groq** (optional backup for text questions): a free key from <https://console.groq.com/keys>.

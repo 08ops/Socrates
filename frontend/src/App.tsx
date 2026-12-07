@@ -1,9 +1,11 @@
 import { GraduationCap, Library as LibraryIcon, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
+import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
 import { bookHash, openLibrary, openSettings, openStudy, parseRoute } from './lib/route'
+import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
@@ -27,6 +29,15 @@ export default function App() {
     api.settings().then(setSettings).catch(() => setSettings(null))
   }, [])
 
+  // The first time Socrates opens (until the tour is finished or skipped), show the welcome tour.
+  const toured = useRef(false)
+  useEffect(() => {
+    if (settings && !settings.app.tour_done && !toured.current) {
+      toured.current = true
+      openTour()
+    }
+  }, [settings])
+
   // Tell the server this window is still open (the desktop app stops the server a while after it closes).
   useEffect(() => {
     const id = window.setInterval(() => fetch('/api/health').catch(() => undefined), 60_000)
@@ -36,9 +47,12 @@ export default function App() {
   const toggleTheme = useCallback(() => setAppearance({ theme: isDark() ? 'light' : 'dark' }), [])
   const showSettings = useCallback(() => openSettings(), [])
 
+  const tour = <Tour settings={settings} onSettings={setSettings} />
+
   return route.view === 'book' ? (
     <ErrorBoundary key={JSON.stringify(route)}>
       <Reader key={bookHash(route.id, route)} bookId={route.id} options={route} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={showSettings} />
+      {tour}
     </ErrorBoundary>
   ) : (
     <div className="h-full overflow-y-auto">
@@ -78,11 +92,12 @@ export default function App() {
         ) : route.view === 'study' ? (
           <StudyPage course={route.course} />
         ) : route.view === 'settings' ? (
-          <SettingsPage section={route.section} onSaved={setSettings} />
+          <SettingsPage section={route.section} shared={settings} onSaved={setSettings} />
         ) : (
           <Library settings={settings} onOpenSettings={() => openSettings('ai')} />
         )}
       </ErrorBoundary>
+      {tour}
     </div>
   )
 }
