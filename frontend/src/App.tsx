@@ -1,14 +1,15 @@
-import { GraduationCap, Library as LibraryIcon, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { GraduationCap, Library as LibraryIcon, Moon, NotebookPen, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
-import { bookHash, openLibrary, openSettings, openStudy, parseRoute } from './lib/route'
+import { bookHash, openLibrary, openNotes, openSettings, openStudy, parseRoute } from './lib/route'
 import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
+import NotesPage from './pages/Notes'
 import Reader from './pages/Reader'
 import SettingsPage from './pages/Settings'
 import StudyPage from './pages/Study'
@@ -69,6 +70,9 @@ export default function App() {
             <button className={`nav-link ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
               <GraduationCap size={15} /> Study
             </button>
+            <button className={`nav-link ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
+              <NotebookPen size={15} /> Notes
+            </button>
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
@@ -86,9 +90,11 @@ export default function App() {
         </div>
       </header>
       {/* One boundary for all of Settings, so moving between its sections keeps unsaved typing. */}
-      <ErrorBoundary key={route.view === 'settings' ? 'settings' : JSON.stringify(route)}>
+      <ErrorBoundary key={route.view === 'settings' ? 'settings' : route.view === 'notes' ? `notes${JSON.stringify(route.place)}` : JSON.stringify(route)}>
         {route.view === 'folder' ? (
           <FolderPage key={route.id} folderId={route.id} />
+        ) : route.view === 'notes' ? (
+          <NotesPage place={route.place} note={route.note} />
         ) : route.view === 'study' ? (
           <StudyPage course={route.course} />
         ) : route.view === 'settings' ? (

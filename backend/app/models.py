@@ -47,13 +47,17 @@ class Chapter(SQLModel, table=True):
 
 
 class Notebook(SQLModel, table=True):
-    """Notes for one book, or shared notes for a folder (then book_id is empty and folder_id is set)."""
+    """One note. It belongs to a book (book_id), to a folder as a whole (folder_id, no book), or to neither.
+
+    A folder's notes are its own plus those of the books in it, so moving a book takes its notes along.
+    """
 
     id: Optional[int] = Field(default=None, primary_key=True)
     book_id: Optional[int] = Field(default=None, index=True, foreign_key="book.id")
     folder_id: Optional[int] = Field(default=None, index=True)
-    title: str
+    title: str = ""  # "" shows the first line instead
     content: str = ""  # Markdown (notebooks from before Markdown hold a TipTap JSON document until next saved)
+    created_at: Optional[datetime] = Field(default_factory=now)
     updated_at: datetime = Field(default_factory=now)
 
 

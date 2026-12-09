@@ -37,7 +37,7 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
   const titles = useMemo(() => new Map((books ?? []).map((b) => [b.id, b.title])), [books])
 
   const remove = async (book: Book) => {
-    if (!confirm(`Remove "${book.title}" from your library? Its notes, highlights, chat, summaries and flashcards will be deleted too.`)) return
+    if (!confirm(`Remove "${book.title}" from your library? Its highlights, chat, summaries and flashcards will be deleted too. Its notes stay in Notes.`)) return
     await api.deleteBook(book.id)
     load()
   }

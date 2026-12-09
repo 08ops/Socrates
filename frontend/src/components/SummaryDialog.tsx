@@ -106,7 +106,6 @@ export default function SummaryDialog({
       `<h2>${escapeHtml(chapter.title)}</h2><p><em>${label} summary · pages ${chapter.start_page}–${chapter.end_page}</em></p>${markdownToHtml(text)}`,
     )
     setInserted(true)
-    toast('Summary added to your notes')
   }
 
   const busy = state === 'loading' || state === 'streaming'

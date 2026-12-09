@@ -1,0 +1,181 @@
+import { BookOpen, Folder as FolderIcon, Inbox, NotebookPen } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import NotesBrowser from '../components/NotesBrowser'
+import { useToast } from '../components/Toast'
+import { api, type Book, type Folder, type NotePlace, type NoteSummary } from '../lib/api'
+import { NOTE_ITEM_DRAG } from '../lib/notes'
+import { openNotes, showNote, type NotesPlace } from '../lib/route'
+
+const same = (a: NotesPlace, b: NotesPlace) => a.kind === b.kind && ('id' in a ? a.id : 0) === ('id' in b ? b.id : 0)
+
+/** #/notes: every note, by folder and book. Notes can be dragged onto a folder or book to file them there. */
+export default function NotesPage({ place, note }: { place: NotesPlace; note: number | null }) {
+  const toast = useToast()
+  const [books, setBooks] = useState<Book[]>([])
+  const [folders, setFolders] = useState<Folder[]>([])
+  const [all, setAll] = useState<NoteSummary[]>([]) // for the counts
+  const [refresh, setRefresh] = useState(0)
+  const placeKey = JSON.stringify(place)
+  // placeKey stands for place
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const onOpen = useCallback((id: number | null) => showNote(place, id), [placeKey])
+
+  const loadCounts = useCallback(() => {
+    api
+      .notes()
+      .then(setAll)
+      .catch(() => setAll([]))
+  }, [])
+  useEffect(() => {
+    api.books().then(setBooks).catch((e: Error) => toast(e.message, 'error'))
+    api.folders().then(setFolders).catch(() => setFolders([]))
+    loadCounts()
+  }, [loadCounts, toast])
+
+  useEffect(() => {
+    document.title = 'Notes · Socrates'
+    return () => {
+      document.title = 'Socrates'
+    }
+  }, [])
+
+  const counts = useMemo(() => {
+    const c = { all: all.length, unfiled: 0, folder: new Map<number, number>(), book: new Map<number, number>() }
+    for (const n of all) {
+      if (n.book_id === null && n.folder_id === null) c.unfiled++
+      if (n.in_folder_id !== null) c.folder.set(n.in_folder_id, (c.folder.get(n.in_folder_id) ?? 0) + 1)
+      if (n.book_id !== null) c.book.set(n.book_id, (c.book.get(n.book_id) ?? 0) + 1)
+    }
+    return c
+  }, [all])
+
+  const fileNote = async (id: number, to: NotePlace, name: string) => {
+    try {
+      await api.moveNote(id, to)
+      toast(`Moved to ${name}`)
+      setRefresh((r) => r + 1)
+      loadCounts()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+
+  const loose = books.filter((b) => !b.folder_id && counts.book.get(b.id))
+  const title =
+    place.kind === 'all'
+      ? 'All notes'
+      : place.kind === 'unfiled'
+        ? 'No folder'
+        : place.kind === 'folder'
+          ? (folders.find((f) => f.id === place.id)?.name ?? 'Folder')
+          : (books.find((b) => b.id === place.id)?.title ?? 'Book')
+
+  const item = (p: NotesPlace, icon: ReactNode, label: string, count: number, drop?: NotePlace, indent = false) => (
+    <PlaceItem
+      key={JSON.stringify(p)}
+      active={same(p, place)}
+      icon={icon}
+      label={label}
+      count={count}
+      indent={indent}
+      onClick={() => openNotes(p)}
+      onDropNote={drop ? (id) => fileNote(id, drop, p.kind === 'unfiled' ? 'no folder' : `“${label}”`) : undefined}
+    />
+  )
+
+  return (
+    <div className="mx-auto flex h-[calc(100vh-3.5rem-1px)] max-w-7xl gap-6 px-6 pt-6 pb-6">
+      <nav className="flex w-60 shrink-0 flex-col overflow-y-auto" aria-label="Notes by place">
+        <h1 className="mb-4 px-2 font-serif text-3xl tracking-tight">Notes</h1>
+        <div className="space-y-0.5">
+          {item({ kind: 'all' }, <NotebookPen size={15} />, 'All notes', counts.all)}
+          {item({ kind: 'unfiled' }, <Inbox size={15} />, 'No folder', counts.unfiled, { book_id: null, folder_id: null })}
+        </div>
+        {folders.length > 0 && (
+          <>
+            <h2 className="mt-5 mb-1 px-2 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Folders</h2>
+            <div className="space-y-0.5">
+              {folders.map((f) => (
+                <div key={f.id}>
+                  {item({ kind: 'folder', id: f.id }, <FolderIcon size={15} />, f.name, counts.folder.get(f.id) ?? 0, { book_id: null, folder_id: f.id })}
+                  {books
+                    .filter((b) => b.folder_id === f.id && counts.book.get(b.id))
+                    .map((b) => item({ kind: 'book', id: b.id }, <BookOpen size={14} />, b.title, counts.book.get(b.id) ?? 0, { book_id: b.id, folder_id: null }, true))}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {loose.length > 0 && (
+          <>
+            <h2 className="mt-5 mb-1 px-2 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Books</h2>
+            <div className="space-y-0.5">
+              {loose.map((b) => item({ kind: 'book', id: b.id }, <BookOpen size={14} />, b.title, counts.book.get(b.id) ?? 0, { book_id: b.id, folder_id: null }))}
+            </div>
+          </>
+        )}
+      </nav>
+
+      <section aria-label={title} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+        <NotesBrowser
+          place={place}
+          noteId={note}
+          onOpen={onOpen}
+          books={books}
+          folders={folders}
+          onChanged={loadCounts}
+          refresh={refresh}
+          className="flex-1"
+          picker={<h2 className="truncate px-1 font-serif text-lg leading-tight">{title}</h2>}
+        />
+      </section>
+    </div>
+  )
+}
+
+function PlaceItem({
+  active,
+  icon,
+  label,
+  count,
+  indent,
+  onClick,
+  onDropNote,
+}: {
+  active: boolean
+  icon: ReactNode
+  label: string
+  count: number
+  indent?: boolean
+  onClick: () => void
+  onDropNote?: (noteId: number) => void
+}) {
+  const [over, setOver] = useState(false)
+  const isNote = (e: DragEvent) => !!onDropNote && e.dataTransfer.types.includes(NOTE_ITEM_DRAG)
+  return (
+    <button
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      onDragOver={(e) => {
+        if (!isNote(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!isNote(e)) return
+        e.preventDefault()
+        setOver(false)
+        onDropNote?.(Number(e.dataTransfer.getData(NOTE_ITEM_DRAG)))
+      }}
+      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition ${indent ? 'pl-7' : ''} ${
+        over ? 'bg-accent-soft ring-2 ring-accent/40' : active ? 'bg-sunken font-medium text-ink' : 'text-muted hover:bg-sunken hover:text-ink'
+      }`}
+    >
+      <span className={`shrink-0 ${active || over ? 'text-accent' : ''}`}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count > 0 && <span className="shrink-0 text-xs text-muted tabular-nums">{count}</span>}
+    </button>
+  )
+}

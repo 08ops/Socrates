@@ -24,17 +24,24 @@ import {
   TextQuote,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
-import { api, type Notebook as NotebookT } from '../lib/api'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { api, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { noteLabel } from '../lib/notes'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
 import { useToast } from './Toast'
 
-export interface NotebookHandle {
+export interface NoteEditorHandle {
   insertHtml: (html: string) => void
   insertImage: (url: string, alt?: string) => void
+  /** Save anything not saved yet. Resolves to the note's id (null: a new note nothing was written in). */
+  flush: () => Promise<number | null>
+  /** What the note is called: its title, its first line, or "New note". */
+  label: () => string
+  /** True for a new note that hasn't been written in. */
+  isBlank: () => boolean
 }
 
-type SaveState = 'saved' | 'saving' | 'dirty' | 'error'
+type SaveState = 'new' | 'saved' | 'saving' | 'dirty' | 'error'
 
 /**
  * Images in notes can be resized by their corners. Markdown has no image size, so the width rides along
@@ -97,61 +104,82 @@ async function saveFile(blob: Blob, name: string): Promise<string | null | undef
 }
 
 /**
- * A notebook: one book's notes (`bookId`), or the notes shared by every book in a folder (`folderId`).
- * `bookTitle` is what templates fill in as the source.
+ * One note, saved as you type. With `note` null it is a new note for `place`: nothing is stored until something
+ * is written in it, so starting a note and leaving it empty leaves nothing behind. `onSaved` hears about every
+ * save (`created` the first time a new note is stored).
  */
-export default function Notebook({
+export default function NoteEditor({
   ref,
-  bookId,
-  folderId,
+  note,
+  place,
+  suggestedTitle = '',
   bookTitle,
+  onSaved,
+  leading,
+  trailing,
+  compact,
+  autoFocus,
 }: {
-  ref?: Ref<NotebookHandle>
-  bookId?: number
-  folderId?: number
+  ref?: Ref<NoteEditorHandle>
+  note: Note | null
+  place?: Partial<NotePlace>
+  /** A new note's title until one is typed (e.g. the chapter being read). */
+  suggestedTitle?: string
+  /** What templates fill in as the source. */
   bookTitle: string
+  onSaved?: (n: NoteSummary, created: boolean) => void
+  leading?: ReactNode
+  trailing?: ReactNode
+  compact?: boolean
+  autoFocus?: boolean
 }) {
-  const [nb, setNb] = useState<NotebookT | null>(null)
   const toast = useToast()
-  useEffect(() => {
-    const load = folderId ? api.folderNotebook(folderId) : bookId ? api.notebook(bookId) : null
-    load?.then(setNb).catch((e: Error) => toast(e.message, 'error'))
-  }, [bookId, folderId, toast])
-
-  if (!nb)
-    return (
-      <div className="flex h-full items-center justify-center text-muted">
-        <Loader2 className="animate-spin" size={18} />
-      </div>
-    )
-  return <NotebookEditor ref={ref} nb={nb} bookTitle={bookTitle} />
-}
-
-function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb: NotebookT; bookTitle: string }) {
-  const toast = useToast()
-  const [title, setTitle] = useState(nb.title)
-  const [saveState, setSaveState] = useState<SaveState>('saved')
+  const [title, setTitle] = useState(note?.title ?? '')
+  const [ownTitle, setOwnTitle] = useState(!!note) // false: a new note still showing suggestedTitle
+  const shownTitle = ownTitle ? title : suggestedTitle
+  const [saveState, setSaveState] = useState<SaveState>(note ? 'saved' : 'new')
   const [exportOpen, setExportOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const pending = useRef<{ title?: string; content?: string }>({})
   const scrollBox = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const id = useRef<number | null>(note?.id ?? null)
+  const saving = useRef<Promise<unknown>>(Promise.resolve()) // saves run one after another, so a new note is made once
+  const latest = useRef({ place, shownTitle, onSaved })
+  useLayoutEffect(() => {
+    latest.current = { place, shownTitle, onSaved }
+  })
 
-  const flush = useCallback(async () => {
+  const flush = useCallback((): Promise<number | null> => {
     window.clearTimeout(timer.current)
-    const body = pending.current
-    if (!('title' in body) && !('content' in body)) return
-    pending.current = {}
-    setSaveState('saving')
-    try {
-      await api.saveNotebook(nb.id, body)
-      setSaveState((s) => (s === 'saving' ? 'saved' : s))
-    } catch {
-      pending.current = { ...body, ...pending.current }
-      setSaveState('error')
+    const run = async () => {
+      const body = pending.current
+      if (!('title' in body) && !('content' in body)) return id.current
+      pending.current = {}
+      setSaveState('saving')
+      try {
+        const created = id.current === null
+        const saved: NoteSummary = created
+          ? await api.createNote({ ...latest.current.place, title: body.title ?? latest.current.shownTitle, content: body.content ?? '' })
+          : await api.saveNote(id.current!, body)
+        if (created) {
+          id.current = saved.id
+          setTitle(saved.title)
+          setOwnTitle(true)
+        }
+        setSaveState((s) => (s === 'saving' ? 'saved' : s))
+        latest.current.onSaved?.(saved, created)
+      } catch {
+        pending.current = { ...body, ...pending.current }
+        setSaveState('error')
+      }
+      return id.current
     }
-  }, [nb.id])
+    const next = saving.current.then(run, run)
+    saving.current = next
+    return next
+  }, [])
 
   const schedule = useCallback(
     (patch: { title?: string; content?: string }) => {
@@ -163,21 +191,23 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
     [flush],
   )
 
-  // Save anything pending when leaving the page.
+  // Save anything pending when the note closes, or the page does (keepalive lets that request finish).
   useEffect(() => {
-    const onLeave = () => {
+    const onUnload = () => {
       const body = pending.current
-      if ('title' in body || 'content' in body) {
-        pending.current = {}
-        fetch(`/api/notebooks/${nb.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
-      }
+      if (!('title' in body) && !('content' in body)) return
+      pending.current = {}
+      const send = (url: string, method: string, data: unknown) =>
+        fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), keepalive: true })
+      if (id.current !== null) send(`/api/notebooks/${id.current}`, 'PUT', body)
+      else send('/api/notebooks', 'POST', { ...latest.current.place, title: body.title ?? latest.current.shownTitle, content: body.content ?? '' })
     }
-    window.addEventListener('beforeunload', onLeave)
+    window.addEventListener('beforeunload', onUnload)
     return () => {
-      window.removeEventListener('beforeunload', onLeave)
-      onLeave()
+      window.removeEventListener('beforeunload', onUnload)
+      flush()
     }
-  }, [nb.id])
+  }, [flush])
 
   const uploadAndInsert = useCallback(
     async (editor: Editor, files: File[], pos?: number) => {
@@ -195,7 +225,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
   )
 
   const editorRef = useRef<Editor | null>(null)
-  const [initial] = useState(() => stored(nb.content))
+  const [initial] = useState(() => stored(note?.content ?? ''))
   const editor = useEditor({
     extensions: [
       // Markdown has no underline, so there is none here either.
@@ -208,6 +238,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
     ],
     content: initial.content,
     contentType: initial.contentType,
+    autofocus: autoFocus ? 'end' : false,
     onUpdate: ({ editor }) => schedule({ content: editor.getMarkdown() }),
     editorProps: {
       handlePaste: (_view, event) => {
@@ -245,8 +276,11 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
     () => ({
       insertHtml: (html) => appendAtEnd(html),
       insertImage: (url, alt) => appendAtEnd({ type: 'image', attrs: { src: url, alt: alt ?? '' } }),
+      flush,
+      label: () => noteLabel({ title: latest.current.shownTitle, text: editor?.getText({ blockSeparator: '\n' }) ?? '' }),
+      isBlank: () => id.current === null && !('content' in pending.current) && !!editor?.isEmpty,
     }),
-    [appendAtEnd],
+    [appendAtEnd, flush, editor],
   )
 
   // Insert at the cursor if the student has placed one, otherwise at the end.
@@ -265,13 +299,15 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
   const download = async (format: 'pdf' | 'docx' | 'md') => {
     setExportOpen(false)
     if (!editor) return
-    await flush()
-    const name = (title.replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') || 'notes').slice(0, 80)
+    const noteId = await flush()
+    if (noteId === null && format !== 'md') return toast('Write something first', 'error')
+    const label = noteLabel({ title: shownTitle, text: editor.getText({ blockSeparator: '\n' }) })
+    const name = (label.replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') || 'notes').slice(0, 80)
     try {
       const blob =
         format === 'md'
           ? new Blob([editor.getMarkdown()], { type: 'text/markdown;charset=utf-8' })
-          : await api.exportNotebook(nb.id, format, editor.getJSON())
+          : await api.exportNotebook(noteId!, format, editor.getJSON())
       const saved = await saveFile(blob, `${name}.${format}`)
       if (saved) toast(`Saved to ${saved}`)
     } catch (e) {
@@ -281,15 +317,18 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
+        {leading}
         <input
-          value={title}
+          value={shownTitle}
           onChange={(e) => {
             setTitle(e.target.value)
+            setOwnTitle(true)
             schedule({ title: e.target.value })
           }}
-          className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-1 font-serif text-base outline-none focus:bg-paper"
-          aria-label="Notebook title"
+          placeholder="Title"
+          className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-1 font-serif text-base outline-none placeholder:text-muted/70 focus:bg-paper"
+          aria-label="Note title"
         />
         <SaveBadge state={saveState} onRetry={flush} />
         <div className="relative">
@@ -312,9 +351,15 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
           )}
         </div>
         <div className="relative">
-          <button className="btn py-1" onClick={() => setExportOpen((o) => !o)}>
-            <Download size={14} /> Export
-          </button>
+          {compact ? (
+            <button className="btn-icon" onClick={() => setExportOpen((o) => !o)} title="Export">
+              <Download size={15} />
+            </button>
+          ) : (
+            <button className="btn py-1" onClick={() => setExportOpen((o) => !o)}>
+              <Download size={14} /> Export
+            </button>
+          )}
           {exportOpen && (
             <>
               <div className="fixed inset-0 z-20" onClick={() => setExportOpen(false)} />
@@ -332,6 +377,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
             </>
           )}
         </div>
+        {trailing}
       </div>
       {editor && <Toolbar editor={editor} onImage={() => fileInput.current?.click()} />}
       <input
@@ -352,6 +398,7 @@ function NotebookEditor({ ref, nb, bookTitle }: { ref?: Ref<NotebookHandle>; nb:
 }
 
 function SaveBadge({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
+  if (state === 'new') return null
   if (state === 'error')
     return (
       <button onClick={onRetry} className="text-xs text-danger underline">
@@ -359,7 +406,7 @@ function SaveBadge({ state, onRetry }: { state: SaveState; onRetry: () => void }
       </button>
     )
   return (
-    <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted">
+    <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted" role="status">
       {state === 'saved' ? <Check size={12} /> : <Loader2 size={12} className="animate-spin" />}
       {state === 'saved' ? 'Saved' : 'Saving'}
     </span>

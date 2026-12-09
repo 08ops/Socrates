@@ -172,6 +172,9 @@ function Body({ step, settings, onSettings, onLeave }: { step: TourStep; setting
             <Point icon={<GraduationCap size={15} />} title="Study">
               Flashcards, quizzes and practice questions made from your chapters.
             </Point>
+            <Point icon={<NotebookPen size={15} />} title="Notes">
+              Every note you write, by folder and book. Each reading session starts a new note.
+            </Point>
           </Points>
         </>
       )

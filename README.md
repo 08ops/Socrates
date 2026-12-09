@@ -16,8 +16,12 @@ Groq and a local Qwen model as backups).
 - **Socrates.** A chat that knows the page you're on. Type `/` for commands:
   `/explain`, `/simplify`, `/define <term>`, `/summarize [pages]`, `/quiz`, `/socratic`,
   `/book`, `/folder` and `/all <question>` (answers cite the book and page), `/study`, `/clear`.
-- **Notes.** Markdown notes per book and per folder. Drag in highlights and snips, resize images,
-  and export to PDF, Word or Markdown.
+- **Notes.** As many Markdown notes as you like. In the reader, each session gets its own note (named after the
+  chapter you're in), and the list button shows your older notes for the book, its folder, or everything. The
+  **Notes** page lists every note by date, sorted into folders and books, with search; drag a note onto a folder
+  or book to file it there, or use the place button above it. A folder's **Notes** tab shows its own notes and
+  its books'. Drag in highlights and snips, resize images, and export to PDF, Word or Markdown. Removing a book
+  or folder keeps its notes.
 - **Study.** Pick what kind of course it is (maths, sciences, law, languages, computing…) and Socrates makes
   flashcards, quizzes, a glossary and practice tailored to it. Study sessions use spaced repetition, and
   Socrates can mark your practice answers.
@@ -26,7 +30,7 @@ Groq and a local Qwen model as backups).
   - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.
   - **Text:** interface text size, the font for chat and notes, chat and notes text size, line spacing.
   - **Reading:** page style (original, warm, dimmed, dark), zoom, contents panel, side panel width, highlight
-    colour, which notes to use in a folder, read-aloud voice and speed.
+    colour, whether new notes for a book in a folder are filed under the book or the folder, read-aloud voice and speed.
   - **Socrates:** answer length, your level, the language to reply in, chapter summary style.
   - **AI models:** keys and models for Gemini, Groq and local Qwen.
   - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.

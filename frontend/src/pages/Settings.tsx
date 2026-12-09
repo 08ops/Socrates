@@ -437,13 +437,13 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
               ))}
             </div>
           </Row>
-          <Row label="Notes in a folder">
+          <Row label="New notes for a book in a folder">
             <Segmented
-              label="Notes in a folder"
+              label="New notes for a book in a folder"
               value={notes}
               options={[
-                { id: 'book', label: 'This book' },
-                { id: 'folder', label: 'Shared' },
+                { id: 'book', label: 'File under the book' },
+                { id: 'folder', label: 'File under the folder' },
               ]}
               onChange={(t) => {
                 setNotes(t)

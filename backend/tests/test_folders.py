@@ -51,27 +51,31 @@ def test_folders_group_books_with_progress_and_shared_notes(client, tmp_path):
     p = client.get("/api/progress", params={"folder_id": fid}).json()
     assert {x["id"] for x in p["books"]} == {a["id"], b["id"]} and p["totals"]["pages_read"] == 3
 
-    # One notebook for the whole folder, separate from each book's own notes.
-    nb = client.get(f"/api/folders/{fid}/notebook").json()
-    assert nb["folder_id"] == fid and nb["book_id"] is None and nb["title"] == "Year 2 Physics notes"
-    assert client.get(f"/api/folders/{fid}/notebook").json()["id"] == nb["id"]
+    # A note for the whole folder, apart from each book's own notes.
+    nb = client.post("/api/notebooks", json={"folder_id": fid, "title": "Year 2 Physics notes"}).json()
+    assert nb["folder_id"] == fid and nb["book_id"] is None and nb["in_folder_id"] == fid
     doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "F = ma"}]}]}
     assert client.put(f"/api/notebooks/{nb['id']}", json={"content": doc}).json()["ok"]
-    assert client.get(f"/api/books/{a['id']}/notebook").json()["id"] != nb["id"]
+    book_note = client.post("/api/notebooks", json={"book_id": a["id"], "content": "a's note"}).json()
+    assert {n["id"] for n in client.get("/api/notebooks", params={"folder_id": fid}).json()} == {nb["id"], book_note["id"]}
 
     # Deleting a book leaves the folder's notes alone.
     client.delete(f"/api/books/{a['id']}")
-    assert json.loads(client.get(f"/api/folders/{fid}/notebook").json()["content"]) == doc
+    assert json.loads(client.get(f"/api/notebooks/{nb['id']}").json()["content"]) == doc
 
     assert client.patch(f"/api/folders/{fid}", json={"name": "Physics"}).json()["name"] == "Physics"
     assert client.patch(f"/api/books/{b['id']}", json={"folder_id": None}).json()["folder_id"] is None
     client.patch(f"/api/books/{b['id']}", json={"folder_id": fid})
 
-    # Deleting the folder keeps its books and drops its notes.
+    # Deleting the folder keeps its books and its notes (no longer in a folder).
     assert client.delete(f"/api/folders/{fid}").json()["ok"]
     assert client.get(f"/api/books/{b['id']}").json()["folder_id"] is None
     assert client.get(f"/api/folders/{fid}").status_code == 404
+    kept = client.get(f"/api/notebooks/{nb['id']}").json()
+    assert kept["folder_id"] is None and kept["in_folder_id"] is None
     client.delete(f"/api/books/{b['id']}")
+    for note in client.get("/api/notebooks").json():
+        client.delete(f"/api/notebooks/{note['id']}")
 
 
 def test_best_pages_across_books_share_the_space(tmp_path):

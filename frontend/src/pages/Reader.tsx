@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   BookA,
-  Folder as FolderIcon,
   GraduationCap,
   Headphones,
   Highlighter,
@@ -29,7 +28,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ChapterList from '../components/ChapterList'
 import HighlightList from '../components/HighlightList'
-import Notebook, { type NotebookHandle } from '../components/Notebook'
+import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
@@ -77,8 +76,7 @@ export default function Reader({
   const toast = useToast()
   const updates = useUpdates()
   const viewer = useRef<PdfViewerHandle>(null)
-  const bookNotes = useRef<NotebookHandle>(null)
-  const folderNotes = useRef<NotebookHandle>(null)
+  const notes = useRef<NotesPanelHandle>(null)
   const [book, setBook] = useState<Book | null>(null)
   const [folder, setFolder] = useState<Folder | null>(null)
   const [startPage, setStartPage] = useState(1)
@@ -93,7 +91,6 @@ export default function Reader({
     options.ask ? { key: 1, mode: options.scope ?? 'book', page: options.page ?? 1, question: options.ask, autoSend: true } : null,
   )
   const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
-  const [notesOn, setNotesOn] = useState(reading.notesTarget)
   const [notesDot, setNotesDot] = useState(false)
   const [showOutline, setShowOutline] = useState(() => !!options.q || reading.outline())
   const [showPanel, setShowPanel] = useState(true)
@@ -243,21 +240,21 @@ export default function Reader({
     }
   }, [bookId])
 
-  // Notes go to this book's notebook, or to the folder's shared one when that is the one picked.
-  const notesTarget = folder ? notesOn : 'book'
-  const notebook = notesTarget === 'folder' ? folderNotes : bookNotes
-  const pickNotes = (t: 'book' | 'folder') => {
-    setNotesOn(t)
-    reading.setNotesTarget(t)
-  }
+  // New notes belong to this book, or to its folder as a whole (Settings > Reading).
+  const notePlace = useMemo(
+    () => (folder && reading.notesTarget() === 'folder' ? { book_id: null, folder_id: folder.id } : { book_id: bookId, folder_id: null }),
+    [folder, bookId],
+  )
+  /** Add to the note being written, and say which note it went to ("Quote added to “Chapter 2”"). */
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {
-      notebook.current?.insertHtml(html)
-      toast(notesTarget === 'folder' && folder ? message.replace(/notes$/, `“${folder.name}” notes`) : message)
+      const label = notes.current?.insertHtml(html)
+      toast(label ? message.replace(/notes$/, `“${label}”`) : message)
       setNotesDot(true)
     },
-    [toast, notebook, notesTarget, folder],
+    [toast],
   )
+  const noteTitle = currentChapter?.title ?? ''
 
   // ---- highlights
   const highlight = async (sel: SelectionInfo, color?: HighlightColor) => {
@@ -322,8 +319,8 @@ export default function Reader({
     const snip = snipState?.snip
     if (!snip || !book) return
     if (action === 'notes') {
-      notebook.current?.insertImage(snip.url, `${book.title}, p. ${snip.page}`)
-      toast(notesTarget === 'folder' && folder ? `Snip added to “${folder.name}” notes` : 'Snip added to notes')
+      const label = notes.current?.insertImage(snip.url, `${book.title}, p. ${snip.page}`)
+      toast(label ? `Snip added to “${label}”` : 'Snip added to notes')
       setNotesDot(true)
     } else {
       ask(action, snip.page, { snip })
@@ -640,42 +637,8 @@ export default function Reader({
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
             <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={() => openSettings('ai')} onStudy={study} />
           </div>
-          <div className={`min-h-0 flex-1 flex-col ${tab === 'notes' ? 'flex' : 'hidden'}`}>
-            {folder && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
-                <div className="flex min-w-0 flex-1 rounded-md bg-sunken p-0.5" role="radiogroup" aria-label="Which notes">
-                  <button
-                    role="radio"
-                    aria-checked={notesTarget === 'book'}
-                    onClick={() => pickNotes('book')}
-                    className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-xs font-medium transition ${
-                      notesTarget === 'book' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    This book
-                  </button>
-                  <button
-                    role="radio"
-                    aria-checked={notesTarget === 'folder'}
-                    onClick={() => pickNotes('folder')}
-                    className={`flex min-w-0 flex-1 items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition ${
-                      notesTarget === 'folder' ? 'bg-surface text-accent shadow-sm ring-1 ring-line' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    <FolderIcon size={12} className="shrink-0" /> <span className="truncate">{folder.name}</span>
-                    <span className="shrink-0 font-normal text-muted">· shared</span>
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className={`min-h-0 flex-1 ${notesTarget === 'book' ? 'block' : 'hidden'}`}>
-              <Notebook ref={bookNotes} bookId={bookId} bookTitle={book.title} />
-            </div>
-            {folder && (
-              <div className={`min-h-0 flex-1 ${notesTarget === 'folder' ? 'block' : 'hidden'}`}>
-                <Notebook ref={folderNotes} folderId={folder.id} bookTitle={book.title} />
-              </div>
-            )}
+          <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
+            <NotesPanel ref={notes} book={book} folder={folder} place={notePlace} suggestedTitle={noteTitle} />
           </div>
         </aside>
       </div>
@@ -685,10 +648,7 @@ export default function Reader({
           book={book}
           chapter={summaryFor}
           onClose={() => setSummaryFor(null)}
-          onInsert={(html) => {
-            notebook.current?.insertHtml(html)
-            setNotesDot(true)
-          }}
+          onInsert={(html) => addToNotes(html, 'Summary added to notes')}
           onSummarized={(id) => setChapters((cs) => cs.map((c) => (c.id === id ? { ...c, has_summary: true } : c)))}
           onNeedKey={() => openSettings('ai')}
         />

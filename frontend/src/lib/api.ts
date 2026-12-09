@@ -90,13 +90,36 @@ export interface ChatMessage {
   created_at: string
 }
 
-export interface Notebook {
+/** A note as listed: its words without Markdown, and where it belongs. */
+export interface NoteSummary {
   id: number
+  title: string // '' shows the first line instead
+  text: string // plain text: the start, or the part around a search match
+  images: number
+  book_id: number | null
+  book_title: string | null
+  folder_id: number | null // set for a folder's own notes
+  in_folder_id: number | null // the folder it shows up in: its own, or its book's
+  folder_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Note extends NoteSummary {
+  content: string // Markdown (older notes: TipTap JSON until next saved)
+}
+
+/** Where a note belongs: a book, a folder as a whole, or neither. */
+export interface NotePlace {
   book_id: number | null
   folder_id: number | null
-  title: string
-  content: string
-  updated_at: string
+}
+
+export interface NoteQuery {
+  book_id?: number
+  folder_id?: number
+  unfiled?: boolean
+  q?: string
 }
 
 export interface Summary {
@@ -429,7 +452,6 @@ export const api = {
   renameFolder: (id: number, name: string) => request<Folder>(`/api/folders/${id}`, json('PATCH', { name })),
   deleteFolder: (id: number) => request<{ ok: boolean }>(`/api/folders/${id}`, { method: 'DELETE' }),
   moveBook: (id: number, folderId: number | null) => request<Book>(`/api/books/${id}`, json('PATCH', { folder_id: folderId })),
-  folderNotebook: (folderId: number) => request<Notebook>(`/api/folders/${folderId}/notebook`),
   searchLibrary: (q: string, folderId?: number | null, signal?: AbortSignal) =>
     request<LibrarySearch>(`/api/search?q=${encodeURIComponent(q)}${folderId ? `&folder_id=${folderId}` : ''}`, { signal }),
   /** keepalive lets the last report go out even while the page is closing. */
@@ -440,10 +462,17 @@ export const api = {
   clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),
   summaries: (id: number) => request<Summary[]>(`/api/books/${id}/summaries`),
 
-  notebook: (bookId: number) => request<Notebook>(`/api/books/${bookId}/notebook`),
+  notes: (query: NoteQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '' && v !== false) params.set(k, String(v))
+    return request<NoteSummary[]>(`/api/notebooks${params.size ? `?${params}` : ''}`, { signal })
+  },
+  note: (id: number) => request<Note>(`/api/notebooks/${id}`),
+  createNote: (body: Partial<NotePlace> & { title?: string; content?: string }) => request<Note>('/api/notebooks', json('POST', body)),
   /** content is Markdown. */
-  saveNotebook: (id: number, body: { title?: string; content?: string }) =>
-    request<{ ok: boolean; updated_at: string }>(`/api/notebooks/${id}`, json('PUT', body)),
+  saveNote: (id: number, body: { title?: string; content?: string }) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', body)),
+  moveNote: (id: number, place: NotePlace) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', place)),
+  deleteNote: (id: number) => request<{ ok: boolean }>(`/api/notebooks/${id}`, { method: 'DELETE' }),
   /** A PDF or Word file of the notes, made from the editor's document (so image sizes carry over). */
   exportNotebook: async (id: number, format: 'pdf' | 'docx', doc: unknown) => {
     const bytes = await fetchFile(`/api/notebooks/${id}/export`, json('POST', { format, doc }))

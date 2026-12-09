@@ -102,8 +102,13 @@ def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_s
 @router.delete("/{book_id}")
 def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
     book = get_book(book_id, session)
-    for model in (Chapter, ChatMessage, Highlight, Notebook, Summary, Card, QuizQuestion, QuizAttempt, ReviewLog, ReadingDay):
+    for model in (Chapter, ChatMessage, Highlight, Summary, Card, QuizQuestion, QuizAttempt, ReviewLog, ReadingDay):
         session.exec(delete(model).where(model.book_id == book_id))  # type: ignore[attr-defined]
+    # Notes outlive the PDF: they stay in Notes, in the book's folder if it had one.
+    for nb in session.exec(select(Notebook).where(Notebook.book_id == book_id)).all():
+        nb.book_id, nb.folder_id = None, book.folder_id
+        nb.title = nb.title or f"Notes on {book.title}"
+        session.add(nb)
     session.delete(book)
     session.commit()
     search_service.drop_book(engine, book_id)

@@ -34,7 +34,7 @@ def test_end_to_end_without_ai(client, sample_pdf):
     snip = client.post(f"/api/books/{book['id']}/snip", json={"page": 2, "x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.5}).json()
     assert client.get(snip["url"]).status_code == 200
 
-    nb = client.get(f"/api/books/{book['id']}/notebook").json()
+    nb = client.post("/api/notebooks", json={"book_id": book["id"]}).json()
     doc = {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "hi"}]}, {"type": "image", "attrs": {"src": snip["url"]}}]}
     assert client.put(f"/api/notebooks/{nb['id']}", json={"content": doc}).status_code == 200
     for fmt, magic in (("pdf", b"%PDF"), ("docx", b"PK")):

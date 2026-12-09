@@ -17,6 +17,8 @@ def init_db() -> None:
     with engine.begin() as conn:
         allow_folder_notebooks(conn)
         add_missing_columns(conn)
+        conn.exec_driver_sql("UPDATE notebook SET created_at = updated_at WHERE created_at IS NULL")
+        drop_empty_starter_notes(conn)
     search_service.init(engine)
 
 
@@ -25,7 +27,7 @@ _NEW_COLUMNS = {
     "book": {"folder_id": "INTEGER", "course_type": "VARCHAR"},
     "folder": {"course_type": "VARCHAR"},
     "chatmessage": {"provider": "VARCHAR", "sources": "VARCHAR"},
-    "notebook": {"folder_id": "INTEGER"},
+    "notebook": {"folder_id": "INTEGER", "created_at": "DATETIME"},
     "summary": {"provider": "VARCHAR"},
 }
 
@@ -60,6 +62,22 @@ def allow_folder_notebooks(conn: Connection) -> None:
         "INSERT INTO notebook (id, book_id, title, content, updated_at) SELECT id, book_id, title, content, updated_at FROM notebook_old"
     )
     conn.exec_driver_sql("DROP TABLE notebook_old")
+
+
+def drop_empty_starter_notes(conn: Connection) -> None:
+    """Before a book could have several notes, opening its Notes tab made an empty one ("Notes on <title>",
+    "<folder> notes"). Now that notes are listed, those would only clutter the list, so empty ones go."""
+    from .routers.notebooks import plain_text
+
+    rows = conn.exec_driver_sql(
+        "SELECT n.id, n.title, n.content, b.title, f.name FROM notebook n "
+        "LEFT JOIN book b ON b.id = n.book_id LEFT JOIN folder f ON f.id = n.folder_id"
+    ).all()
+    for note_id, title, content, book_title, folder_name in rows:
+        starter = title in (f"Notes on {book_title}", f"{folder_name} notes")
+        text, images = plain_text(content or "")
+        if starter and not text and not images:
+            conn.exec_driver_sql("DELETE FROM notebook WHERE id = ?", (note_id,))
 
 
 def get_session() -> Iterator[Session]:

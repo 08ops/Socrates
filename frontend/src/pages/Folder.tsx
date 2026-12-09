@@ -1,20 +1,20 @@
-import { ArrowLeft, BookOpen, Folder as FolderIcon, GraduationCap, FolderInput, Library as LibraryIcon, Loader2, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, BookOpen, Folder as FolderIcon, GraduationCap, FolderInput, Library as LibraryIcon, Loader2, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AddTile, BookCard } from '../components/BookCard'
 import { AddBooksDialog, FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import Menu, { MenuItem, MenuSep } from '../components/Menu'
-import Notebook from '../components/Notebook'
+import NotesBrowser from '../components/NotesBrowser'
 import { GroupTiles, ReadingChart } from '../components/ProgressDashboard'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
-import { api, type Book, type Folder, type Progress } from '../lib/api'
+import { api, type Book, type Folder, type NoteSummary, type Progress } from '../lib/api'
 import { formatMinutes, plural, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
-import { openBook, openLibrary, openStudy } from '../lib/route'
+import { openBook, openLibrary, openNotes, openStudy } from '../lib/route'
 
 type Tab = 'books' | 'notes'
 
-/** A folder: its books, their combined progress, the notes they share, and search across them. */
+/** A folder: its books, their combined progress, its notes (the folder's own and its books'), and search across them. */
 export default function FolderPage({ folderId }: { folderId: number }) {
   const toast = useToast()
   const [folder, setFolder] = useState<Folder | null>(null)
@@ -27,6 +27,8 @@ export default function FolderPage({ folderId }: { folderId: number }) {
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [notes, setNotes] = useState<NoteSummary[]>([])
+  const [noteId, setNoteId] = useState<number | null>(null)
   const search = useLibrarySearch(q, folderId)
 
   const load = useCallback(() => {
@@ -37,7 +39,17 @@ export default function FolderPage({ folderId }: { folderId: number }) {
     api.books().then(setAllBooks).catch((e: Error) => toast(e.message, 'error'))
     api.folders().then(setFolders).catch(() => setFolders([]))
     api.progress(folderId).then(setProgress).catch(() => setProgress(null))
+    api
+      .notes({ folder_id: folderId })
+      .then(setNotes)
+      .catch(() => setNotes([]))
   }, [folderId, toast])
+  const countNotes = useCallback(() => {
+    api
+      .notes({ folder_id: folderId })
+      .then(setNotes)
+      .catch(() => undefined)
+  }, [folderId])
   useEffect(load, [load])
 
   useEffect(() => {
@@ -58,7 +70,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
   const bookProgress = useMemo(() => new Map((progress?.books ?? []).map((b) => [b.id, b])), [progress])
 
   const remove = async (book: Book) => {
-    if (!confirm(`Remove "${book.title}" from your library? Its notes, highlights, chat, summaries and flashcards will be deleted too.`)) return
+    if (!confirm(`Remove "${book.title}" from your library? Its highlights, chat, summaries and flashcards will be deleted too. Its notes stay in Notes.`)) return
     await api.deleteBook(book.id)
     load()
   }
@@ -66,7 +78,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
   const deleteFolder = async () => {
     if (!folder) return
     const books = folder.books ? ` Its ${plural(folder.books, 'book')} will stay in your library.` : ''
-    if (!confirm(`Delete the folder "${folder.name}"?${books} Its shared notes will be deleted.`)) return
+    if (!confirm(`Delete the folder "${folder.name}"?${books} Its notes stay in Notes.`)) return
     try {
       await api.deleteFolder(folder.id)
       toast(`Deleted “${folder.name}”`)
@@ -152,7 +164,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
 
         <div className="mt-10 flex flex-wrap items-center gap-3 border-b border-line">
           <TabButton active={tab === 'books' && !q.trim()} onClick={() => showTab('books')} icon={<BookOpen size={15} />} label="Books" count={folder.books} />
-          <TabButton active={tab === 'notes' && !q.trim()} onClick={() => showTab('notes')} icon={<NotebookPen size={15} />} label="Shared notes" />
+          <TabButton active={tab === 'notes' && !q.trim()} onClick={() => showTab('notes')} icon={<NotebookPen size={15} />} label="Notes" count={notes.length} />
           <SearchBox
             value={q}
             onChange={setQ}
@@ -181,9 +193,22 @@ export default function FolderPage({ folderId }: { folderId: number }) {
               />
             </section>
           ) : tab === 'notes' ? (
-            <section aria-label="Shared notes">
-              <div className="h-[70vh] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface">
-                <Notebook folderId={folder.id} bookTitle={folder.name} />
+            <section aria-label="Notes">
+              <div className="flex h-[72vh] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface">
+                <NotesBrowser
+                  place={{ kind: 'folder', id: folder.id }}
+                  noteId={noteId}
+                  onOpen={setNoteId}
+                  books={allBooks}
+                  folders={folders}
+                  onChanged={countNotes}
+                  className="flex-1"
+                  picker={
+                    <button className="flex items-center gap-1 px-1 text-xs text-muted hover:text-ink" onClick={() => openNotes({ kind: 'folder', id: folder.id }, noteId)}>
+                      Open in Notes <ArrowUpRight size={12} />
+                    </button>
+                  }
+                />
               </div>
             </section>
           ) : books.length === 0 ? (
