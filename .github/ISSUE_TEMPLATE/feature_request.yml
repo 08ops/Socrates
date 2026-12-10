@@ -1,0 +1,16 @@
+name: Suggestion
+description: An idea to make Socrates better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What it would do, and when you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What you do now
+      description: Optional. How you manage today without it.

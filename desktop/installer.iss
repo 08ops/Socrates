@@ -16,6 +16,11 @@ AppVersion={#AppVersion}
 AppVerName=Socrates {#AppVersion}
 AppPublisher=Socrates
 AppPublisherURL=https://github.com/08ops/Socrates
+AppSupportURL=https://github.com/08ops/Socrates/issues
+AppUpdatesURL=https://github.com/08ops/Socrates/releases
+AppCopyright=Copyright (c) 2026 08ops
+; The licence page; silent installs (updates) skip it.
+LicenseFile=..\LICENSE
 DefaultDirName={autopf}\Socrates
 DefaultGroupName=Socrates
 DisableProgramGroupPage=yes

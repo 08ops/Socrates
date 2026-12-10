@@ -1,5 +1,6 @@
 import { GraduationCap, Library as LibraryIcon, Moon, NotebookPen, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import DocViewer from './components/DocViewer'
 import ErrorBoundary from './components/ErrorBoundary'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
@@ -48,7 +49,12 @@ export default function App() {
   const toggleTheme = useCallback(() => setAppearance({ theme: isDark() ? 'light' : 'dark' }), [])
   const showSettings = useCallback(() => openSettings(), [])
 
-  const tour = <Tour settings={settings} onSettings={setSettings} />
+  const tour = (
+    <>
+      <Tour settings={settings} onSettings={setSettings} />
+      <DocViewer />
+    </>
+  )
 
   return route.view === 'book' ? (
     <ErrorBoundary key={JSON.stringify(route)}>

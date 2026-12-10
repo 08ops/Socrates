@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, type Settings } from '../lib/api'
+import { openDoc } from '../lib/docs'
 import { openSettings } from '../lib/route'
 import { closeTour, openTour, TOUR_STEPS, useTourStep, type TourStep } from '../lib/tour'
 
@@ -340,7 +341,10 @@ function ConnectGemini({ settings, onSettings, onLeave }: { settings: Settings |
       </form>
       {problem && <p className="mt-2 text-sm text-danger">{problem}</p>}
       <p className="mt-3 text-xs leading-relaxed text-muted">
-        The key stays on this computer. With a free key, Google may use your questions to improve its products, so don't send anything private.
+        The key stays on this computer. With a free key, Google may use your questions to improve its products, so don't send anything private.{' '}
+        <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => openDoc('privacy')}>
+          Privacy policy
+        </button>
       </p>
     </>
   )

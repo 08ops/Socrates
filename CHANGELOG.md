@@ -1,0 +1,39 @@
+# Changelog
+
+What changed in each version of Socrates. Downloads are on the
+[Releases](https://github.com/08ops/Socrates/releases) page.
+
+## 1.3.1 (unreleased)
+
+- Privacy Policy, Terms of Use, licence and open-source notices, readable in **Settings › About** and shipped
+  with the app. Socrates' own code is under the MIT License.
+
+## 1.3.0 (10 December 2026)
+
+First public release.
+
+- Notes: underline, highlights in four colours, and pictures at the left or right with text beside them
+  (PDF and Word exports keep the layout).
+- **Format with AI** lays out a note, or a selected part, more readably without changing its words.
+- **Settings › Feedback** sends a suggestion or problem report as a GitHub issue.
+- Exported notes no longer end with a blank page.
+- When you're offline and local Qwen can't run because Ollama isn't installed or running, the error says so.
+
+## 1.2.0 (9 December 2026)
+
+- As many notes as you like: each reading session gets its own note, and older notes are a click away.
+- A **Notes** page with every note, sorted by folder and book, with search. Drag a note onto a folder or book
+  to file it there.
+- Removing a book or folder keeps its notes.
+
+## 1.1.0 (7 December 2026)
+
+- A welcome tour on first start, including how Socrates' AI works and how to get a free Gemini key.
+- Gemini keys are checked with Google before they're saved.
+
+## 1.0.0 (2 December 2026)
+
+- The Windows app: installer, its own window, and a library in `%LOCALAPPDATA%\Socrates`.
+- Updates itself from GitHub Releases.
+- Reader with Ask Socrates, highlights, snips, notes, chapter summaries, flashcards, quizzes, search across
+  books, folders and reading progress.

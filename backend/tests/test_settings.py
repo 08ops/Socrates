@@ -161,3 +161,13 @@ def test_feedback_details_name_the_setup_but_not_the_student(client, monkeypatch
     assert "TypeError: x is undefined" in text and "2026-12-10 09:00:01" in text
     assert "SECRET" not in text and home not in text and Path.home().name not in text
     assert feedback.scrub(r"C:\Users\Ama\Desktop\a.pdf and /c/Users/Ama/x") == r"C:\Users\…\Desktop\a.pdf and /c/Users/…/x"
+
+
+def test_legal_documents_are_served(client):
+    privacy = client.get("/api/docs/privacy").json()
+    assert privacy["title"] == "Privacy Policy" and privacy["markdown"] and "Gemini" in privacy["text"]
+    licence = client.get("/api/docs/license").json()
+    assert not licence["markdown"] and licence["text"].startswith("MIT License")
+    assert client.get("/api/docs/terms").status_code == 200
+    assert client.get("/api/docs/settings").status_code == 404  # only the listed documents, never other files
+    assert client.get("/api/docs/..%2F.env").status_code == 404

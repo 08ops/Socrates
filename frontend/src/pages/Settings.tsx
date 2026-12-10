@@ -17,6 +17,9 @@ import {
   Monitor,
   Moon,
   Palette,
+  Scale,
+  ScrollText,
+  ShieldCheck,
   Sun,
   Type,
   Volume2,
@@ -47,6 +50,7 @@ import {
 import { HIGHLIGHT_COLORS } from '../lib/highlights'
 import { PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
+import { openDoc } from '../lib/docs'
 import { openTour } from '../lib/tour'
 import { checkForUpdates, downloadUpdate, installUpdate, refreshUpdates, useUpdates } from '../lib/updates'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
@@ -948,6 +952,28 @@ function AboutSection({ settings }: { settings: Settings }) {
         <Row label="Welcome tour">
           <button className="btn" onClick={() => openTour()}>
             <Compass size={14} /> Show the tour
+          </button>
+        </Row>
+      </Group>
+      <Group title="Legal">
+        <Row label="Privacy policy">
+          <button className="btn" onClick={() => openDoc('privacy')}>
+            <ShieldCheck size={14} /> Read
+          </button>
+        </Row>
+        <Row label="Terms of use">
+          <button className="btn" onClick={() => openDoc('terms')}>
+            <ScrollText size={14} /> Read
+          </button>
+        </Row>
+        <Row label="Licence (MIT)">
+          <button className="btn" onClick={() => openDoc('license')}>
+            <Scale size={14} /> Read
+          </button>
+        </Row>
+        <Row label="Open-source software in Socrates">
+          <button className="btn" onClick={() => openDoc('notices')}>
+            <Scale size={14} /> Read
           </button>
         </Row>
       </Group>

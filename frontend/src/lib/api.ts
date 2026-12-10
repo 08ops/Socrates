@@ -491,6 +491,7 @@ export const api = {
   /** Format with AI: the same words laid out better, as Markdown (nothing is saved). */
   formatNote: (markdown: string, title: string) =>
     request<{ markdown: string; provider: string | null; note: string | null }>('/api/notebooks/format', json('POST', { markdown, title })),
+  doc: (name: string) => request<{ title: string; text: string; markdown: boolean }>(`/api/docs/${name}`),
   feedbackDetails: () => request<{ details: string; repo: string }>('/api/feedback'),
   connectGemini: (key: string) => request<Settings & { warning: string }>('/api/settings/gemini-key', json('POST', { api_key: key })),
   openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),

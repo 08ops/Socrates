@@ -28,6 +28,7 @@ FRONTEND = ROOT / "frontend"
 VENV = DESKTOP / ".venv"
 VENV_PY = VENV / "Scripts" / "python.exe"
 DIST = DESKTOP / "dist"
+LEGAL_DOCS = ("LICENSE", "PRIVACY.md", "TERMS.md", "THIRD_PARTY_NOTICES.md")  # shipped in the app, shown in Settings > About
 
 
 def step(text: str) -> None:
@@ -110,6 +111,13 @@ def main() -> None:
     exe = DIST / "Socrates" / "Socrates.exe"
     size = sum(f.stat().st_size for f in (DIST / "Socrates").rglob("*") if f.is_file())
     print(f"  {exe} ({size / 1e6:.0f} MB with its files)")
+
+    step("Adding the privacy policy, terms and licences")
+    run([str(python), str(DESKTOP / "notices.py"), str(DIST / "Socrates")], ROOT)
+    docs = DIST / "Socrates" / "_internal" / "docs"
+    docs.mkdir(exist_ok=True)
+    for name in LEGAL_DOCS:
+        shutil.copy2(ROOT / name, docs / name)
 
     step("Making the portable zip")
     portable = DIST / f"Socrates-{v}-portable.zip"

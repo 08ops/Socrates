@@ -1,0 +1,34 @@
+name: Problem
+description: Something in Socrates doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public: don't paste API keys or anything private. For security problems, use SECURITY.md instead.
+        Tip: **Settings › Feedback** in the app fills in this report with your app details.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open a book
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Socrates version
+      description: Settings › About
+      placeholder: "1.3.0"
+  - type: textarea
+    id: details
+    attributes:
+      label: Screenshots or app details
+      description: Optional. Settings › Feedback can copy the app details for you.

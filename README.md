@@ -1,8 +1,18 @@
 # Socrates
 
 Read your PDFs with an AI tutor beside the page. Socrates runs on your own computer: your books, notes and
-study progress stay in the `data/` folder, and the AI is free-first (Google Gemini's free tier, with free
-Groq and a local Qwen model as backups).
+study progress stay on it, and the AI is free-first (Google Gemini's free tier, with free Groq and a local
+Qwen model as backups).
+
+## Download
+
+**[Download Socrates for Windows](https://github.com/08ops/Socrates/releases/latest)**: get
+`Socrates-Setup-<version>.exe` under **Assets** and run it. Windows may say "Windows protected your PC" because
+the installer isn't signed; click **More info**, then **Run anyway**. Socrates updates itself after that.
+
+For the AI you need a free Gemini key; the welcome tour shows how to get one. Before you start, read the
+[Privacy Policy](PRIVACY.md) to see what is sent to Google and other services, and the
+[Terms of Use](TERMS.md).
 
 ## What it does
 
@@ -45,7 +55,8 @@ Groq and a local Qwen model as backups).
   - **Feedback:** write a suggestion or a problem report and send it as a GitHub issue (you see it on GitHub
     before it is posted), optionally with app details: version, Windows, which AIs are set up (never keys) and
     recent errors, with your user name taken out of paths.
-  - **About:** the version, a button that opens your library folder, and the welcome tour.
+  - **About:** the version, a button that opens your library folder, the welcome tour, and the privacy
+    policy, terms of use and licences.
 
   Look, text and reading choices are saved on this computer; the rest is saved with your library.
 
@@ -141,3 +152,12 @@ cd frontend && npx tsc -b && npx oxlint && npm run build  # types, lint, build
 
 Backend: FastAPI, SQLModel/SQLite, PyMuPDF, google-genai. Frontend: React, Vite, TypeScript, Tailwind,
 react-pdf, TipTap.
+
+## Privacy, terms and licence
+
+- [Privacy Policy](PRIVACY.md): no accounts, analytics or tracking; what goes to Gemini, Groq and GitHub, and when.
+- [Terms of Use](TERMS.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+- Socrates' own code is under the [MIT License](LICENSE). The Windows app also contains open-source software
+  listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (made by `desktop/notices.py` at each build).
+  One of them, PyMuPDF, is under the AGPL-3.0, so the app as distributed is covered by the AGPL-3.0 as a
+  whole; its full source is this repository.

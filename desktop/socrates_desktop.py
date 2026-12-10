@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "Socrates"
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 # A fixed port keeps the window's saved preferences (theme, zoom, panel sizes) between runs; they belong to
 # the page's address. If something else has it, any free port is used instead.
 PREFERRED_PORT = 48765
@@ -38,6 +38,8 @@ os.environ["SOCRATES_DATA_DIR"] = str(DATA)
 os.environ["SOCRATES_VERSION"] = VERSION  # shown in Settings, and compared with new releases
 os.environ["SOCRATES_INSTALL_KIND"] = INSTALL_KIND
 os.environ.setdefault("SOCRATES_FRONTEND_DIST", str(BUNDLE / "frontend" / "dist"))
+if hasattr(sys, "_MEIPASS"):  # the built app: build.py copies the privacy policy, terms and licences in here
+    os.environ.setdefault("SOCRATES_DOCS_DIR", str(BUNDLE / "docs"))
 if not FROZEN:
     sys.path.insert(0, str(BUNDLE / "backend"))
 
