@@ -164,6 +164,8 @@ class AskInput:
     library_books: list[tuple[str, str]] = field(default_factory=list)
     library_pages: list[tuple[str, int, str]] = field(default_factory=list)
     scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
+    # A job that isn't tutoring (e.g. tidying notes): the whole system prompt, with `question` as the whole request.
+    system: str = ""
 
 
 def _client() -> genai.Client:
@@ -211,6 +213,8 @@ def _friendly(exc: Exception, model: str | None = None) -> GeminiError:
 
 def visible_prompt(inp: AskInput) -> str:
     """The part of the user turn that is kept in chat history (without bulky book context)."""
+    if inp.system:
+        return inp.question
     parts = []
     if inp.selection:
         where = f" (page {inp.page})" if inp.page else ""
@@ -231,6 +235,8 @@ def visible_prompt(inp: AskInput) -> str:
 
 
 def system_prompt(inp: AskInput) -> str:
+    if inp.system:
+        return inp.system
     system = BASE_SYSTEM.format(book=inp.book_title)
     if inp.mode == "socratic":
         system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]

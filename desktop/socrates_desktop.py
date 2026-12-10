@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "Socrates"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # A fixed port keeps the window's saved preferences (theme, zoom, panel sizes) between runs; they belong to
 # the page's address. If something else has it, any free port is used instead.
 PREFERRED_PORT = 48765

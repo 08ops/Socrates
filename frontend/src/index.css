@@ -274,6 +274,47 @@ body {
   transform: translate(40%, 40%);
   cursor: nwse-resize;
 }
+/* Pictures at the left or right with the text beside them; a picture, a main heading or a divider starts below.
+   The same rules as the PDF and Word exports. */
+.notebook-editor .ProseMirror {
+  display: flow-root;
+}
+.notebook-editor .ProseMirror [data-resize-container],
+.notebook-editor .ProseMirror :where(h1, h2, hr) {
+  clear: both;
+}
+.notebook-editor .ProseMirror [data-resize-container][data-align='left'],
+.notebook-editor .ProseMirror [data-resize-container][data-align='right'] {
+  max-width: 60%;
+  margin-top: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+.notebook-editor .ProseMirror [data-resize-container][data-align='left'] {
+  float: left;
+  justify-content: flex-start;
+  margin-right: 1.25rem;
+}
+.notebook-editor .ProseMirror [data-resize-container][data-align='right'] {
+  float: right;
+  justify-content: flex-end;
+  margin-left: 1.25rem;
+}
+/* Beside a picture, lists and quotes get narrower instead of running under it. */
+.notebook-editor .ProseMirror :where(ul, ol, blockquote, pre) {
+  display: flow-root;
+}
+/* Highlights: the reader's colours, with dark text so they read in dark mode too. */
+.notebook-editor .ProseMirror mark {
+  background-color: #ffe066;
+  color: #1c1917 !important;
+  border-radius: 2px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.notebook-editor .ProseMirror mark :where(strong, a, code) {
+  color: inherit;
+}
 .notebook-editor .ProseMirror code::before,
 .notebook-editor .ProseMirror code::after {
   content: none;

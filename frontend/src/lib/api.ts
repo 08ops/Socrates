@@ -488,6 +488,10 @@ export const api = {
   settings: () => request<Settings>('/api/settings'),
   saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
   /** Check a Gemini key with Google, then save it. Rejected keys aren't saved; `warning` when it couldn't be checked. */
+  /** Format with AI: the same words laid out better, as Markdown (nothing is saved). */
+  formatNote: (markdown: string, title: string) =>
+    request<{ markdown: string; provider: string | null; note: string | null }>('/api/notebooks/format', json('POST', { markdown, title })),
+  feedbackDetails: () => request<{ details: string; repo: string }>('/api/feedback'),
   connectGemini: (key: string) => request<Settings & { warning: string }>('/api/settings/gemini-key', json('POST', { api_key: key })),
   openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
   updates: () => request<UpdateStatus>('/api/updates'),

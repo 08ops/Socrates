@@ -16,8 +16,9 @@ from xml.sax.saxutils import escape
 
 from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.enum.text import WD_COLOR_INDEX
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
 from PIL import Image as PILImage
 from reportlab.lib import colors
@@ -39,11 +40,17 @@ from reportlab.platypus import (
     TableStyle,
     XPreformatted,
 )
+from reportlab.platypus.flowables import ImageAndFlowables
 
 from ..config import IMAGES_DIR
 
 Node = dict[str, Any]
 MAX_IMG_WIDTH_IN = 6.0
+FLOAT_MAX_SHARE = 0.6  # a picture with text beside it takes at most this much of the line
+DEFAULT_HIGHLIGHT = "#ffe066"
+# Word can only highlight in its own colours; these are the nearest to the notes' four.
+DOCX_HIGHLIGHTS = {"#a6e3a1": WD_COLOR_INDEX.BRIGHT_GREEN, "#9cc9ff": WD_COLOR_INDEX.TURQUOISE, "#ffb3c7": WD_COLOR_INDEX.PINK}
+_HEX = re.compile(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -95,6 +102,46 @@ def _px(value) -> float | None:
         return None
 
 
+def _highlight_color(mark: Node) -> str:
+    color = str((mark.get("attrs") or {}).get("color") or "")
+    return color.lower() if _HEX.fullmatch(color) else DEFAULT_HIGHLIGHT
+
+
+def _side(node: Node) -> str | None:
+    """'left' or 'right' for a picture that has text beside it; None for one on a line of its own."""
+    align = (node.get("attrs") or {}).get("align")
+    return align if node.get("type") == "image" and align in ("left", "right") else None
+
+
+def _is_blank(node: Node) -> bool:
+    return node.get("type") == "paragraph" and not plain_text(node).replace("\u00a0", " ").strip() and not any(
+        c.get("type") != "text" and c.get("type") != "hardBreak" for c in _children(node)
+    )
+
+
+def tidy(nodes: list[Node]) -> list[Node]:
+    """Drop empty lines at the start and end and keep at most one in a row, so a page isn't left blank."""
+    out: list[Node] = []
+    for n in nodes:
+        if _is_blank(n) and (not out or _is_blank(out[-1])):
+            continue
+        out.append(n)
+    while out and _is_blank(out[-1]):
+        out.pop()
+    return out
+
+
+def _beside(nodes: list[Node], start: int) -> int:
+    """Where the text that sits beside a picture at nodes[start - 1] ends: the next picture, divider or main heading."""
+    end = start
+    while end < len(nodes):
+        n = nodes[end]
+        if n.get("type") in ("image", "horizontalRule") or (n.get("type") == "heading" and int((n.get("attrs") or {}).get("level", 1)) <= 2):
+            break
+        end += 1
+    return end
+
+
 # --------------------------------------------------------------------------- DOCX
 def _docx_runs(par, nodes: list[Node]) -> None:
     for n in nodes:
@@ -123,9 +170,7 @@ def _docx_runs(par, nodes: list[Node]) -> None:
                 run.underline = True
                 run.font.color.rgb = RGBColor(0x1A, 0x56, 0xDB)
             elif mt == "highlight":
-                from docx.enum.text import WD_COLOR_INDEX
-
-                run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+                run.font.highlight_color = DOCX_HIGHLIGHTS.get(_highlight_color(mark), WD_COLOR_INDEX.YELLOW)
 
 
 def _docx_hr(doc) -> None:
@@ -176,6 +221,13 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
             doc.add_paragraph(f"[image: {attrs.get('alt') or 'not available'}]")
             return
         w, _h = _image_size_in(data, _px(attrs.get("width")))
+        side = _side(node)
+        if side:
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(0)
+            shape = p.add_run().add_picture(data, width=Inches(min(w, MAX_IMG_WIDTH_IN * FLOAT_MAX_SHARE)))
+            _docx_float(shape._inline, side, attrs.get("title") or attrs.get("alt") or "")
+            return
         doc.add_picture(data, width=Inches(w))
         doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
         caption = attrs.get("title") or attrs.get("alt")
@@ -188,6 +240,32 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
     else:
         for c in _children(node):
             _docx_block(doc, c, depth)
+
+
+def _docx_float(inline, side: str, description: str) -> None:
+    """Make an inline picture float at the left or right, with the text that follows wrapping round it."""
+    extent = inline.find(qn("wp:extent"))
+    doc_pr = inline.find(qn("wp:docPr"))
+    graphic = inline.find(qn("a:graphic"))
+    gap = "114300"  # 0.125 inch between the picture and the text
+    anchor = parse_xml(
+        f'<wp:anchor {nsdecls("wp")} distT="0" distB="{gap}" distL="{gap if side == "right" else 0}" '
+        f'distR="{gap if side == "left" else 0}" simplePos="0" relativeHeight="251658240" behindDoc="0" '
+        'locked="0" layoutInCell="1" allowOverlap="1">'
+        '<wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="column"><wp:align>{side}</wp:align></wp:positionH>'
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        f'<wp:extent cx="{extent.get("cx")}" cy="{extent.get("cy")}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        '<wp:wrapSquare wrapText="bothSides"/>'
+        "</wp:anchor>"
+    )
+    if description:
+        doc_pr.set("descr", description)
+    anchor.append(doc_pr)
+    anchor.append(parse_xml(f"<wp:cNvGraphicFramePr {nsdecls('wp')}/>"))
+    anchor.append(graphic)
+    inline.getparent().replace(inline, anchor)
 
 
 def _docx_list_item(doc, item: Node, depth: int, style: str | None, prefix: str | None, task: bool = False) -> None:
@@ -212,7 +290,7 @@ def to_docx(doc_json: Node, title: str) -> bytes:
     normal.font.name = "Calibri"
     normal.font.size = Pt(11)
     doc.add_heading(title, level=0)
-    for node in _children(doc_json):
+    for node in tidy(_children(doc_json)):
         _docx_block(doc, node)
     buf = io.BytesIO()
     doc.save(buf)
@@ -305,7 +383,7 @@ def _rl_inline(nodes: list[Node]) -> str:
             elif mt == "code":
                 text = f'<font face="{MONO}" backColor="#f0f0f0">{text}</font>'
             elif mt == "highlight":
-                text = f'<font backColor="#fff3a3">{text}</font>'
+                text = f'<font backColor="{_highlight_color(mark)}">{text}</font>'
             elif mt == "link":
                 href = escape((mark.get("attrs") or {}).get("href", ""), {'"': "&quot;"})
                 text = f'<a href="{href}" color="#1a56db"><u>{text}</u></a>'
@@ -313,10 +391,71 @@ def _rl_inline(nodes: list[Node]) -> str:
     return "".join(out)
 
 
+def _rl_image(node: Node, st: dict[str, ParagraphStyle], max_w: float = MAX_IMG_WIDTH_IN):
+    """A picture and its caption: (picture, caption or None), or None if the picture can't be found."""
+    attrs = node.get("attrs") or {}
+    data = _load_image(attrs.get("src", ""))
+    if data is None:
+        return None
+    w, h = _image_size_in(data, _px(attrs.get("width")))
+    if w > max_w:
+        w, h = max_w, h * max_w / w
+    max_h = 8.5
+    if h > max_h:
+        w, h = w * max_h / h, max_h
+    img = RLImage(data, width=w * inch, height=h * inch)
+    caption = attrs.get("title") or attrs.get("alt")
+    return img, (Paragraph(escape(caption), st["caption"]) if caption else None), w
+
+
+def _missing_image(node: Node, st: dict[str, ParagraphStyle]) -> Paragraph:
+    return Paragraph(escape(f"[image: {(node.get('attrs') or {}).get('alt') or 'not available'}]"), st["caption"])
+
+
+class _Captioned(Table):
+    """A picture with its caption under it, usable where ReportLab expects a picture (text wrapping round it)."""
+
+    def _restrictSize(self, aW, aH):  # noqa: N802 - ReportLab's name
+        return self.wrap(aW, aH)
+
+    def _unRestrictSize(self):  # noqa: N802
+        pass
+
+
+def _rl_floating(node: Node, beside: list, st: dict[str, ParagraphStyle], side: str) -> list:
+    """A picture at the left or right of the page with the following text laid out beside it, then below."""
+    made = _rl_image(node, st, (A4[0] / inch - 1.8) * FLOAT_MAX_SHARE)
+    if made is None:
+        return [_missing_image(node, st), *beside]
+    img, caption, w = made
+    if caption is not None:
+        box = _Captioned([[img], [caption]], colWidths=[w * inch])
+        box.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+        img = box
+    gap = 12
+    return [
+        Spacer(1, 4),
+        ImageAndFlowables(
+            img, beside or [Spacer(1, 1)], imageSide=side, imageTopPadding=2, imageBottomPadding=6,
+            imageLeftPadding=gap if side == "right" else 0, imageRightPadding=gap if side == "left" else 0,
+        ),
+        Spacer(1, 6),
+    ]
+
+
 def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = False) -> list:
     flow: list = []
-    for node in nodes:
+    i = 0
+    while i < len(nodes):
+        node = nodes[i]
+        i += 1
         t = node.get("type")
+        if side := _side(node):
+            end = _beside(nodes, i)
+            flow.extend(_rl_floating(node, _rl_blocks(nodes[i:end], st, quote), st, side))
+            i = end
+            continue
         if t == "paragraph":
             markup = _rl_inline(_children(node))
             flow.append(Paragraph(markup or "&nbsp;", st["quote" if quote else "body"]))
@@ -355,22 +494,16 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
         elif t == "horizontalRule":
             flow.append(HRFlowable(width="100%", thickness=0.6, color=colors.HexColor("#bbbbbb"), spaceBefore=6, spaceAfter=8))
         elif t == "image":
-            attrs = node.get("attrs") or {}
-            data = _load_image(attrs.get("src", ""))
-            if data is None:
-                flow.append(Paragraph(escape(f"[image: {attrs.get('alt') or 'not available'}]"), st["caption"]))
+            made = _rl_image(node, st)
+            if made is None:
+                flow.append(_missing_image(node, st))
                 continue
-            w, h = _image_size_in(data, _px(attrs.get("width")))
-            max_h = 8.5
-            if h > max_h:
-                w, h = w * max_h / h, max_h
-            img = RLImage(data, width=w * inch, height=h * inch)
+            img, caption, _w = made
             img.hAlign = "CENTER"
             flow.append(Spacer(1, 4))
             flow.append(img)
-            caption = attrs.get("title") or attrs.get("alt")
-            if caption:
-                flow.append(Paragraph(escape(caption), st["caption"]))
+            if caption is not None:
+                flow.append(caption)
             flow.append(Spacer(1, 8))
         else:
             flow.extend(_rl_blocks(_children(node), st, quote))
@@ -385,7 +518,7 @@ def to_pdf(doc_json: Node, title: str) -> bytes:
         buf, pagesize=A4, title=title, author="Socrates",
         leftMargin=0.9 * inch, rightMargin=0.9 * inch, topMargin=0.9 * inch, bottomMargin=0.9 * inch,
     )
-    flow = [Paragraph(escape(title), st["title"])] + _rl_blocks(_children(doc_json), st)
+    flow = [Paragraph(escape(title), st["title"])] + _rl_blocks(tidy(_children(doc_json)), st)
 
     def _footer(canvas, doc):
         canvas.saveState()

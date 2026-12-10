@@ -2,8 +2,10 @@ import {
   ArrowLeft,
   ArrowUpCircle,
   BookOpen,
+  Check,
   CircleHelp,
   Compass,
+  Copy,
   ExternalLink,
   FolderOpen,
   GraduationCap,
@@ -11,6 +13,7 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  MessageSquarePlus,
   Monitor,
   Moon,
   Palette,
@@ -56,6 +59,7 @@ const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'ai', label: 'AI models', icon: <KeyRound size={16} /> },
   { id: 'study', label: 'Study', icon: <Layers size={16} /> },
   { id: 'updates', label: 'Updates', icon: <ArrowUpCircle size={16} /> },
+  { id: 'feedback', label: 'Feedback', icon: <MessageSquarePlus size={16} /> },
   { id: 'about', label: 'About', icon: <Info size={16} /> },
 ]
 
@@ -152,6 +156,7 @@ export default function SettingsPage({ section, shared, onSaved }: { section: Se
           {section === 'socrates' && (server ? <SocratesSection settings={server} save={save} saved={saved} /> : loading)}
           {section === 'study' && (server ? <StudySection settings={server} save={save} saved={saved} /> : loading)}
           {section === 'updates' && (server ? <UpdatesSection save={save} saved={saved} /> : loading)}
+          {section === 'feedback' && <FeedbackSection />}
           {section === 'about' && (server ? <AboutSection settings={server} /> : loading)}
           {/* Kept mounted so typed changes survive a visit to another section. */}
           {server ? (
@@ -815,6 +820,111 @@ function UpdatesSection({ save, saved }: { save: (patch: SettingsUpdate) => Prom
 }
 
 // --------------------------------------------------------------------------- About
+type FeedbackKind = 'suggestion' | 'problem'
+const FEEDBACK_KINDS: Option<FeedbackKind>[] = [
+  { id: 'suggestion', label: 'Suggestion' },
+  { id: 'problem', label: 'Problem' },
+]
+const GITHUB_URL_MAX = 7000 // longer links are cut off by browsers or GitHub
+
+/** The report as Markdown: what the student wrote, then the app details if they keep them in. */
+function feedbackBody(text: string, details: string | null): string {
+  const appInfo = details ? `\n\n---\n**App details**\n\n\`\`\`\n${details}\n\`\`\`` : ''
+  return `${text.trim()}${appInfo}`
+}
+
+/** Settings > Feedback: a suggestion or a problem, sent as a GitHub issue the student sees before it's posted. */
+function FeedbackSection() {
+  const toast = useToast()
+  const [kind, setKind] = useState<FeedbackKind>('suggestion')
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState('')
+  const [withDetails, setWithDetails] = useState(true)
+  const [info, setInfo] = useState<{ details: string; repo: string } | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    api.feedbackDetails().then(setInfo, () => setInfo({ details: '', repo: '08ops/Socrates' }))
+  }, [])
+
+  const ready = !!(title.trim() || text.trim())
+  const details = withDetails && info?.details ? info.details : null
+  const heading = title.trim() || text.trim().split('\n')[0].slice(0, 80)
+  const url = (() => {
+    const repo = info?.repo ?? '08ops/Socrates'
+    const make = (body: string) =>
+      `https://github.com/${repo}/issues/new?${new URLSearchParams({ title: heading, body, labels: kind === 'problem' ? 'bug' : 'enhancement' })}`
+    let link = make(feedbackBody(text, details))
+    // Too long for a link: keep what the student wrote whole, and send the app details without the oldest errors.
+    for (let cut = details; link.length > GITHUB_URL_MAX && cut; ) {
+      cut = cut.length > 200 ? cut.slice(0, Math.floor(cut.length * 0.7)) + '\n…' : null
+      link = make(feedbackBody(text, cut))
+    }
+    return link.length > GITHUB_URL_MAX ? make(feedbackBody(text.slice(0, 5000) + '\n…', null)) : link
+  })()
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(`${heading}\n\n${feedbackBody(text, details)}`)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast("Couldn't copy", 'error')
+    }
+  }
+
+  return (
+    <>
+      <Heading title="Feedback" />
+      <Group>
+        <Row label="Kind">
+          <Segmented value={kind} options={FEEDBACK_KINDS} onChange={setKind} label="Kind of feedback" />
+        </Row>
+        <Row label="Title" stack htmlFor="feedback-title">
+          <input
+            id="feedback-title"
+            className="input"
+            value={title}
+            maxLength={120}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={kind === 'problem' ? 'What went wrong' : 'Your idea'}
+          />
+        </Row>
+        <Row label="Details" stack htmlFor="feedback-text">
+          <textarea
+            id="feedback-text"
+            className="input min-h-36 resize-y leading-relaxed"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={kind === 'problem' ? 'What you did, what happened, what you expected' : 'What it would do, and when you would use it'}
+          />
+        </Row>
+        <Row label="Include app details">
+          <Toggle label="Include app details" checked={withDetails} onChange={setWithDetails} />
+        </Row>
+        {withDetails && info?.details && (
+          <div className="px-5 pb-3.5">
+            <pre className="max-h-48 overflow-auto rounded-md bg-sunken px-3 py-2 font-mono text-xs whitespace-pre-wrap text-muted">{info.details}</pre>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5">
+          <button className="btn" onClick={copy} disabled={!ready}>
+            {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
+          </button>
+          <a
+            className={`btn btn-primary ${ready ? '' : 'pointer-events-none opacity-50'}`}
+            href={ready ? url : undefined}
+            target="_blank"
+            rel="noreferrer"
+            aria-disabled={!ready}
+          >
+            <ExternalLink size={14} /> Send on GitHub
+          </a>
+        </div>
+      </Group>
+    </>
+  )
+}
+
 function AboutSection({ settings }: { settings: Settings }) {
   const toast = useToast()
   const open = () => api.openDataFolder().catch((e: Error) => toast(e.message, 'error'))

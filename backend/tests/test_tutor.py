@@ -6,6 +6,7 @@ from app import config
 from app.services import gemini_service as gem
 from app.services import groq_service as groq
 from app.services import local_service as local
+from app.services import model_download
 from app.services import tutor
 
 
@@ -15,7 +16,7 @@ def fake(monkeypatch):
 
     "*gemini" / "*groq" make every model of that family fail; Qwen is called "local".
     """
-    state = {"ready": True, "errors": {}, "daily": True, "deep_model": "", "backups": [], "groq_key": "", "groq_models": ["groq-big"], "calls": []}
+    state = {"ready": True, "running": False, "downloaded": False, "errors": {}, "daily": True, "deep_model": "", "backups": [], "groq_key": "", "groq_models": ["groq-big"], "calls": []}
 
     def fail_if_set(model, family):
         state["calls"].append(model)
@@ -48,7 +49,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(config, "get_backup_models", lambda: state["backups"])
     monkeypatch.setattr(config, "get_groq_key", lambda: state["groq_key"])
     monkeypatch.setattr(config, "get_groq_models", lambda: state["groq_models"])
-    monkeypatch.setattr(local, "status", lambda fresh=False: {"ready": state["ready"]})
+    monkeypatch.setattr(local, "status", lambda fresh=False: {"ready": state["ready"], "running": state["running"] or state["ready"], "model": "qwen-test"})
+    monkeypatch.setattr(model_download, "installed", lambda name: state["downloaded"])
     monkeypatch.setattr(config, "get_flag", lambda name, default=True: state.get(name, default))
     tutor.reset_cooldowns()
     return state
@@ -326,3 +328,28 @@ def test_groq_requests_are_trimmed_to_fit_the_free_plan():
     assert all(len(m["content"]) <= groq.HISTORY_CHARS for m in msgs[1:-1])
     assert len(msgs[-1]["content"]) < 2 * groq.PAGE_CHARS + 1000
     assert groq._body(inp, "qwen/qwen3.8-27b")["reasoning_effort"] == "none"
+
+
+def test_offline_errors_say_why_local_qwen_did_not_step_in(fake):
+    """A downloaded model with no Ollama to run it is named in the error, instead of only "offline"."""
+    fake["ready"] = False
+    fake["errors"]["*gemini"] = "offline"
+    fake["downloaded"] = True
+    with pytest.raises(gem.GeminiError) as e:
+        run(mode="explain", selection="x")
+    assert "can't be reached" in str(e.value) and "Ollama, which runs it, isn't installed" in str(e.value)
+
+    fake["running"] = True  # Ollama runs, but without the model
+    with pytest.raises(gem.GeminiError) as e:
+        run(mode="explain", selection="x")
+    assert "qwen-test) isn't downloaded into Ollama" in str(e.value)
+
+    fake["running"], fake["downloaded"] = False, False  # never set up: nothing to explain
+    with pytest.raises(gem.GeminiError) as e:
+        run(mode="explain", selection="x")
+    assert "Qwen" not in str(e.value)
+
+    fake["downloaded"], fake["local_fallback"] = True, False  # switched off: not mentioned either
+    with pytest.raises(gem.GeminiError) as e:
+        run(mode="explain", selection="x")
+    assert "Qwen" not in str(e.value)

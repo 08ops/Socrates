@@ -22,6 +22,12 @@ Groq and a local Qwen model as backups).
   or book to file it there, or use the place button above it. A folder's **Notes** tab shows its own notes and
   its books'. Drag in highlights and snips, resize images, and export to PDF, Word or Markdown. Removing a book
   or folder keeps its notes.
+  - Bold, italic, underline, strikethrough and highlights in four colours, from the toolbar or the small menu
+    over selected text. A picture can sit on its own line or at the left or right with text beside it (click it);
+    PDF and Word exports keep that layout.
+  - **Format with AI** lays out the selected part, or the whole note, more readably: headings, bold key terms,
+    lists and short paragraphs. The words stay the same: pictures never go to the AI, and a result that drops
+    or adds words is refused. One **Undo** puts the note back.
 - **Study.** Pick what kind of course it is (maths, sciences, law, languages, computing…) and Socrates makes
   flashcards, quizzes, a glossary and practice tailored to it. Study sessions use spaced repetition, and
   Socrates can mark your practice answers.
@@ -36,6 +42,9 @@ Groq and a local Qwen model as backups).
   - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.
   - **Updates:** the installed app finds new versions, downloads them in the background and installs them with
     **Restart and update** (see "Releasing an update" below).
+  - **Feedback:** write a suggestion or a problem report and send it as a GitHub issue (you see it on GitHub
+    before it is posted), optionally with app details: version, Windows, which AIs are set up (never keys) and
+    recent errors, with your user name taken out of paths.
   - **About:** the version, a button that opens your library folder, and the welcome tour.
 
   Look, text and reading choices are saved on this computer; the rest is saved with your library.
@@ -104,7 +113,8 @@ for AI features; reading, highlights, notes and search work without any.
 - **Gemini** (needed for AI): a free key from <https://aistudio.google.com/apikey>.
 - **Groq** (optional backup for text questions): a free key from <https://console.groq.com/keys>.
 - **Local Qwen** (optional, unlimited and offline): install [Ollama](https://ollama.com), then download the
-  model from Settings or with `python start.py --get-qwen`.
+  model from Settings or with `python start.py --get-qwen`. The model only runs while Ollama does: a downloaded
+  model without Ollama can't answer, and when you're offline the error says so.
 
 When one model runs out of its free quota, the next one answers: deep → everyday → backups → Groq → local Qwen.
 Keys can also go in a `.env` file (copy `.env.example`); git ignores it.

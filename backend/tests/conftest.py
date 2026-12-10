@@ -12,6 +12,8 @@ os.environ["GEMINI_API_KEY"] = ""
 os.environ["GROQ_API_KEY"] = ""
 # Nothing listens here, so a real Ollama on this computer never affects the tests.
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
+# ...and neither does a model downloaded on it.
+os.environ["OLLAMA_MODELS"] = str(Path(_TMP) / "ollama-models")
 
 
 def make_pdf(path: Path, pages: int = 8, toc: bool = True) -> Path:

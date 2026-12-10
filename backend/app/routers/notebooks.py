@@ -14,7 +14,8 @@ from sqlmodel import Session, select
 from ..config import IMAGES_DIR
 from ..db import get_session
 from ..models import Book, Folder, Notebook, now
-from ..services import exporter, transport
+from ..services import exporter, note_format, transport
+from ..services.gemini_service import GeminiError
 
 router = APIRouter(prefix="/api", tags=["notebooks"])
 
@@ -219,6 +220,20 @@ def save_notebook(notebook_id: int, body: NotebookIn, session: Session = Depends
     session.commit()
     session.refresh(nb)
     return {"ok": True, **_summary(nb, _Places(session))}
+
+
+class FormatIn(BaseModel):
+    markdown: str = Field(..., max_length=note_format.MAX_CHARS * 2)
+    title: str = Field("", max_length=1000)
+
+
+@router.post("/notebooks/format")
+def format_note(body: FormatIn) -> dict:
+    """Format with AI: the same words, laid out better. Nothing is saved; the editor puts the result in."""
+    try:
+        return note_format.format_note(body.markdown, body.title.strip())
+    except GeminiError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.delete("/notebooks/{notebook_id}")

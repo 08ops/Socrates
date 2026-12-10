@@ -1,17 +1,20 @@
-import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
 import {
   Bold,
   Check,
+  ChevronDown,
   Code2,
   Download,
+  Eraser,
   FileText,
   Heading1,
   Heading2,
   Heading3,
+  Highlighter,
   ImagePlus,
   Italic,
   LayoutTemplate,
@@ -20,12 +23,15 @@ import {
   Loader2,
   Minus,
   Redo2,
+  Sparkles,
   Strikethrough,
   TextQuote,
+  Underline,
   Undo2,
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { NOTE_HIGHLIGHTS, NoteHighlight, NoteImage, type ImageAlign } from '../lib/noteExtensions'
 import { noteLabel } from '../lib/notes'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
 import { useToast } from './Toast'
@@ -42,30 +48,6 @@ export interface NoteEditorHandle {
 }
 
 type SaveState = 'new' | 'saved' | 'saving' | 'dirty' | 'error'
-
-/**
- * Images in notes can be resized by their corners. Markdown has no image size, so the width rides along
- * in the alt text the way Obsidian writes it: ![Biology, p. 12|320](/api/images/snip.png)
- */
-const NoteImage = Image.extend({
-  parseMarkdown: (token, helpers) => {
-    const m = /^(.*?)\|(\d{1,4})$/.exec(token.text ?? '')
-    return helpers.createNode('image', {
-      src: token.href,
-      title: token.title || null,
-      alt: m ? m[1] : (token.text ?? ''),
-      width: m ? Number(m[2]) : null,
-    })
-  },
-  renderMarkdown: (node) => {
-    const { src = '', alt = '', title = '', width } = node.attrs ?? {}
-    const label = `${alt ?? ''}${width ? `|${Math.round(Number(width))}` : ''}`.replace(/[[\]]/g, '')
-    return title ? `![${label}](${src} "${title}")` : `![${label}](${src})`
-  },
-}).configure({
-  allowBase64: false,
-  resize: { enabled: true, directions: ['top-left', 'top-right', 'bottom-left', 'bottom-right'], minWidth: 60, minHeight: 40, alwaysPreserveAspectRatio: true },
-})
 
 /** Saved notes are Markdown; notebooks from before that are a TipTap JSON document until they're next saved. */
 function stored(content: string): { content: string | Record<string, unknown>; contentType: 'markdown' | 'json' } {
@@ -228,9 +210,9 @@ export default function NoteEditor({
   const [initial] = useState(() => stored(note?.content ?? ''))
   const editor = useEditor({
     extensions: [
-      // Markdown has no underline, so there is none here either.
-      StarterKit.configure({ link: { openOnClick: false, autolink: true }, underline: false }),
+      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
       NoteImage,
+      NoteHighlight,
       Markdown,
       Placeholder.configure({
         placeholder: 'Start writing…',
@@ -296,6 +278,44 @@ export default function NoteEditor({
     }
   }
 
+  /**
+   * Format with AI: the selected blocks (or the whole note) go to the AI as Markdown and come back laid out
+   * better, with the same words. The swap is one step, so Undo puts the note back as it was.
+   */
+  const [formatting, setFormatting] = useState(false)
+  const formatWithAi = async () => {
+    if (!editor || formatting) return
+    const { doc, selection } = editor.state
+    let from = 0
+    let to = doc.content.size
+    if (!selection.empty) {
+      const $from = doc.resolve(selection.from)
+      const $to = doc.resolve(selection.to)
+      from = $from.depth ? $from.before(1) : selection.from
+      to = $to.depth ? $to.after(1) : selection.to
+    }
+    const before = doc.slice(from, to).content
+    const markdown = editor.markdown?.serialize({ type: 'doc', content: before.toJSON() }) ?? ''
+    if (!markdown.trim()) return toast('Write something first', 'error')
+    setFormatting(true)
+    editor.setEditable(false, false)
+    try {
+      const result = await api.formatNote(markdown, shownTitle)
+      editor.setEditable(true, false)
+      // Quotes sent from the book while waiting land at the end, so the part being formatted stays put.
+      if (!editor.state.doc.slice(from, to).content.eq(before)) return toast('The note changed while formatting. Try again.', 'error')
+      const parsed = editor.markdown?.parse(result.markdown)
+      if (!parsed?.content?.length) return toast("The AI didn't send anything back. Try again.", 'error')
+      editor.chain().focus().insertContentAt({ from, to }, parsed.content).run()
+      toast(result.note ? `Formatted. ${result.note}` : 'Formatted', 'info', { label: 'Undo', run: () => editor.chain().focus().undo().run() })
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      editor.setEditable(true, false)
+      setFormatting(false)
+    }
+  }
+
   const download = async (format: 'pdf' | 'docx' | 'md') => {
     setExportOpen(false)
     if (!editor) return
@@ -331,6 +351,15 @@ export default function NoteEditor({
           aria-label="Note title"
         />
         <SaveBadge state={saveState} onRetry={flush} />
+        {compact ? (
+          <button className="btn-icon" onClick={formatWithAi} disabled={formatting} title="Format with AI" aria-label="Format with AI">
+            {formatting ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+          </button>
+        ) : (
+          <button className="btn py-1" onClick={formatWithAi} disabled={formatting} title="Format the selected part, or the whole note, with AI">
+            {formatting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {formatting ? 'Formatting…' : 'Format with AI'}
+          </button>
+        )}
         <div className="relative">
           <button className="btn-icon" onClick={() => setTemplatesOpen((o) => !o)} title="Insert a note template">
             <LayoutTemplate size={15} />
@@ -379,7 +408,11 @@ export default function NoteEditor({
         </div>
         {trailing}
       </div>
-      {editor && <Toolbar editor={editor} onImage={() => fileInput.current?.click()} />}
+      {editor && (
+        <Toolbar editor={editor} onImage={() => fileInput.current?.click()} />
+      )}
+      {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} />}
+      {editor && <ImageMenu editor={editor} />}
       <input
         ref={fileInput}
         type="file"
@@ -390,7 +423,11 @@ export default function NoteEditor({
           e.target.value = ''
         }}
       />
-      <div ref={scrollBox} className="notebook-editor min-h-0 flex-1 overflow-y-auto bg-surface">
+      <div
+        ref={scrollBox}
+        className={`notebook-editor min-h-0 flex-1 overflow-y-auto bg-surface transition-opacity ${formatting ? 'opacity-50' : ''}`}
+        aria-busy={formatting}
+      >
         <EditorContent editor={editor} className="h-full" />
       </div>
     </div>
@@ -413,6 +450,21 @@ function SaveBadge({ state, onRetry }: { state: SaveState; onRetry: () => void }
   )
 }
 
+const HIGHLIGHT_KEY = 'socrates-note-highlight'
+
+/** The colour the highlighter puts on: the one used last. */
+function useHighlightColor(): [string, (c: string) => void] {
+  const [color, setColor] = useState(() => {
+    const saved = localStorage.getItem(HIGHLIGHT_KEY)
+    return NOTE_HIGHLIGHTS.some((c) => c.css === saved) ? saved! : NOTE_HIGHLIGHTS[0].css
+  })
+  const choose = useCallback((c: string) => {
+    localStorage.setItem(HIGHLIGHT_KEY, c)
+    setColor(c)
+  }, [])
+  return [color, choose]
+}
+
 function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
   const s = useEditorState({
     editor,
@@ -422,6 +474,7 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
       h3: e.isActive('heading', { level: 3 }),
       bold: e.isActive('bold'),
       italic: e.isActive('italic'),
+      underline: e.isActive('underline'),
       strike: e.isActive('strike'),
       bullet: e.isActive('bulletList'),
       ordered: e.isActive('orderedList'),
@@ -450,9 +503,13 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
       <B label="Italic (Ctrl+I)" active={s.italic} on={() => c().toggleItalic().run()}>
         <Italic size={15} />
       </B>
+      <B label="Underline (Ctrl+U)" active={s.underline} on={() => c().toggleUnderline().run()}>
+        <Underline size={15} />
+      </B>
       <B label="Strikethrough" active={s.strike} on={() => c().toggleStrike().run()}>
         <Strikethrough size={15} />
       </B>
+      <HighlightButton editor={editor} />
       <Sep />
       <B label="Bullet list" active={s.bullet} on={() => c().toggleBulletList().run()}>
         <List size={15} />
@@ -480,6 +537,181 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
         <Redo2 size={15} />
       </B>
     </div>
+  )
+}
+
+/** Highlight in the last colour used; the arrow picks another colour or takes the highlight off. */
+function HighlightButton({ editor }: { editor: Editor }) {
+  const [color, setColor] = useHighlightColor()
+  const [open, setOpen] = useState(false)
+  const active = useEditorState({ editor, selector: ({ editor: e }) => e.isActive('highlight') })
+  const apply = (c: string) => {
+    setColor(c)
+    setOpen(false)
+    editor.chain().focus().setHighlight({ color: c }).run()
+  }
+  return (
+    <div className="relative flex items-center">
+      <button
+        type="button"
+        className={`btn-icon h-7 w-7 ${active ? 'active' : ''}`}
+        onClick={() => (active ? editor.chain().focus().unsetHighlight().run() : apply(color))}
+        title="Highlight (Ctrl+Shift+H)"
+        aria-label="Highlight"
+      >
+        <span className="relative">
+          <Highlighter size={15} />
+          <span className="absolute -bottom-1 left-0 h-1 w-full rounded-sm" style={{ background: color }} />
+        </span>
+      </button>
+      <button type="button" className="btn-icon h-7 w-4" onClick={() => setOpen((o) => !o)} title="Highlight colour" aria-label="Highlight colour">
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+          <div className="absolute top-full left-0 z-30 mt-1 flex items-center gap-1 rounded-lg border border-line bg-surface p-1.5 shadow-xl">
+            <Swatches current={color} onPick={apply} />
+            <button type="button" className="btn-icon h-7 w-7" onClick={() => (setOpen(false), editor.chain().focus().unsetHighlight().run())} title="Remove highlight" aria-label="Remove highlight">
+              <Eraser size={14} />
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Swatches({ current, onPick }: { current?: string; onPick: (css: string) => void }) {
+  return (
+    <>
+      {NOTE_HIGHLIGHTS.map((h) => (
+        <button
+          key={h.id}
+          type="button"
+          onClick={() => onPick(h.css)}
+          title={h.label}
+          aria-label={`Highlight ${h.label.toLowerCase()}`}
+          className={`h-5 w-5 rounded-full border border-black/10 ${current === h.css ? 'ring-2 ring-accent ring-offset-1 ring-offset-surface' : ''}`}
+          style={{ background: h.css }}
+        />
+      ))}
+    </>
+  )
+}
+
+/** Over selected text: the formatting used most, so it's next to what is being formatted. */
+function SelectionMenu({ editor, onFormat }: { editor: Editor; onFormat: () => void }) {
+  const [color, setColor] = useHighlightColor()
+  const s = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e.isActive('bold'),
+      italic: e.isActive('italic'),
+      underline: e.isActive('underline'),
+      h2: e.isActive('heading', { level: 2 }),
+      h3: e.isActive('heading', { level: 3 }),
+      highlight: e.isActive('highlight'),
+    }),
+  })
+  const c = () => editor.chain().focus()
+  return (
+    <BubbleMenu
+      editor={editor}
+      pluginKey="noteSelectionMenu"
+      shouldShow={({ editor: e, state }) => e.isEditable && !state.selection.empty && !e.isActive('image') && !e.isActive('codeBlock')}
+      options={{ placement: 'top', offset: 8 }}
+      className="z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-xl"
+    >
+      <B label="Bold" active={s.bold} on={() => c().toggleBold().run()}>
+        <Bold size={14} />
+      </B>
+      <B label="Italic" active={s.italic} on={() => c().toggleItalic().run()}>
+        <Italic size={14} />
+      </B>
+      <B label="Underline" active={s.underline} on={() => c().toggleUnderline().run()}>
+        <Underline size={14} />
+      </B>
+      <B label="Heading 2" active={s.h2} on={() => c().toggleHeading({ level: 2 }).run()}>
+        <Heading2 size={14} />
+      </B>
+      <B label="Heading 3" active={s.h3} on={() => c().toggleHeading({ level: 3 }).run()}>
+        <Heading3 size={14} />
+      </B>
+      <Sep />
+      <div className="flex items-center gap-1 px-1">
+        <Swatches
+          current={s.highlight ? undefined : color}
+          onPick={(css) => {
+            setColor(css)
+            c().setHighlight({ color: css }).run()
+          }}
+        />
+      </div>
+      {s.highlight && (
+        <B label="Remove highlight" on={() => c().unsetHighlight().run()}>
+          <Eraser size={14} />
+        </B>
+      )}
+      <Sep />
+      <button
+        type="button"
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
+        onClick={onFormat}
+        title="Format the selected part with AI"
+      >
+        <Sparkles size={14} /> Format
+      </button>
+    </BubbleMenu>
+  )
+}
+
+/** Over a selected picture: on its own line, or at the left or right with the text beside it. */
+function ImageMenu({ editor }: { editor: Editor }) {
+  const align = useEditorState({
+    editor,
+    selector: ({ editor: e }) => (e.isActive('image') ? ((e.getAttributes('image').align as ImageAlign) ?? null) : undefined),
+  })
+  const set = (a: ImageAlign) => editor.chain().focus().updateAttributes('image', { align: a }).run()
+  return (
+    <BubbleMenu
+      editor={editor}
+      pluginKey="noteImageMenu"
+      shouldShow={({ editor: e }) => e.isEditable && e.isActive('image')}
+      options={{ placement: 'top', offset: 8 }}
+      className="z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-xl"
+    >
+      <B label="Left, with text beside it" active={align === 'left'} on={() => set('left')}>
+        <Placement side="left" />
+      </B>
+      <B label="On its own line" active={align === null} on={() => set(null)}>
+        <Placement side="center" />
+      </B>
+      <B label="Right, with text beside it" active={align === 'right'} on={() => set('right')}>
+        <Placement side="right" />
+      </B>
+    </BubbleMenu>
+  )
+}
+
+/** A picture (the box) and lines of text, showing where the picture sits. */
+function Placement({ side }: { side: 'left' | 'center' | 'right' }) {
+  const box = side === 'left' ? 2 : side === 'right' ? 9 : 4.5
+  const lines =
+    side === 'center'
+      ? [
+          [2, 2.5, 14],
+          [2, 13.5, 14],
+        ]
+      : [3.5, 6.5, 9.5].map((y) => (side === 'left' ? [9, y, 14] : [2, y, 7]))
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect x={box} y={side === 'center' ? 5 : 2.5} width={side === 'center' ? 7 : 5} height={side === 'center' ? 6 : 7} rx="1" fill="currentColor" opacity="0.85" />
+      {lines.map(([x1, y, x2], i) => (
+        <line key={i} x1={x1} y1={y} x2={x2} y2={y} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      ))}
+      {side !== 'center' && <line x1="2" y1="13" x2="14" y2="13" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />}
+    </svg>
   )
 }
 

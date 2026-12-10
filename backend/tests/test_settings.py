@@ -140,3 +140,24 @@ def test_open_folder(client, settings_file, monkeypatch):
     assert [str(p) for p in opened] == [str(config.DATA_DIR)]
     # Only a JSON request opens it, so another website can't trigger it with a plain form post.
     assert client.post("/api/settings/open", content=b"folder=data", headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 422
+
+
+def test_feedback_details_name_the_setup_but_not_the_student(client, monkeypatch):
+    from pathlib import Path
+
+    from app import config
+    from app.routers import feedback
+
+    home = str(Path.home())
+    (config.DATA_DIR / "socrates-errors.log").write_text(
+        f"--- 2026-12-10 09:00:01 http://127.0.0.1:48765/#/notes\nTypeError: x is undefined at {home}\\AppData\\x.js\nstack\n\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(config, "get_api_key", lambda: "AIzaSECRETKEY123456")
+    r = client.get("/api/feedback").json()
+    text = r["details"]
+    assert r["repo"] == "08ops/Socrates"
+    assert text.startswith("Socrates ") and "AI: Gemini key set" in text and "Groq no key" in text
+    assert "books" in text and "notes" in text
+    assert "TypeError: x is undefined" in text and "2026-12-10 09:00:01" in text
+    assert "SECRET" not in text and home not in text and Path.home().name not in text
+    assert feedback.scrub(r"C:\Users\Ama\Desktop\a.pdf and /c/Users/Ama/x") == r"C:\Users\…\Desktop\a.pdf and /c/Users/…/x"

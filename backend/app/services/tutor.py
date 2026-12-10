@@ -23,6 +23,7 @@ from .. import config
 from . import gemini_service as gem
 from . import groq_service as groq
 from . import local_service as local
+from . import model_download
 
 EASY_MODES = {"define", "simplify"}
 DEEP_MODES = {"socratic", "summarize"}
@@ -50,6 +51,7 @@ class Step:
     name: str  # used in notes ("so <name> answered")
     make: Callable[[], Iterator[str]]
     ready: Callable[[], bool] = lambda: True  # checked only when the chain gets this far
+    why_not: Callable[[], str | None] = lambda: None  # when not ready: a reason worth telling the student
 
 
 def reset_cooldowns() -> None:
@@ -98,6 +100,19 @@ def _groq_steps(inp: gem.AskInput) -> list[Step]:
     ]
 
 
+def _local_why_not() -> str | None:
+    """Why local Qwen can't step in, when the student has started setting it up (None if they haven't)."""
+    if not config.get_flag("local_fallback"):
+        return None
+    st = local.status()
+    model = st.get("model") or config.get_local_model()
+    if st.get("running"):
+        return f"Local Qwen ({model}) isn't downloaded into Ollama yet"
+    if model_download.installed(model):
+        return "Local Qwen is downloaded, but Ollama, which runs it, isn't installed or isn't running"
+    return None
+
+
 def _local_step(inp: gem.AskInput, check: bool = True) -> Step:
     return Step(
         "local",
@@ -106,6 +121,7 @@ def _local_step(inp: gem.AskInput, check: bool = True) -> Step:
         "local Qwen",
         lambda: local.stream_answer(inp),
         (lambda: config.get_flag("local_fallback") and _local_ready()) if check else (lambda: True),
+        _local_why_not,
     )
 
 
@@ -129,7 +145,12 @@ def _run(steps: list[Step]) -> Iterator[dict]:
     reasons: list[str] = []
     dead: set[str] = set()  # families that can't work for this question (no key, offline)
     for step in order:
-        if step.family in dead or not step.ready():
+        if step.family in dead:
+            continue
+        if not step.ready():
+            if why := step.why_not():
+                failures.append(gem.GeminiError(why, "local"))
+                reasons.append(why)
             continue
         started = False
         try:
