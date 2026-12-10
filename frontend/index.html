@@ -3,8 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#2f4b7c" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <title>Socrates</title>
+    <script>
+      // The saved look (Settings > Appearance and Text), before the page draws. lib/appearance.ts writes these.
+      try {
+        var root = document.documentElement
+        var look = JSON.parse(localStorage.getItem('socrates-appearance') || 'null') || {}
+        var theme = look.theme || localStorage.getItem('socrates-theme') || 'system'
+        if (theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)) root.classList.add('dark')
+        var boot = JSON.parse(localStorage.getItem('socrates-boot') || 'null')
+        if (boot) {
+          root.style.cssText = boot.css || ''
+          ;(boot.cls || []).forEach(function (c) { root.classList.add(c) })
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

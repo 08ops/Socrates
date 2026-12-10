@@ -10,9 +10,20 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class Folder(SQLModel, table=True):
+    """A group of related books (a course, a topic), with its own progress and shared notes."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    course_type: Optional[str] = None  # see gemini_service.COURSE_TYPES; None until the student picks one
+    created_at: datetime = Field(default_factory=now)
+
+
 class Book(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str
+    folder_id: Optional[int] = None  # the Folder it is in, if any
+    course_type: Optional[str] = None  # for a book studied on its own (a book in a folder uses the folder's)
     filename: str  # stored file name inside data/books
     original_name: str
     page_count: int
@@ -36,10 +47,17 @@ class Chapter(SQLModel, table=True):
 
 
 class Notebook(SQLModel, table=True):
+    """One note. It belongs to a book (book_id), to a folder as a whole (folder_id, no book), or to neither.
+
+    A folder's notes are its own plus those of the books in it, so moving a book takes its notes along.
+    """
+
     id: Optional[int] = Field(default=None, primary_key=True)
-    book_id: int = Field(index=True, foreign_key="book.id")
-    title: str
-    content: str = ""  # TipTap JSON document as a string
+    book_id: Optional[int] = Field(default=None, index=True, foreign_key="book.id")
+    folder_id: Optional[int] = Field(default=None, index=True)
+    title: str = ""  # "" shows the first line instead
+    content: str = ""  # Markdown (notebooks from before Markdown hold a TipTap JSON document until next saved)
+    created_at: Optional[datetime] = Field(default_factory=now)
     updated_at: datetime = Field(default_factory=now)
 
 
@@ -52,7 +70,86 @@ class ChatMessage(SQLModel, table=True):
     selection: Optional[str] = None
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
+    provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"
+    # For answers drawn from several books: JSON [{"tag": "B1", "book_id": 3, "title": "...", "pages": [12, 14]}]
+    sources: Optional[str] = None
     created_at: datetime = Field(default_factory=now)
+
+
+class Highlight(SQLModel, table=True):
+    """A passage the student highlighted, drawn back onto the page every time the book opens."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    page: int
+    text: str
+    color: str = "yellow"
+    rects: str = "[]"  # JSON [[x0, y0, x1, y1], ...] as fractions (0..1) of the page's width and height
+    note: str = ""
+    created_at: datetime = Field(default_factory=now)
+
+
+class Card(SQLModel, table=True):
+    """A flashcard (kind "card"), a glossary term (kind "term": front = term, back = definition), or a
+    practice task (kind "practice": front = the task, back = a model answer) tailored to the course type.
+
+    Both are reviewed with spaced repetition. Times are Unix timestamps (seconds).
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = Field(default=None, index=True)
+    kind: str = "card"
+    front: str
+    back: str
+    page: Optional[int] = None
+    ease: float = 2.5
+    interval: float = 0.0  # days until the next review
+    reps: int = 0  # successful reviews in a row
+    lapses: int = 0  # times forgotten
+    due: float = 0.0
+    last_reviewed: Optional[float] = None
+    created_at: datetime = Field(default_factory=now)
+
+
+class QuizQuestion(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = Field(default=None, index=True)
+    question: str
+    options: str  # JSON list of strings
+    answer: int  # index into options
+    explanation: str = ""
+    page: Optional[int] = None
+
+
+class QuizAttempt(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    chapter_id: Optional[int] = None
+    score: int
+    total: int
+    created_at: datetime = Field(default_factory=now)
+
+
+class ReviewLog(SQLModel, table=True):
+    """One flashcard review, for the progress dashboard."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True)
+    card_id: int
+    grade: int  # 0 again, 1 hard, 2 good, 3 easy
+    at: float  # Unix timestamp
+
+
+class ReadingDay(SQLModel, table=True):
+    """Time spent reading one book on one (local) day, and the pages read."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True)
+    day: str = Field(index=True)  # YYYY-MM-DD, this computer's local date
+    seconds: int = 0
+    pages: str = "[]"  # JSON list of page numbers read that day
 
 
 class Summary(SQLModel, table=True):
@@ -64,4 +161,5 @@ class Summary(SQLModel, table=True):
     end_page: int
     style: str
     content: str
+    provider: Optional[str] = None  # which model wrote it
     created_at: datetime = Field(default_factory=now)

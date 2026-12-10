@@ -1,0 +1,94 @@
+/**
+ * The reader's preferences. The reader remembers them as you use it, and Settings > Reading changes them.
+ * All are saved on this computer.
+ */
+import type { HighlightColor, SummaryStyle } from './api'
+import { HIGHLIGHT_COLORS } from './highlights'
+
+export const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]
+export const PANEL_WIDTH = { min: 320, max: 820, default: 440 }
+
+/** How pages are drawn: as they are, warmer, dimmer, or inverted for the dark theme. */
+export type PageStyle = 'original' | 'warm' | 'dim' | 'dark'
+export const PAGE_STYLES: { id: PageStyle; label: string }[] = [
+  { id: 'original', label: 'Original' },
+  { id: 'warm', label: 'Warm' },
+  { id: 'dim', label: 'Dimmed' },
+  { id: 'dark', label: 'Dark' },
+]
+
+const KEYS = {
+  zoom: 'socrates-zoom',
+  outline: 'socrates-outline',
+  pages: 'socrates-pages',
+  oldInvert: 'socrates-invert', // before page styles: '1' meant dark pages
+  panelWidth: 'socrates-panel-width',
+  highlightColor: 'socrates-highlight-color',
+  notesTarget: 'socrates-notes-target',
+  summaryStyle: 'socrates-summary-style',
+}
+
+function get(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function set(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* storage blocked: the choice lasts until the page closes */
+  }
+}
+
+export const reading = {
+  zoom: () => {
+    const z = Number(get(KEYS.zoom))
+    return ZOOMS.includes(z) ? z : 1
+  },
+  setZoom: (z: number) => set(KEYS.zoom, String(z)),
+
+  outline: () => get(KEYS.outline) !== '0',
+  setOutline: (on: boolean) => set(KEYS.outline, on ? '1' : '0'),
+
+  pages: (): PageStyle => {
+    const v = get(KEYS.pages)
+    if (PAGE_STYLES.some((p) => p.id === v)) return v as PageStyle
+    return get(KEYS.oldInvert) === '1' ? 'dark' : 'original'
+  },
+  setPages: (p: PageStyle) => set(KEYS.pages, p),
+
+  panelWidth: () => {
+    const w = Number(get(KEYS.panelWidth))
+    return w >= PANEL_WIDTH.min && w <= PANEL_WIDTH.max ? w : PANEL_WIDTH.default
+  },
+  setPanelWidth: (w: number) => set(KEYS.panelWidth, String(Math.round(w))),
+
+  highlightColor: (): HighlightColor => {
+    const c = get(KEYS.highlightColor)
+    return HIGHLIGHT_COLORS.some((x) => x.id === c) ? (c as HighlightColor) : 'yellow'
+  },
+  setHighlightColor: (c: HighlightColor) => set(KEYS.highlightColor, c),
+
+  notesTarget: (): 'book' | 'folder' => (get(KEYS.notesTarget) === 'folder' ? 'folder' : 'book'),
+  setNotesTarget: (t: 'book' | 'folder') => set(KEYS.notesTarget, t),
+
+  summaryStyle: (): SummaryStyle => {
+    const s = get(KEYS.summaryStyle)
+    return s === 'detailed' || s === 'keypoints' ? s : 'brief'
+  },
+  setSummaryStyle: (s: SummaryStyle) => set(KEYS.summaryStyle, s),
+
+  /** Back to how Socrates started out. */
+  reset: () => {
+    for (const k of Object.values(KEYS)) {
+      try {
+        localStorage.removeItem(k)
+      } catch {
+        /* ignore */
+      }
+    }
+  },
+}

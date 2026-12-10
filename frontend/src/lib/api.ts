@@ -1,0 +1,540 @@
+import { fetchFile } from './transport'
+
+export interface Book {
+  id: number
+  title: string
+  original_name: string
+  page_count: number
+  has_text: boolean
+  last_page: number
+  folder_id: number | null
+  created_at: string
+  opened_at: string
+}
+
+/** Progress over a group of books: a folder, or the whole library. */
+export interface GroupTotals {
+  books: number
+  pages: number
+  pages_read: number
+  percent: number
+  minutes: number
+  minutes_week: number
+  cards: number
+  due: number
+  quiz_average: number | null
+  quizzes: number
+}
+
+export interface Folder extends GroupTotals {
+  id: number
+  name: string
+  created_at: string
+  book_ids: number[] // most recently opened first
+}
+
+/** A book an answer drew on, tagged B1, B2… in the answer's citations like [B1 p. 12]. */
+export interface Source {
+  tag: string
+  book_id: number
+  title: string
+  pages: number[]
+}
+
+export interface LibraryHits {
+  id: number
+  title: string
+  total: number // pages that match; only the best few are in hits
+  hits: SearchHit[]
+}
+
+export interface LibrarySearch {
+  books: LibraryHits[]
+  searched: number
+  scanned: number // books without a text layer, which can't be searched
+  best: { book_id: number; page: number } | null
+}
+
+export interface Chapter {
+  id: number
+  book_id: number
+  title: string
+  level: number
+  start_page: number
+  end_page: number
+  manual: boolean
+  has_summary?: boolean
+}
+
+export type Mode = 'explain' | 'simplify' | 'socratic' | 'define' | 'ask' | 'summarize' | 'quiz' | 'book' | 'folder' | 'library'
+
+/** Where a search or a "search my books" question looks. */
+export type Scope = 'book' | 'folder' | 'library'
+
+export interface SearchHit {
+  page: number
+  snippet: string // matches are marked [[like this]]
+}
+
+export interface ChatMessage {
+  id: number
+  book_id: number
+  role: 'user' | 'model'
+  content: string
+  mode: Mode | null
+  selection: string | null
+  image: string | null
+  page: number | null
+  provider?: string | null
+  sources?: string | null // JSON Source[] for answers from several books
+  created_at: string
+}
+
+/** A note as listed: its words without Markdown, and where it belongs. */
+export interface NoteSummary {
+  id: number
+  title: string // '' shows the first line instead
+  text: string // plain text: the start, or the part around a search match
+  images: number
+  book_id: number | null
+  book_title: string | null
+  folder_id: number | null // set for a folder's own notes
+  in_folder_id: number | null // the folder it shows up in: its own, or its book's
+  folder_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Note extends NoteSummary {
+  content: string // Markdown (older notes: TipTap JSON until next saved)
+}
+
+/** Where a note belongs: a book, a folder as a whole, or neither. */
+export interface NotePlace {
+  book_id: number | null
+  folder_id: number | null
+}
+
+export interface NoteQuery {
+  book_id?: number
+  folder_id?: number
+  unfiled?: boolean
+  q?: string
+}
+
+export interface Summary {
+  id: number
+  chapter_id: number | null
+  title: string
+  start_page: number
+  end_page: number
+  style: SummaryStyle
+  content: string
+}
+
+export type SummaryStyle = 'brief' | 'detailed' | 'keypoints'
+
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink'
+
+export interface Highlight {
+  id: number
+  book_id: number
+  page: number
+  text: string
+  color: HighlightColor
+  rects: number[][] // [x0, y0, x1, y1] as fractions of the page
+  note: string
+  created_at: string
+}
+
+export interface ModelDownload {
+  model: string
+  installed: boolean
+  started: boolean
+  done_bytes: number
+  total_bytes: number
+  running: boolean
+  speed: number
+  error: string
+}
+
+export interface LocalStatus {
+  running: boolean
+  ready: boolean
+  models: string[]
+  model: string
+  url: string
+  easy: boolean
+  fallback: boolean
+  download: ModelDownload
+}
+
+export interface Settings {
+  has_key: boolean
+  key_hint: string
+  model: string
+  deep_model: string
+  backup_models: string[]
+  groq: { has_key: boolean; key_hint: string; models: string[] }
+  local: LocalStatus
+  tutor: TutorSettings
+  study: StudySettings
+  app: { version: string; data_dir: string; tour_done: boolean }
+}
+
+export type AnswerLength = 'short' | 'balanced' | 'detailed'
+export type Level = '' | 'beginner' | 'intermediate' | 'advanced' // '' lets Socrates judge
+export type StudySetSize = 'fewer' | 'standard' | 'more'
+
+export interface TutorSettings {
+  answer_length: AnswerLength
+  level: Level
+  language: string // '' answers in the student's language
+}
+
+export interface StudySettings {
+  session_cards: number
+  session_quiz: number
+  session_practice: number
+  set_size: StudySetSize
+}
+
+export interface SettingsUpdate {
+  api_key?: string
+  model?: string
+  deep_model?: string
+  backup_models?: string[]
+  groq_key?: string
+  groq_models?: string[]
+  local_model?: string
+  ollama_url?: string
+  local_easy?: boolean
+  local_fallback?: boolean
+  answer_length?: AnswerLength
+  level?: Level
+  language?: string
+  session_cards?: number
+  session_quiz?: number
+  session_practice?: number
+  set_size?: StudySetSize
+  auto_update?: boolean
+  tour_done?: boolean
+}
+
+/** Settings > Updates (backend/app/services/updates.py). */
+export interface UpdateStatus {
+  current: string // '' when run from source
+  kind: 'installer' | 'portable' | 'source'
+  checking: boolean
+  checked_at: number // seconds since 1970; 0 = not yet
+  error: string
+  latest: { version: string; notes: string; published_at: string; url: string; size: number } | null
+  available: boolean
+  download: { running: boolean; done_bytes: number; total_bytes: number; speed: number; error: string; ready: boolean }
+  auto: boolean
+}
+
+/** A course: a folder of books, or one book on its own. */
+export interface CourseRef {
+  kind: 'folder' | 'book'
+  id: number
+}
+
+export interface CourseType {
+  id: string
+  label: string
+  practice: string // what practice is called for this kind of course, e.g. "Problems"
+}
+
+/** Flashcards and terms by how well they're known. */
+export interface Mastery {
+  new: number
+  learning: number
+  mastered: number
+}
+
+export interface CourseSummary extends CourseRef {
+  name: string
+  course_type: string
+  chosen: boolean // false until the student picks a course type
+  books: number
+  due: number
+  cards: number
+  terms: number
+  questions: number
+  practice: number
+  practice_due: number
+  mastery: Mastery
+  quiz_average: number | null
+  quizzes: number
+}
+
+/** What has been made for one chapter. */
+export interface StudyChapter {
+  id: number
+  title: string
+  level: number
+  manual: boolean
+  start_page: number
+  end_page: number
+  cards: number
+  terms: number
+  practice: number
+  questions: number
+  due: number
+  best: number | null // best quiz score, %
+  last: number | null
+}
+
+export interface CourseDetail extends CourseSummary {
+  types: CourseType[]
+  materials: { id: number; title: string; page_count: number; has_text: boolean; chapters: StudyChapter[] }[]
+}
+
+export type SessionKind = 'mixed' | 'cards' | 'quiz' | 'practice'
+
+export type SessionItem =
+  | { type: 'card' | 'practice'; card: StudyCard; book_title: string }
+  | { type: 'quiz'; question: QuizQuestion; book_title: string }
+
+export interface StudySession {
+  course: CourseRef & { name: string; course_type: string }
+  practice_label: string
+  items: SessionItem[]
+}
+
+export interface StudyCard {
+  id: number
+  book_id: number
+  chapter_id: number | null
+  kind: 'card' | 'term' | 'practice'
+  front: string
+  back: string
+  page: number | null
+  reps: number
+  previews: string[] // what Again / Hard / Good / Easy would do, e.g. "10m", "1d"
+}
+
+export interface QuizQuestion {
+  id: number
+  book_id: number
+  chapter_id: number | null
+  question: string
+  options: string[]
+  answer: number
+  explanation: string
+  page: number | null
+}
+
+export interface GlossaryTerm {
+  id: number
+  term: string
+  definition: string
+  page: number | null
+  chapter_id: number | null
+}
+
+export interface ProgressDay {
+  day: string // YYYY-MM-DD
+  minutes: number
+  reviews: number
+  pages: number
+}
+
+export interface BookProgress {
+  id: number
+  pages_read: number
+  percent: number
+  minutes: number
+  minutes_week: number
+  cards: number
+  due: number
+  quiz_average: number | null
+  quizzes: number
+}
+
+export interface Progress {
+  streak: number
+  today: { minutes: number; reviews: number }
+  week: { minutes: number; reviews: number; pages: number }
+  days: ProgressDay[]
+  due: number
+  totals: GroupTotals
+  books: BookProgress[]
+}
+
+export interface Snip {
+  name: string
+  url: string
+  page: number
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init)
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`
+    try {
+      const body = await res.json()
+      if (body?.detail) msg = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(msg)
+  }
+  return res.json() as Promise<T>
+}
+
+const courseQuery = (c: CourseRef) => `${c.kind}_id=${c.id}`
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const api = {
+  books: () => request<Book[]>('/api/books'),
+  book: (id: number) => request<Book>(`/api/books/${id}`),
+  upload: (file: File, folderId?: number | null) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (folderId) fd.append('folder_id', String(folderId))
+    return request<Book>('/api/books', { method: 'POST', body: fd })
+  },
+  updateBook: (id: number, patch: Partial<Pick<Book, 'last_page' | 'title' | 'folder_id'>>) =>
+    request<Book>(`/api/books/${id}`, json('PATCH', patch)),
+  deleteBook: (id: number) => request<{ ok: boolean }>(`/api/books/${id}`, { method: 'DELETE' }),
+  /** The book for the reader, disguised on the way (read it with fetchFile from lib/transport). */
+  bookDataUrl: (id: number) => `/api/books/${id}/data`,
+  pageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/books/${id}/pages/${page}/text`),
+  search: (id: number, q: string, signal?: AbortSignal) =>
+    request<{ results: SearchHit[]; searchable_pages: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
+
+  chapters: (id: number) => request<Chapter[]>(`/api/books/${id}/chapters`),
+  addChapter: (id: number, c: { title: string; start_page: number; end_page: number }) =>
+    request<Chapter>(`/api/books/${id}/chapters`, json('POST', c)),
+  deleteChapter: (id: number, chapterId: number) =>
+    request<{ ok: boolean }>(`/api/books/${id}/chapters/${chapterId}`, { method: 'DELETE' }),
+
+  snip: (id: number, s: { page: number; x0: number; y0: number; x1: number; y1: number }) =>
+    request<Snip>(`/api/books/${id}/snip`, json('POST', s)),
+
+  highlights: (id: number) => request<Highlight[]>(`/api/books/${id}/highlights`),
+  addHighlight: (id: number, h: Pick<Highlight, 'page' | 'text' | 'color' | 'rects'> & { note?: string }) =>
+    request<Highlight>(`/api/books/${id}/highlights`, json('POST', h)),
+  updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
+    request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
+  deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
+
+  makeStudySet: (id: number, chapterId: number) =>
+    request<{ cards: number; questions: number; terms: number; practice: number; provider: string | null; note: string | null }>(
+      `/api/books/${id}/study/generate`,
+      json('POST', { chapter_id: chapterId }),
+    ),
+  deleteStudySet: (id: number, chapterId: number) => request<{ ok: boolean }>(`/api/books/${id}/study/${chapterId}`, { method: 'DELETE' }),
+  reviewCard: (cardId: number, grade: number) => request<StudyCard>(`/api/cards/${cardId}/review`, json('POST', { grade })),
+  glossary: (id: number) => request<GlossaryTerm[]>(`/api/books/${id}/glossary`),
+  saveQuizAttempt: (id: number, a: { chapter_id: number | null; score: number; total: number }) =>
+    request<unknown>(`/api/books/${id}/quiz/attempts`, json('POST', a)),
+
+  studyCourses: () => request<CourseSummary[]>('/api/study/courses'),
+  studyCourse: (c: CourseRef) => request<CourseDetail>(`/api/study/course?${courseQuery(c)}`),
+  setCourseType: (c: CourseRef, courseType: string) =>
+    request<CourseDetail>('/api/study/course', json('PUT', { [`${c.kind}_id`]: c.id, course_type: courseType })),
+  studySession: (c: CourseRef, kind: SessionKind, chapterId?: number) =>
+    request<StudySession>(`/api/study/session?${courseQuery(c)}&kind=${kind}${chapterId ? `&chapter_id=${chapterId}` : ''}`),
+
+  progress: (folderId?: number) => request<Progress>(`/api/progress${folderId ? `?folder_id=${folderId}` : ''}`),
+
+  folders: () => request<Folder[]>('/api/folders'),
+  folder: (id: number) => request<Folder>(`/api/folders/${id}`),
+  createFolder: (name: string) => request<Folder>('/api/folders', json('POST', { name })),
+  renameFolder: (id: number, name: string) => request<Folder>(`/api/folders/${id}`, json('PATCH', { name })),
+  deleteFolder: (id: number) => request<{ ok: boolean }>(`/api/folders/${id}`, { method: 'DELETE' }),
+  moveBook: (id: number, folderId: number | null) => request<Book>(`/api/books/${id}`, json('PATCH', { folder_id: folderId })),
+  searchLibrary: (q: string, folderId?: number | null, signal?: AbortSignal) =>
+    request<LibrarySearch>(`/api/search?q=${encodeURIComponent(q)}${folderId ? `&folder_id=${folderId}` : ''}`, { signal }),
+  /** keepalive lets the last report go out even while the page is closing. */
+  activity: (id: number, body: { seconds: number; pages: number[] }) =>
+    fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
+
+  chat: (id: number) => request<ChatMessage[]>(`/api/books/${id}/chat`),
+  clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),
+  summaries: (id: number) => request<Summary[]>(`/api/books/${id}/summaries`),
+
+  notes: (query: NoteQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '' && v !== false) params.set(k, String(v))
+    return request<NoteSummary[]>(`/api/notebooks${params.size ? `?${params}` : ''}`, { signal })
+  },
+  note: (id: number) => request<Note>(`/api/notebooks/${id}`),
+  createNote: (body: Partial<NotePlace> & { title?: string; content?: string }) => request<Note>('/api/notebooks', json('POST', body)),
+  /** content is Markdown. */
+  saveNote: (id: number, body: { title?: string; content?: string }) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', body)),
+  moveNote: (id: number, place: NotePlace) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', place)),
+  deleteNote: (id: number) => request<{ ok: boolean }>(`/api/notebooks/${id}`, { method: 'DELETE' }),
+  /** A PDF or Word file of the notes, made from the editor's document (so image sizes carry over). */
+  exportNotebook: async (id: number, format: 'pdf' | 'docx', doc: unknown) => {
+    const bytes = await fetchFile(`/api/notebooks/${id}/export`, json('POST', { format, doc }))
+    const type = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    return new Blob([bytes as BlobPart], { type })
+  },
+  uploadImage: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request<{ name: string; url: string }>('/api/images', { method: 'POST', body: fd })
+  },
+
+  settings: () => request<Settings>('/api/settings'),
+  saveSettings: (s: SettingsUpdate) => request<Settings>('/api/settings', json('PUT', s)),
+  /** Check a Gemini key with Google, then save it. Rejected keys aren't saved; `warning` when it couldn't be checked. */
+  /** Format with AI: the same words laid out better, as Markdown (nothing is saved). */
+  formatNote: (markdown: string, title: string) =>
+    request<{ markdown: string; provider: string | null; note: string | null }>('/api/notebooks/format', json('POST', { markdown, title })),
+  feedbackDetails: () => request<{ details: string; repo: string }>('/api/feedback'),
+  connectGemini: (key: string) => request<Settings & { warning: string }>('/api/settings/gemini-key', json('POST', { api_key: key })),
+  openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
+  updates: () => request<UpdateStatus>('/api/updates'),
+  checkUpdates: () => request<UpdateStatus>('/api/updates/check', { method: 'POST' }),
+  downloadUpdate: () => request<UpdateStatus>('/api/updates/download', { method: 'POST' }),
+  models: () => request<{ name: string; display_name: string }[]>('/api/settings/models'),
+  downloadProgress: () => request<ModelDownload>('/api/settings/local/download'),
+  startDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'POST' }),
+  pauseDownload: () => request<ModelDownload>('/api/settings/local/download', { method: 'DELETE' }),
+}
+
+export interface StreamHandlers {
+  onEvent: (event: Record<string, unknown>) => void
+  signal?: AbortSignal
+}
+
+/** POST a JSON body and read back a Server-Sent Events stream of JSON `data:` lines. */
+export async function streamPost(url: string, body: unknown, { onEvent, signal }: StreamHandlers): Promise<void> {
+  const res = await fetch(url, { ...json('POST', body), signal })
+  if (!res.ok || !res.body) {
+    let msg = `${res.status} ${res.statusText}`
+    try {
+      const b = await res.json()
+      if (b?.detail) msg = b.detail
+    } catch {
+      /* ignore */
+    }
+    onEvent({ error: msg })
+    return
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let idx
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const raw = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      const line = raw.split('\n').find((l) => l.startsWith('data: '))
+      if (line) onEvent(JSON.parse(line.slice(6)))
+    }
+  }
+}

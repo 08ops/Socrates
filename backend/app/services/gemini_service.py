@@ -1,13 +1,20 @@
-"""Talking to Gemini: tutor prompts, streaming answers, chapter summaries."""
+"""Talking to Gemini: tutor prompts, streaming answers, chapter summaries, study sets."""
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+import httpx
 from google import genai
 from google.genai import errors, types
+from pydantic import BaseModel, ValidationError
 
 from .. import config
+
+# Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
+ANSWER_TIMEOUT_MS = 60_000
+SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).
 # ~300k chars is roughly 75k tokens, which keeps single requests inside free-tier limits.
@@ -17,7 +24,16 @@ MAX_SCANNED_PAGES = 30
 
 
 class GeminiError(Exception):
-    """An error with a message that is safe and useful to show the user."""
+    """An error with a message that is safe and useful to show the user.
+
+    `kind` lets callers react: "no_key" and "rate_limit" can be handed to local Qwen instead.
+    """
+
+    def __init__(self, message: str, kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
+        self.daily = False  # for rate limits: the daily quota (not the per-minute one) is used up
+        self.not_free = False  # for rate limits: the free tier allows 0 requests for this model
 
 
 BASE_SYSTEM = """You are Socrates, a patient and brilliant tutor built into a PDF reader.
@@ -53,7 +69,35 @@ MODE_INSTRUCTIONS = {
         "explanation, an example, and 2-4 related terms the student should know."
     ),
     "ask": "Answer the student's question, using the passage and book context where relevant.",
+    "summarize": (
+        "Summarize these pages for revision: a two-sentence overview, then the key ideas as a short "
+        "bulleted list with the page each comes from like (p. 12), then the terms worth remembering. "
+        "Keep it tight; leave out anything that isn't on these pages."
+    ),
+    "quiz": (
+        "Quiz me on these pages, one question at a time. Ask a single question that tests understanding "
+        "rather than trivia, then stop and wait for my answer. When I answer, say whether I'm right, "
+        "explain briefly with the page it's on, keep a running score, and ask the next question."
+    ),
+    "book": (
+        "Answer the question from the pages below, which were found by searching the whole book. "
+        "After each point, cite the page it comes from like this: (p. 12). If these pages don't answer the "
+        "question, say so plainly and suggest what to look up instead; don't fill the gap from memory "
+        "without saying that you are."
+    ),
 }
+
+# Questions answered from several books: a folder of related books, or the whole library.
+LIBRARY_MODES = ("folder", "library")
+_LIBRARY_TASK = (
+    "Answer the question from the pages below, which were found by searching several of my books. "
+    "After each point, cite the book's tag and the page like this: [B1 p. 12]. Use only the tags listed. "
+    "Where the books explain the idea differently or disagree, say so and compare them. If these pages "
+    "don't answer the question, say so plainly and suggest what to look up instead; don't fill the gap "
+    "from memory without saying that you are."
+)
+for _m in LIBRARY_MODES:
+    MODE_INSTRUCTIONS[_m] = _LIBRARY_TASK
 
 SUMMARY_STYLES = {
     "brief": (
@@ -76,6 +120,33 @@ SUMMARY_SYSTEM = """You are Socrates, a study assistant that writes excellent ch
 for a student reading "{book}". Base everything strictly on the text provided. Format with
 Markdown, starting headings at ### (never # or ##). Write math in LaTeX ($...$)."""
 
+# The student's choices in Settings > Socrates.
+ANSWER_LENGTH_RULES = {
+    "short": "Keep answers short: the key point in a few sentences. Say more only when the student asks.",
+    "detailed": "Give thorough answers: walk through the reasoning fully, with worked examples where they help.",
+}
+LEVEL_RULES = {
+    "beginner": "The student is new to this subject: assume no background and explain terms in plain words.",
+    "intermediate": "The student knows the basics of this subject: skip elementary background.",
+    "advanced": "The student is advanced in this subject: be rigorous and precise, and use technical vocabulary freely.",
+}
+
+
+def preferences(answers: bool = True) -> str:
+    """The student's preferences as extra system-prompt lines ("" when they kept the defaults).
+
+    `answers=False` is for summaries and study sets, which have their own length rules.
+    """
+    t = config.get_tutor()
+    rules = []
+    if answers and (rule := ANSWER_LENGTH_RULES.get(t["answer_length"])):
+        rules.append(rule)
+    if rule := LEVEL_RULES.get(t["level"]):
+        rules.append(rule)
+    if t["language"]:
+        rules.append(f"Write in {t['language']}, whatever language the book is in. Quote the book in its own words.")
+    return "\n\nThe student's preferences:\n" + "\n".join(f"- {r}" for r in rules) if rules else ""
+
 
 @dataclass
 class AskInput:
@@ -89,38 +160,61 @@ class AskInput:
     context_images: list[tuple[int, bytes]] = field(default_factory=list)  # scanned pages
     snip_png: bytes | None = None
     history: list[tuple[str, str]] = field(default_factory=list)  # (role, text)
+    # Folder / library questions: the books searched, as (tag, title), and the pages found, as (tag, page, text).
+    library_books: list[tuple[str, str]] = field(default_factory=list)
+    library_pages: list[tuple[str, int, str]] = field(default_factory=list)
+    scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
+    # A job that isn't tutoring (e.g. tidying notes): the whole system prompt, with `question` as the whole request.
+    system: str = ""
 
 
 def _client() -> genai.Client:
     key = config.get_api_key()
     if not key:
-        raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.")
-    return genai.Client(api_key=key)
+        raise GeminiError("No Gemini API key yet. Open Settings (gear icon) and paste your key from aistudio.google.com/apikey.", "no_key")
+    # v1beta: some models (e.g. gemini-2.5-flash) reject system instructions on the v1 API.
+    return genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
 
 
-def _friendly(exc: Exception) -> GeminiError:
+def _friendly(exc: Exception, model: str | None = None) -> GeminiError:
     if isinstance(exc, GeminiError):
         return exc
+    model = model or config.get_model()
     if isinstance(exc, errors.APIError):
         code = getattr(exc, "code", None)
-        msg = (getattr(exc, "message", None) or str(exc))[:300]
+        full = getattr(exc, "message", None) or str(exc)
+        msg = full[:300]
+        low = full.lower()
         if code == 429:
-            return GeminiError(
-                "Gemini's rate limit was reached (free tier). Wait a minute and try again, "
-                "or switch to a Flash model in Settings."
+            err = GeminiError(
+                f"Gemini's free limit for {model} was reached. If it's the per-minute limit, wait a minute; daily "
+                "limits reset at midnight Pacific time. Flash-Lite has the biggest free quota (Settings), and local "
+                "Qwen can answer text questions for free.",
+                "rate_limit",
             )
-        if code in (400, 401, 403) and "key" in msg.lower():
-            return GeminiError("Gemini rejected the API key. Check it in Settings.")
+            err.not_free = "limit: 0" in low  # the model isn't on the free tier at all
+            err.daily = "perday" in low or err.not_free
+            return err
+        if code in (400, 401, 403) and ("api key" in low or "api_key" in low):
+            return GeminiError("Gemini rejected the API key. Check it in Settings.", "bad_key")
         if code == 404:
-            return GeminiError(f"Model '{config.get_model()}' was not found. Pick another model in Settings.")
+            return GeminiError(f"The model '{model}' isn't available to your key. Pick another model in Settings.", "not_found")
+        if code == 403 or (code == 400 and ("billing" in low or "failed_precondition" in low or "free tier" in low)):
+            return GeminiError(f"Your Gemini plan doesn't include '{model}' (it may need billing or API credits).", "denied")
         if code and code >= 500:
-            return GeminiError("Gemini is having trouble right now. Please try again in a moment.")
+            return GeminiError(f"Gemini ({model}) is overloaded or having trouble right now. Please try again in a moment.", "unavailable")
         return GeminiError(f"Gemini error ({code}): {msg}")
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)) or "timed out" in str(exc).lower():
+        return GeminiError(f"Gemini ({model}) didn't respond in time. It may be busy; try again or pick another model in Settings.", "unavailable")
+    if isinstance(exc, httpx.ConnectError):
+        return GeminiError("Could not reach Gemini. Check your internet connection.", "offline")
     return GeminiError(f"Could not reach Gemini: {exc}")
 
 
 def visible_prompt(inp: AskInput) -> str:
     """The part of the user turn that is kept in chat history (without bulky book context)."""
+    if inp.system:
+        return inp.question
     parts = []
     if inp.selection:
         where = f" (page {inp.page})" if inp.page else ""
@@ -129,13 +223,69 @@ def visible_prompt(inp: AskInput) -> str:
         parts.append(f"[An image snipped from page {inp.page} is attached.]")
     question = inp.question.strip()
     has_material = bool(inp.selection or inp.snip_png)
-    if inp.mode == "ask" or (inp.mode == "socratic" and not has_material):
-        # Free-form question, or the student's reply inside a Socratic dialogue.
+    if inp.mode == "ask" or (inp.mode == "socratic" and not has_material) or (inp.mode == "quiz" and question):
+        # Free-form question, or the student's reply inside a Socratic dialogue or a quiz.
         parts.append(question or "Please explain this.")
     else:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
+        if not (question or has_material) and inp.mode in ("explain", "simplify") and inp.page:
+            question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
     return "\n\n".join(parts)
+
+
+def system_prompt(inp: AskInput) -> str:
+    if inp.system:
+        return inp.system
+    system = BASE_SYSTEM.format(book=inp.book_title)
+    if inp.mode == "socratic":
+        system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    if inp.mode == "quiz":
+        system += "\nYou are currently QUIZZING the student: " + MODE_INSTRUCTIONS["quiz"]
+    if inp.mode in LIBRARY_MODES:
+        system += (
+            "\nFor this question you can also see pages from the student's other books. Each book has a tag "
+            "such as [B1]; cite pages as [B1 p. 12] so the student can open them."
+        )
+    return system + preferences()
+
+
+def library_block(inp: AskInput, per_page_chars: int = 6000) -> str:
+    """Pages found across several books, each headed with its book's tag."""
+    body = "\n\n".join(f"--- [{tag}] page {p} ---\n{t.strip()[:per_page_chars]}" for tag, p, t in inp.library_pages if t.strip())
+    if not body:
+        return ""
+    books = "\n".join(f'[{tag}] "{title}"' for tag, title in inp.library_books)
+    where = f" in {inp.scope_name}" if inp.scope_name else ""
+    return f"[Pages found by searching {len(inp.library_books)} books{where}. The books:\n{books}]\n<<<\n{body}\n>>>"
+
+
+def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
+    """The surrounding book pages as one text block ("" if there is no text)."""
+    if inp.mode in LIBRARY_MODES:
+        return library_block(inp, per_page_chars)
+    if not inp.context_pages:
+        return ""
+    first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
+    chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
+    body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:per_page_chars]}" for p, t in inp.context_pages if t.strip())
+    if inp.mode == "book":
+        found = ", ".join(str(p) for p, _t in inp.context_pages)
+        return f"[Pages found by searching the whole book: {found}]\n<<<\n{body}\n>>>" if body else ""
+    return f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>" if body else ""
+
+
+def chat_messages(inp: AskInput, per_page_chars: int, history_chars: int = 4000) -> list[dict]:
+    """The question as OpenAI-style chat messages, for text-only models (Groq, local Qwen).
+
+    These models have tighter limits than Gemini, so book pages and old turns are trimmed.
+    """
+    messages = [{"role": "system", "content": system_prompt(inp)}]
+    for role, text in inp.history:
+        messages.append({"role": "assistant" if role == "model" else "user", "content": text[:history_chars]})
+    user = "\n\n".join(x for x in (context_block(inp, per_page_chars), visible_prompt(inp)) if x)
+    messages.append({"role": "user", "content": user})
+    return messages
 
 
 def _build_contents(inp: AskInput) -> list[types.Content]:
@@ -144,12 +294,8 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
         contents.append(types.Content(role="model" if role == "model" else "user", parts=[types.Part.from_text(text=text)]))
 
     parts: list[types.Part] = []
-    if inp.context_pages:
-        first, last = inp.context_pages[0][0], inp.context_pages[-1][0]
-        chap = f" - {inp.chapter_title}" if inp.chapter_title else ""
-        body = "\n\n".join(f"--- page {p} ---\n{t.strip()[:6000]}" for p, t in inp.context_pages if t.strip())
-        if body:
-            parts.append(types.Part.from_text(text=f"[Book context{chap}, pages {first}-{last}]\n<<<\n{body}\n>>>"))
+    if context := context_block(inp):
+        parts.append(types.Part.from_text(text=context))
     for p, png in inp.context_images:
         parts.append(types.Part.from_text(text=f"[Scanned image of page {p}]"))
         parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
@@ -160,28 +306,34 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
     return contents
 
 
-def stream_answer(inp: AskInput) -> Iterator[str]:
+def stream_answer(inp: AskInput, model: str | None = None) -> Iterator[str]:
     client = _client()
-    system = BASE_SYSTEM.format(book=inp.book_title)
-    if inp.mode == "socratic":
-        system += "\nYou are currently in SOCRATIC MODE: " + MODE_INSTRUCTIONS["socratic"]
+    model = model or config.get_model()
     try:
         stream = client.models.generate_content_stream(
-            model=config.get_model(),
+            model=model,
             contents=_build_contents(inp),
-            config=types.GenerateContentConfig(system_instruction=system, temperature=0.6),
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt(inp),
+                temperature=0.6,
+                http_options=types.HttpOptions(timeout=ANSWER_TIMEOUT_MS),
+            ),
         )
         for chunk in stream:
             if chunk.text:
                 yield chunk.text
     except Exception as exc:  # noqa: BLE001 - convert everything into a user-facing message
-        raise _friendly(exc) from exc
+        raise _friendly(exc, model) from exc
 
 
 def _summary_request(book_title: str, title: str, style: str, material: list[types.Part]) -> tuple[list[types.Content], types.GenerateContentConfig]:
     instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["brief"])
     parts = list(material) + [types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}')]
-    cfg = types.GenerateContentConfig(system_instruction=SUMMARY_SYSTEM.format(book=book_title), temperature=0.3)
+    cfg = types.GenerateContentConfig(
+        system_instruction=SUMMARY_SYSTEM.format(book=book_title) + preferences(answers=False),
+        temperature=0.3,
+        http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
+    )
     return [types.Content(role="user", parts=parts)], cfg
 
 
@@ -207,10 +359,11 @@ def stream_summary(
     style: str,
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
+    model: str | None = None,
 ) -> Iterator[str]:
     """Stream a summary of the given pages. Uses page images for scanned books."""
     client = _client()
-    model = config.get_model()
+    model = model or config.get_model()
     try:
         if page_images:
             material: list[types.Part] = []
@@ -232,7 +385,7 @@ def stream_summary(
                         contents=_pages_block(chunk)
                         + "\n\nWrite thorough, faithful notes on these pages (headings + bullets), "
                         "keeping every key concept, definition, example and formula.",
-                        config=types.GenerateContentConfig(temperature=0.2),
+                        config=types.GenerateContentConfig(temperature=0.2, http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS)),
                     )
                     notes.append(f"[Notes on pages {chunk[0][0]}-{chunk[-1][0]}]\n{resp.text or ''}")
                 material = [types.Part.from_text(text="\n\n".join(notes))]
@@ -241,6 +394,227 @@ def stream_summary(
         for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
             if chunk.text:
                 yield chunk.text
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc, model) from exc
+
+
+# --------------------------------------------------------------------------- study sets
+STUDY_SYSTEM = """You are Socrates, making study materials for a student reading "{book}".
+Base everything strictly on the pages provided; never add facts that are not in them.
+Write maths in LaTeX ($...$). Keep answers short and precise."""
+STUDY_MAX_CHARS = 120_000  # ~30k tokens of chapter text per request
+
+# What a course's study sets lean toward, and what "practice" means for it.
+COURSE_TYPES: dict[str, dict[str, str]] = {
+    "general": {
+        "label": "General",
+        "practice": "Short answers",
+        "focus": "the main ideas, how they connect and why they matter",
+        "task": "short-answer questions that need a few sentences; the answer is a model answer",
+    },
+    "math": {
+        "label": "Maths & physics",
+        "practice": "Problems",
+        "focus": "formulas, what each symbol means, when each method applies, and worked reasoning",
+        "task": "problems to solve, with numbers, like the examples in these pages; the answer is a worked solution, step by step",
+    },
+    "science": {
+        "label": "Sciences",
+        "practice": "Explain-it questions",
+        "focus": "processes, mechanisms, cause and effect, and experiments",
+        "task": "questions asking to explain a process or predict what happens in a situation; the answer explains the mechanism step by step",
+    },
+    "medicine": {
+        "label": "Medicine & health",
+        "practice": "Cases",
+        "focus": "mechanisms, signs and symptoms, causes, and treatments and how they work",
+        "task": "short cases (a few lines of facts) with a question; the answer reasons from the facts to a conclusion",
+    },
+    "humanities": {
+        "label": "Humanities & social sciences",
+        "practice": "Essay questions",
+        "focus": "arguments, key thinkers or events, dates, causes and consequences, and competing views",
+        "task": "essay or discussion questions; the answer is an outline: a thesis, three or four points with evidence from these pages, and a conclusion",
+    },
+    "law": {
+        "label": "Law",
+        "practice": "Problem scenarios",
+        "focus": "rules, legal tests and their elements, and key cases and what they decided",
+        "task": "short fact patterns asking for the legal outcome; the answer applies the rules to the facts (issue, rule, application, conclusion)",
+    },
+    "business": {
+        "label": "Business & economics",
+        "practice": "Applied questions",
+        "focus": "concepts, models and formulas, and how they are used in real decisions",
+        "task": "short business or economic scenarios to analyse with this chapter's ideas, with numbers where the chapter has them; the answer is a worked analysis",
+    },
+    "computing": {
+        "label": "Computing",
+        "practice": "Coding tasks",
+        "focus": "concepts, algorithms and their trade-offs and complexity, and syntax",
+        "task": "tasks to write or trace a short piece of code, or to design a solution; the answer is a model solution with a brief explanation",
+    },
+    "languages": {
+        "label": "Languages",
+        "practice": "Translation & usage",
+        "focus": "vocabulary in both directions, grammar rules, and usage in context",
+        "task": "sentences to translate or complete using this chapter's vocabulary and grammar; the answer is a correct version and the rule it uses",
+    },
+}
+DEFAULT_COURSE = "general"
+
+
+def course_type(value: str | None) -> str:
+    """A known course type (anything else is "general")."""
+    return value if value in COURSE_TYPES else DEFAULT_COURSE
+
+
+class StudyCard(BaseModel):
+    front: str
+    back: str
+    page: int | None = None
+
+
+class StudyQuestion(BaseModel):
+    question: str
+    options: list[str]
+    answer: int
+    explanation: str = ""
+    page: int | None = None
+
+
+class StudyTerm(BaseModel):
+    term: str
+    definition: str
+    page: int | None = None
+
+
+class StudyPractice(BaseModel):
+    prompt: str
+    answer: str
+    page: int | None = None
+
+
+class StudySet(BaseModel):
+    cards: list[StudyCard] = []
+    quiz: list[StudyQuestion] = []
+    glossary: list[StudyTerm] = []
+    practice: list[StudyPractice] = []
+
+
+STUDY_SET_SCALE = {"fewer": 0.6, "standard": 1.0, "more": 1.5}
+
+
+def study_counts(pages: int, size: str = "standard") -> tuple[int, int, int, int]:
+    """How many cards, quiz questions, glossary terms and practice tasks to ask for, by chapter length.
+
+    `size` is the student's choice in Settings > Study: fewer, standard or more.
+    """
+    k = STUDY_SET_SCALE.get(size, 1.0)
+    cards = max(6, min(20, round(pages * 1.5)))
+    quiz = max(5, min(12, pages))
+    practice = max(3, min(8, round(pages / 2)))
+    return max(3, round(cards * k)), max(2, round(quiz * k)), max(5, round(15 * k)), max(1, round(practice * k))
+
+
+def _fit_pages(pages: list[tuple[int, str]], limit: int = STUDY_MAX_CHARS) -> list[tuple[int, str]]:
+    """Trim every page by the same share so a long chapter fits in one request."""
+    total = sum(len(t) for _p, t in pages)
+    if total <= limit:
+        return pages
+    share = limit / total
+    return [(p, t[: int(len(t) * share)]) for p, t in pages]
+
+
+def parse_study_set(raw: str) -> StudySet:
+    """Read the model's JSON, dropping anything malformed instead of failing the whole set."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
+    try:
+        data = StudySet.model_validate_json(raw)
+    except ValidationError as exc:
+        raise GeminiError("The AI's study set came back garbled. Please try again.") from exc
+    seen: set[str] = set()
+
+    def fresh(key: str) -> bool:
+        k = re.sub(r"\W+", " ", key.lower()).strip()
+        if not k or k in seen:
+            return False
+        seen.add(k)
+        return True
+
+    data.cards = [c for c in data.cards if c.back.strip() and fresh(c.front)]
+    data.quiz = [
+        q for q in data.quiz if 2 <= len(q.options) <= 6 and 0 <= q.answer < len(q.options) and fresh(q.question)
+    ]
+    data.glossary = [t for t in data.glossary if t.definition.strip() and fresh("term " + t.term)]
+    data.practice = [p for p in data.practice if p.answer.strip() and fresh("practice " + p.prompt)]
+    if not (data.cards or data.quiz or data.glossary or data.practice):
+        raise GeminiError("The AI didn't make any study material from these pages. Please try again.")
+    return data
+
+
+def generate_study_set(
+    book_title: str,
+    title: str,
+    pages: list[tuple[int, str]],
+    page_images: list[tuple[int, bytes]] | None = None,
+    model: str | None = None,
+    course: str | None = None,
+) -> StudySet:
+    """Flashcards, multiple-choice questions, key terms and practice for one chapter, in a single request.
+
+    The course type steers what the set focuses on and what kind of practice it has.
+    """
+    client = _client()
+    model = model or config.get_model()
+    ct = COURSE_TYPES[course_type(course)]
+    n_cards, n_quiz, n_terms, n_practice = study_counts(len(page_images or pages), config.get_study()["set_size"])
+    if page_images:
+        material: list[types.Part] = []
+        for p, png in page_images[:MAX_SCANNED_PAGES]:
+            material += [types.Part.from_text(text=f"[page {p}]"), types.Part.from_bytes(data=png, mime_type="image/png")]
+    else:
+        if not any(t.strip() for _p, t in pages):
+            raise GeminiError("These pages have no extractable text.")
+        material = [types.Part.from_text(text=_pages_block(_fit_pages(pages)))]
+    task = (
+        f'From the pages of "{title}" above, make study material for a {ct["label"].lower()} course. '
+        f"Focus on {ct['focus']}.\n"
+        f"- cards: {n_cards} flashcards. front = a question or prompt that tests ONE idea; back = a short answer "
+        "(under 40 words).\n"
+        f"- quiz: {n_quiz} multiple-choice questions with 4 options each, exactly one correct (answer = its index, "
+        "starting at 0), plausible wrong options, and a one-sentence explanation.\n"
+        f"- glossary: up to {n_terms} key terms with their meaning as used in this book.\n"
+        f"- practice: {n_practice} {ct['practice'].lower()}: {ct['task']}. prompt = the task; answer = the model answer "
+        "(Markdown).\n"
+        "Set page to the page number (from the page markers) where each item comes from."
+    )
+    try:
+        resp = client.models.generate_content(
+            model=model,
+            contents=[types.Content(role="user", parts=material + [types.Part.from_text(text=task)])],
+            config=types.GenerateContentConfig(
+                system_instruction=STUDY_SYSTEM.format(book=book_title) + preferences(answers=False),
+                temperature=0.4,
+                response_mime_type="application/json",
+                response_schema=StudySet,
+                http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
+            ),
+        )
+        return parse_study_set(resp.text or "")
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc, model) from exc
+
+
+# Models that can't write text answers (image, speech and embedding models).
+_NOT_FOR_TEXT = ("image", "banana", "tts", "embedding", "audio", "live")
+
+
+def check_key(key: str) -> None:
+    """Ask Google whether `key` works, before it is saved. Raises GeminiError ("bad_key" if Google rejects it)."""
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
+    try:
+        next(iter(client.models.list()), None)
     except Exception as exc:  # noqa: BLE001
         raise _friendly(exc) from exc
 
@@ -252,7 +626,7 @@ def list_models() -> list[dict]:
         for m in client.models.list():
             actions = getattr(m, "supported_actions", None) or []
             name = (m.name or "").removeprefix("models/")
-            if "generateContent" in actions and name.startswith("gemini"):
+            if "generateContent" in actions and name.startswith(("gemini", "gemma")) and not any(x in name for x in _NOT_FOR_TEXT):
                 out.append({"name": name, "display_name": m.display_name or name})
         return sorted(out, key=lambda x: x["name"])
     except Exception as exc:  # noqa: BLE001

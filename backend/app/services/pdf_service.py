@@ -61,7 +61,8 @@ def chapters_from_toc(toc: list[list], page_count: int) -> list[ChapterRange]:
 
 
 def read_meta(path: Path, original_name: str) -> BookMeta:
-    with pymupdf.open(path) as doc:
+    # Open from memory so a broken file never stays locked on disk (Windows).
+    with pymupdf.open(stream=path.read_bytes(), filetype="pdf") as doc:
         if doc.needs_pass:
             raise ValueError("This PDF is password protected.")
         page_count = doc.page_count
@@ -102,6 +103,14 @@ def render_page_png(path: Path, page: int, zoom: float = 1.5) -> bytes:
     with pymupdf.open(path) as doc:
         pg = doc[page - 1]
         return pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("png")
+
+
+def render_page_width_png(path: Path, page: int, width: int) -> bytes:
+    """A page scaled to the given width in pixels (for thumbnails)."""
+    with pymupdf.open(path) as doc:
+        pg = doc[page - 1]
+        z = width / max(pg.rect.width, 1)
+        return pg.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")
 
 
 def render_clip_png(path: Path, page: int, x0: float, y0: float, x1: float, y1: float, zoom: float = 3.0) -> bytes:

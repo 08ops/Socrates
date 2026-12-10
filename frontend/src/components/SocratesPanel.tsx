@@ -1,0 +1,512 @@
+import { BookOpen, Check, Copy, Highlighter, Loader2, NotebookPen, SendHorizonal, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Snip, type Source } from '../lib/api'
+import { COMMAND_OF, commandsFor, MODE_NAMES, parseCommand, type Command } from '../lib/commands'
+import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { openBook } from '../lib/route'
+import { citeSources, pageList, parseSources } from '../lib/sources'
+import { markdownToSpeech } from '../lib/speech'
+import ListenButton from './ListenButton'
+import Markdown from './Markdown'
+import { useToast } from './Toast'
+
+export interface AskRequest {
+  key: number
+  mode: Mode
+  page: number
+  selection?: string
+  snip?: Snip
+  question?: string
+  autoSend: boolean
+}
+
+interface Attachment {
+  page: number
+  selection?: string
+  snip?: Snip
+}
+
+type Session = 'socratic' | 'quiz'
+const SEARCH_MODES: Mode[] = ['book', 'folder', 'library']
+
+/**
+ * Socrates: a chat about the book. Plain text asks about the page you're on; a slash command
+ * (/summarize, /define, /quiz…) asks for something specific.
+ */
+export default function SocratesPanel({
+  book,
+  folder,
+  page,
+  request,
+  onJump,
+  onAddToNotes,
+  onNeedKey,
+  onStudy,
+}: {
+  book: Book
+  folder: Folder | null // the folder the book is in, if any
+  page: number
+  request: AskRequest | null
+  onJump: (page: number) => void
+  onAddToNotes: (html: string) => void
+  onNeedKey: () => void
+  onStudy?: () => void
+}) {
+  const toast = useToast()
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [streamText, setStreamText] = useState<string | null>(null)
+  const [streamProvider, setStreamProvider] = useState<string | null>(null)
+  const [streamSources, setStreamSources] = useState<Source[]>([])
+  const [session, setSession] = useState<Session | null>(null)
+  const [input, setInput] = useState('')
+  const [attachment, setAttachment] = useState<Attachment | null>(null)
+  const [added, setAdded] = useState<Set<number>>(new Set())
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [menuClosed, setMenuClosed] = useState(false)
+  const abort = useRef<AbortController | null>(null)
+  const scrollBox = useRef<HTMLDivElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const lastRequest = useRef<number>(-1)
+  // Questions from the reader wait for the history, or it would load over the question just sent.
+  const [loaded, setLoaded] = useState(false)
+  const commands = commandsFor(folder, !!onStudy)
+
+  useEffect(() => {
+    api
+      .chat(book.id)
+      .then(setMessages)
+      .catch(() => undefined)
+      .finally(() => setLoaded(true))
+  }, [book.id])
+
+  const scrollDown = () => requestAnimationFrame(() => scrollBox.current?.scrollTo({ top: scrollBox.current.scrollHeight }))
+
+  const focusInput = (text?: string) => {
+    if (text !== undefined) setInput(text)
+    requestAnimationFrame(() => {
+      const t = textarea.current
+      if (!t) return
+      t.focus()
+      t.setSelectionRange(t.value.length, t.value.length)
+    })
+  }
+
+  const send = useCallback(
+    async (sendMode: Mode, question: string, att: Attachment | null) => {
+      if (abort.current) return
+      const q = question.trim()
+      if (sendMode === 'ask' && !q && !att) return
+      const effectiveMode: Mode = sendMode === 'ask' && !q ? 'explain' : sendMode
+      const tempId = -Date.now()
+      const temp: ChatMessage = {
+        id: tempId,
+        book_id: book.id,
+        role: 'user',
+        content: q,
+        mode: effectiveMode,
+        selection: att?.selection ?? null,
+        image: att?.snip?.name ?? null,
+        page: att?.page ?? page,
+        created_at: new Date().toISOString(),
+      }
+      setMessages((ms) => [...ms, temp])
+      setInput('')
+      setAttachment(null)
+      setStreamText('')
+      scrollDown()
+
+      const ctrl = new AbortController()
+      abort.current = ctrl
+      let text = ''
+      let provider: string | null = null
+      let sources: Source[] = []
+      let failed = false
+      let realId: number | null = null
+      setStreamProvider(null)
+      setStreamSources([])
+      try {
+        await streamPost(
+          `/api/books/${book.id}/ask`,
+          { mode: effectiveMode, question: q, selection: att?.selection ?? '', page: att?.page ?? page, image: att?.snip?.name ?? null },
+          {
+            signal: ctrl.signal,
+            onEvent: (ev) => {
+              if (ev.user) {
+                realId = (ev.user as ChatMessage).id
+                setMessages((ms) => ms.map((m) => (m.id === tempId ? (ev.user as ChatMessage) : m)))
+              }
+              if (typeof ev.provider === 'string') {
+                provider = ev.provider
+                setStreamProvider(provider)
+              }
+              if (Array.isArray(ev.sources)) {
+                sources = ev.sources as Source[]
+                setStreamSources(sources)
+              }
+              if (typeof ev.note === 'string') toast(ev.note)
+              if (typeof ev.t === 'string') {
+                text += ev.t
+                setStreamText(text)
+                const box = scrollBox.current
+                if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) scrollDown()
+              }
+              if (ev.done) setMessages((ms) => [...ms, ev.message as ChatMessage])
+              if (ev.error) {
+                failed = true
+                const msg = String(ev.error)
+                toast(msg, 'error')
+                if (msg.includes('API key')) onNeedKey()
+              }
+            },
+          },
+        )
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') {
+          if (text)
+            setMessages((ms) => [
+              ...ms,
+              {
+                ...temp,
+                id: tempId - 1,
+                role: 'model',
+                content: text + '\n\n*(stopped)*',
+                selection: null,
+                image: null,
+                provider,
+                sources: sources.length ? JSON.stringify(sources) : null,
+              },
+            ])
+        } else {
+          failed = true
+          toast(`Could not reach Socrates: ${(e as Error).message}`, 'error')
+        }
+      } finally {
+        abort.current = null
+        setStreamText(null)
+        if (failed) {
+          // Put everything back so the question can be retried.
+          setMessages((ms) => ms.filter((m) => m.id !== tempId && m.id !== realId))
+          const cmd = COMMAND_OF[effectiveMode]
+          setInput(cmd && effectiveMode !== session ? `/${cmd} ${q}`.trim() : q)
+          setAttachment(att)
+        }
+      }
+    },
+    [book.id, page, toast, onNeedKey, session],
+  )
+
+  // Requests coming from the reader (selection toolbar, snip popover, search).
+  useEffect(() => {
+    if (!request || !loaded || request.key === lastRequest.current) return
+    lastRequest.current = request.key
+    const att: Attachment | null =
+      request.selection || request.snip ? { page: request.page, selection: request.selection, snip: request.snip } : null
+    setSession(request.mode === 'socratic' || request.mode === 'quiz' ? request.mode : null)
+    if (request.autoSend) send(request.mode, request.question ?? '', att)
+    else {
+      setAttachment(att)
+      focusInput(request.question ?? input)
+    }
+    // `input` is only read to keep what was typed; it shouldn't re-run this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, send, loaded])
+
+  const clear = async () => {
+    if (!messages.length || !confirm('Clear this conversation?')) return
+    await api.clearChat(book.id)
+    setMessages([])
+    setSession(null)
+  }
+
+  const run = (c: Command, rest: string) => {
+    if (c.action === 'clear') {
+      setInput('')
+      clear()
+      return
+    }
+    if (c.action === 'study') {
+      setInput('')
+      onStudy?.()
+      return
+    }
+    if (c.arg?.required && !rest && !attachment) return focusInput(`/${c.name} `)
+    setSession(c.session ?? null)
+    send(c.mode!, rest, attachment)
+  }
+
+  // The command menu shows while a command name is being typed.
+  const typing = /^\/\w*$/.exec(input)
+  const matches = typing && !menuClosed ? commands.filter((c) => c.name.startsWith(input.slice(1).toLowerCase())) : []
+  const menuOpen = matches.length > 0
+  const active = Math.min(menuIndex, matches.length - 1)
+
+  // Enter runs a command straight away unless it needs something after it (Tab always just fills it in).
+  const pick = (c: Command) => {
+    if (c.arg?.required) return focusInput(`/${c.name} `)
+    setInput('')
+    run(c, '')
+  }
+
+  const submit = () => {
+    if (abort.current) return
+    const text = input.trim()
+    const parsed = parseCommand(text, commands)
+    if (parsed) {
+      if (!parsed.command) return toast(`There's no /${parsed.name} command.`, 'error')
+      return run(parsed.command, parsed.rest)
+    }
+    if (!text && !attachment) return
+    send(session ?? 'ask', text, attachment)
+  }
+
+  const addToNotes = (answer: ChatMessage) => {
+    const idx = messages.findIndex((m) => m.id === answer.id)
+    const user = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user')
+    let html = ''
+    if (user?.selection) html += `<blockquote><p>${escapeHtml(user.selection.length > 700 ? user.selection.slice(0, 700) + '…' : user.selection)}</p></blockquote>`
+    if (user?.image) html += `<img src="/api/images/${user.image}" alt="Snip from page ${user.page ?? ''}">`
+    if (user?.content) html += `<p><strong>Q:</strong> ${escapeHtml(user.content)}</p>`
+    const sources = parseSources(answer.sources)
+    const content = answer.content.replace(/\n\n\*\(stopped\)\*$/, '')
+    // In notes, citations become plain "(Title, p. 12)" text so they still make sense outside the chat.
+    html += markdownToHtml(sources.length ? citeSources(content, sources) : content)
+    const mode = user?.mode ?? 'ask'
+    const from = sources.length
+      ? `from ${sources.map((s) => `${escapeHtml(s.title)} (${pageList(s.pages)})`).join('; ')}`
+      : mode === 'book' || mode === 'summarize' || mode === 'quiz'
+        ? escapeHtml(book.title)
+        : `${escapeHtml(book.title)}, p. ${answer.page ?? user?.page ?? ''}`
+    const name = mode === 'folder' && folder ? `Folder · ${folder.name}` : MODE_NAMES[mode]
+    html += `<p><em>Socrates (${escapeHtml(name)}), ${from}</em></p>`
+    onAddToNotes(html)
+    setAdded((s) => new Set(s).add(answer.id))
+  }
+
+  const openSource = (bookId: number, p: number) => (bookId === book.id ? onJump(p) : openBook(bookId, { page: p }))
+
+  const busy = streamText !== null
+  const canSend = !busy && (input.trim().length > 0 || !!attachment)
+
+  return (
+    <div className="flex h-full flex-col">
+      <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        {(messages.length > 0 || busy) && (
+          <div className="space-y-5">
+            {messages.map((m) =>
+              m.role === 'user' ? (
+                <UserTurn key={m.id} m={m} onJump={onJump} />
+              ) : (
+                <div key={m.id} className="group">
+                  <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
+                  <div className="mt-2 flex items-center gap-1 opacity-70 transition group-hover:opacity-100">
+                    <button className="btn py-0.5 text-xs" onClick={() => addToNotes(m)} disabled={added.has(m.id)}>
+                      {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
+                    </button>
+                    <CopyButton text={m.content} />
+                    <ListenButton id={`msg-${m.id}`} text={() => markdownToSpeech(m.content)} />
+                    {m.provider && <span className="ml-auto truncate pl-2 text-[0.6875rem] text-muted">{m.provider}</span>}
+                  </div>
+                </div>
+              ),
+            )}
+            {busy && (
+              <div>
+                {streamText ? (
+                  <Answer text={streamText} sources={streamSources} onJump={onJump} onSource={openSource} />
+                ) : (
+                  <div className="flex items-center gap-2 text-sm text-muted">
+                    <Loader2 size={14} className="animate-spin" />{' '}
+                    {streamSources.length
+                      ? `Reading ${streamSources.reduce((n, s) => n + s.pages.length, 0)} pages from ${streamSources.length} book${streamSources.length === 1 ? '' : 's'}…`
+                      : streamProvider?.endsWith('(local)')
+                        ? `Socrates is thinking with ${streamProvider}…`
+                        : 'Socrates is thinking…'}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="relative border-t border-line bg-surface px-3 pt-2.5 pb-3">
+        {menuOpen && (
+          <ul
+            role="listbox"
+            aria-label="Commands"
+            className="absolute inset-x-3 bottom-full z-20 mb-1.5 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-xl"
+          >
+            {matches.map((c, i) => (
+              <li key={c.name} role="option" aria-selected={i === active}>
+                <button
+                  className={`flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm ${i === active ? 'bg-accent-soft' : 'hover:bg-sunken'}`}
+                  onMouseEnter={() => setMenuIndex(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(c)}
+                >
+                  <span className="shrink-0 font-mono text-[0.8125rem] font-medium text-accent">/{c.name}</span>
+                  {c.arg && <span className="shrink-0 font-mono text-xs text-muted">{c.arg.required ? `<${c.arg.label}>` : `[${c.arg.label}]`}</span>}
+                  <span className="ml-auto truncate pl-2 text-xs text-muted">{c.does}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {session && (
+          <div className="mb-2 flex items-center gap-2 text-xs">
+            <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono font-medium text-accent">/{session}</span>
+            <button className="text-muted hover:text-ink" onClick={() => setSession(null)}>
+              End
+            </button>
+          </div>
+        )}
+        {attachment && (
+          <div className="mb-2 flex items-start gap-2 rounded-md border border-line bg-paper p-2 text-xs">
+            {attachment.snip ? (
+              <img src={attachment.snip.url} alt="" className="h-12 max-w-24 rounded border border-line object-contain" />
+            ) : (
+              <Highlighter size={14} className="mt-0.5 shrink-0 text-accent" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-muted">{attachment.snip ? 'Snip' : 'Selection'} · page {attachment.page}</div>
+              {attachment.selection && <div className="line-clamp-2 text-ink">“{attachment.selection}”</div>}
+            </div>
+            <button className="btn-icon h-6 w-6" onClick={() => setAttachment(null)} aria-label="Remove attachment">
+              <X size={13} />
+            </button>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={textarea}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value)
+              setMenuIndex(0)
+              setMenuClosed(false)
+              e.target.style.height = 'auto'
+              e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'
+            }}
+            onKeyDown={(e) => {
+              if (menuOpen) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setMenuIndex((active + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+                  return
+                }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+                  e.preventDefault()
+                  if (e.key === 'Tab') focusInput(`/${matches[active].name} `)
+                  else pick(matches[active])
+                  return
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setMenuClosed(true)
+                  return
+                }
+              }
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                if (canSend) submit()
+              }
+            }}
+            rows={1}
+            placeholder={session ? 'Your answer…' : attachment ? 'Ask about this, or type /' : `Ask about page ${page}, or type /`}
+            className="input max-h-40 min-h-[2.375rem] resize-none py-2"
+            aria-label="Message Socrates"
+          />
+          {busy ? (
+            <button className="btn-primary h-[2.375rem]" onClick={() => abort.current?.abort()} title="Stop">
+              <Square size={14} />
+            </button>
+          ) : (
+            <button className="btn-primary h-[2.375rem]" onClick={submit} disabled={!canSend} title="Send (Enter)">
+              <SendHorizonal size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** An answer; with sources (several books), citations open that book at that page and the sources are listed below. */
+function Answer({
+  text,
+  sources,
+  onJump,
+  onSource,
+}: {
+  text: string
+  sources: Source[]
+  onJump: (p: number) => void
+  onSource: (bookId: number, page: number) => void
+}) {
+  if (!sources.length) return <Markdown text={text} onPage={onJump} />
+  return (
+    <>
+      <Markdown text={text} sources={sources} onSource={onSource} />
+      <div className="mt-2.5 rounded-lg border border-line bg-paper/60 px-2.5 py-2 text-xs">
+        <div className="mb-1 font-semibold text-muted">Sources</div>
+        <ul className="space-y-1">
+          {sources.map((s) => (
+            <li key={s.tag} className="flex items-baseline gap-1.5">
+              <BookOpen size={12} className="shrink-0 translate-y-0.5 text-muted" />
+              <span className="min-w-0">
+                <span className="font-serif text-[0.8125rem] text-ink">{s.title}</span>
+                {s.pages.map((p) => (
+                  <button key={p} className="ml-1.5 font-medium text-accent tabular-nums hover:underline" onClick={() => onSource(s.book_id, p)}>
+                    p. {p}
+                  </button>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  )
+}
+
+function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }) {
+  const mode = m.mode ?? 'ask'
+  // Replies inside a quiz or a Socratic dialogue read as plain messages.
+  const reply = (mode === 'quiz' || mode === 'socratic') && !!m.content && !m.selection && !m.image
+  const command = reply ? null : COMMAND_OF[mode]
+  const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
+  return (
+    <div className="chat-text ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2">
+      {(command || showPage) && (
+        <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
+          {command && <span className="font-mono font-medium text-accent">/{command}</span>}
+          {showPage && (
+            <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
+              p. {m.page}
+            </button>
+          )}
+        </div>
+      )}
+      {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
+      {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
+      {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}
+    </div>
+  )
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button
+      className="btn-icon h-6 w-6"
+      title="Copy"
+      onClick={() => {
+        navigator.clipboard.writeText(text)
+        setDone(true)
+        setTimeout(() => setDone(false), 1200)
+      }}
+    >
+      {done ? <Check size={12} /> : <Copy size={12} />}
+    </button>
+  )
+}
