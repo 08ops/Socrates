@@ -1,3 +1,5 @@
+<img src="frontend/public/logo.svg" alt="" width="96" align="right">
+
 # Socrates
 
 Read your PDFs with an AI tutor beside the page. Socrates runs on your own computer: your books, notes and

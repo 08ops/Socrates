@@ -36,6 +36,9 @@ UninstallDisplayName=Socrates
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; The logo, in the sizes Setup picks from for each display scaling (made by make_icons.py).
+WizardImageFile=assets\wizard-202.png,assets\wizard-269.png,assets\wizard-336.png,assets\wizard-403.png,assets\wizard-430.png,assets\wizard-498.png,assets\wizard-534.png
+WizardSmallImageFile=assets\wizard-small-58.png,assets\wizard-small-77.png,assets\wizard-small-97.png,assets\wizard-small-116.png,assets\wizard-small-124.png,assets\wizard-small-143.png,assets\wizard-small-159.png
 ; Setup notices a running Socrates and asks to close it (the app holds this mutex).
 AppMutex=Socrates.Desktop.SingleInstance
 CloseApplications=yes

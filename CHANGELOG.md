@@ -5,6 +5,7 @@ What changed in each version of Socrates. Downloads are on the
 
 ## 1.3.1 (unreleased)
 
+- A new logo: a ribbon S with a bookmark, on the app, its icon and the installer.
 - Privacy Policy, Terms of Use, licence and open-source notices, readable in **Settings › About** and shipped
   with the app. Socrates' own code is under the MIT License.
 
