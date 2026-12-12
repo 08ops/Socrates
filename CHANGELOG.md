@@ -8,6 +8,10 @@ What changed in each version of Socrates. Downloads are on the
 - A new logo: a ribbon S with a bookmark, on the app, its icon and the installer.
 - Privacy Policy, Terms of Use, licence and open-source notices, readable in **Settings › About** and shipped
   with the app. Socrates' own code is under the MIT License.
+- Connecting Gemini is quicker: **Get a free key** opens Google's key page, and when you come back Socrates
+  finds the key you copied and offers **Use this key**. Only a Gemini key is read from the clipboard.
+- Asking or summarizing without a working key opens a **Connect Gemini** window, and the question is sent
+  again once it's connected.
 
 ## 1.3.0 (10 December 2026)
 

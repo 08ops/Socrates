@@ -1,6 +1,7 @@
 import { GraduationCap, Library as LibraryIcon, Moon, NotebookPen, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
+import ConnectDialog from './components/GeminiConnect'
 import ErrorBoundary from './components/ErrorBoundary'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
@@ -52,6 +53,7 @@ export default function App() {
   const tour = (
     <>
       <Tour settings={settings} onSettings={setSettings} />
+      <ConnectDialog settings={settings} onSettings={setSettings} />
       <DocViewer />
     </>
   )
@@ -106,7 +108,7 @@ export default function App() {
         ) : route.view === 'settings' ? (
           <SettingsPage section={route.section} shared={settings} onSaved={setSettings} />
         ) : (
-          <Library settings={settings} onOpenSettings={() => openSettings('ai')} />
+          <Library settings={settings} />
         )}
       </ErrorBoundary>
       {tour}

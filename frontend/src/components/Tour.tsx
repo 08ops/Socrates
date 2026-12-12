@@ -5,7 +5,6 @@ import {
   BookOpen,
   Check,
   Cpu,
-  ExternalLink,
   FileUp,
   Folder,
   GraduationCap,
@@ -14,7 +13,6 @@ import {
   Layers,
   Library as LibraryIcon,
   Lightbulb,
-  Loader2,
   MessageCircle,
   NotebookPen,
   PenLine,
@@ -28,9 +26,10 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Settings } from '../lib/api'
 import { openDoc } from '../lib/docs'
+import { GeminiKeyForm } from './GeminiConnect'
 import { openSettings } from '../lib/route'
 import { closeTour, openTour, TOUR_STEPS, useTourStep, type TourStep } from '../lib/tour'
 
@@ -258,27 +257,8 @@ function Body({ step, settings, onSettings, onLeave }: { step: TourStep; setting
 }
 
 function ConnectGemini({ settings, onSettings, onLeave }: { settings: Settings | null; onSettings: (s: Settings) => void; onLeave: () => void }) {
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const connected = !!settings?.has_key
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!key.trim()) return
-    setBusy(true)
-    setProblem('')
-    try {
-      const { warning, ...s } = await api.connectGemini(key.trim())
-      onSettings(s)
-      setKey('')
-      setProblem(warning)
-    } catch (err) {
-      setProblem((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
 
   if (connected)
     return (
@@ -314,32 +294,23 @@ function ConnectGemini({ settings, onSettings, onLeave }: { settings: Settings |
       <p className="text-muted">Gemini needs a key, a code that lets Socrates use Gemini with your Google account. Getting one takes a minute.</p>
       <ol className="mt-4 space-y-2.5">
         <Numbered n={1}>
-          Open{' '}
-          <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-            aistudio.google.com/apikey <ExternalLink size={12} />
-          </a>{' '}
-          and sign in with a Google account.
+          Choose <strong className="font-semibold">Get a free key</strong> and sign in with a Google account.
         </Numbered>
         <Numbered n={2}>
           Choose <strong className="font-semibold">Create API key</strong>, then copy the key.
         </Numbered>
-        <Numbered n={3}>Paste it here and choose Save.</Numbered>
+        <Numbered n={3}>
+          Come back here. Socrates finds the key you copied: choose <strong className="font-semibold">Use this key</strong>. You can also paste it.
+        </Numbered>
       </ol>
-      <form onSubmit={save} className="mt-4 flex gap-2">
-        <input
-          className="input font-mono"
-          type="password"
-          autoComplete="off"
-          aria-label="Gemini API key"
-          placeholder="Paste your key here"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
+      <div className="mt-4">
+        <GeminiKeyForm
+          onConnected={(s, warning) => {
+            onSettings(s)
+            setProblem(warning)
+          }}
         />
-        <button className="btn-primary shrink-0" disabled={busy || !key.trim()}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} Save
-        </button>
-      </form>
-      {problem && <p className="mt-2 text-sm text-danger">{problem}</p>}
+      </div>
       <p className="mt-3 text-xs leading-relaxed text-muted">
         The key stays on this computer. With a free key, Google may use your questions to improve its products, so don't send anything private.{' '}
         <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => openDoc('privacy')}>

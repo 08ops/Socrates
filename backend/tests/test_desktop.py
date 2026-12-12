@@ -31,3 +31,26 @@ def test_version_is_kept_in_step(tmp_path, monkeypatch):
 def test_installer_and_app_agree_on_the_mutex():
     d = importlib.import_module("socrates_desktop")
     assert f"AppMutex={d.MUTEX_NAME}" in (DESKTOP / "installer.iss").read_text(encoding="utf-8")
+
+
+def test_only_a_gemini_key_is_taken_from_the_clipboard(monkeypatch):
+    d = importlib.import_module("socrates_desktop")
+    key = "AIza" + "Sy0-_abcdefghijklmnopqrstuvwxyz1234"[:35]
+    assert len(key) == 39
+    assert d.find_gemini_key(key) == key
+    assert d.find_gemini_key(f"  {key}\r\n") == key  # copied with spaces or a line break
+    assert d.find_gemini_key(f"my key is {key}, thanks") == key
+    assert d.find_gemini_key(key[:-1]) is None  # too short
+    assert d.find_gemini_key(key + "x") is None  # part of something longer
+    assert d.find_gemini_key("gsk_" + "a" * 52) is None
+    assert d.find_gemini_key("") is None
+    # The page gets the key and nothing else that was copied.
+    monkeypatch.setattr(d, "clipboard_text", lambda: f"notes about my thesis\n{key}\nmore private text")
+    assert d.Api().gemini_key_on_clipboard() == key
+    monkeypatch.setattr(d, "clipboard_text", lambda: "notes about my thesis")
+    assert d.Api().gemini_key_on_clipboard() is None
+
+
+def test_clipboard_can_be_read():
+    d = importlib.import_module("socrates_desktop")
+    assert isinstance(d.clipboard_text(), str)

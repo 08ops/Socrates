@@ -192,7 +192,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
                 if m:
                     s.delete(m)
                     s.commit()
-            yield sse({"error": str(exc)})
+            yield sse({"error": str(exc), "kind": exc.kind})
             return
         with Session(engine) as s:
             reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page, provider=provider, sources=sources_json)
@@ -307,7 +307,7 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
                     provider = event.get("provider")
                 yield sse(event)
         except gem.GeminiError as exc:
-            yield sse({"error": str(exc)})
+            yield sse({"error": str(exc), "kind": exc.kind})
             return
         with Session(engine) as s:
             if cached_id:

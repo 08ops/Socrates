@@ -45,9 +45,11 @@ def test_end_to_end_without_ai(client, sample_pdf):
     # Without an API key the AI endpoints stream back a friendly error.
     r = client.post(f"/api/books/{book['id']}/ask", json={"mode": "explain", "selection": "photosynthesis", "page": 1})
     assert "No Gemini API key" in r.text
+    assert '"kind": "no_key"' in r.text  # so the page offers to connect Gemini
     assert client.get(f"/api/books/{book['id']}/chat").json() == []
     r = client.post(f"/api/books/{book['id']}/summarize", json={"chapter_id": chapters[0]["id"], "style": "brief"})
     assert "No Gemini API key" in r.text
+    assert '"kind": "no_key"' in r.text
 
     r = client.post("/api/books", files={"file": ("x.pdf", b"not a pdf", "application/pdf")})
     assert r.status_code == 400

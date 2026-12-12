@@ -1,6 +1,7 @@
 import { Check, Copy, Loader2, NotebookPen, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { streamPost, type Book, type Chapter, type SummaryStyle } from '../lib/api'
+import { needsKey, openConnect, reasonFor } from '../lib/connect'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
 import { reading } from '../lib/readingPrefs'
 import { markdownToSpeech } from '../lib/speech'
@@ -21,14 +22,12 @@ export default function SummaryDialog({
   onClose,
   onInsert,
   onSummarized,
-  onNeedKey,
 }: {
   book: Book
   chapter: Chapter
   onClose: () => void
   onInsert: (html: string) => void
   onSummarized: (chapterId: number) => void
-  onNeedKey: () => void
 }) {
   const toast = useToast()
   const [style, setStyle] = useState<SummaryStyle>(reading.summaryStyle)
@@ -41,7 +40,7 @@ export default function SummaryDialog({
   const ctrl = useRef<AbortController | null>(null)
 
   const run = useCallback(
-    async (s: SummaryStyle, force = false) => {
+    async function summarize(s: SummaryStyle, force = false) {
       ctrl.current?.abort()
       const c = new AbortController()
       ctrl.current = c
@@ -73,7 +72,8 @@ export default function SummaryDialog({
               if (ev.error) {
                 setError(String(ev.error))
                 setState('error')
-                if (String(ev.error).includes('API key')) onNeedKey()
+                // Once Gemini is connected, summarize again.
+                if (needsKey(ev.kind)) openConnect({ reason: reasonFor(ev.kind), onConnected: () => summarize(s, force) })
               }
             },
           },
@@ -85,7 +85,7 @@ export default function SummaryDialog({
         }
       }
     },
-    [book.id, chapter.id, onSummarized, onNeedKey, toast],
+    [book.id, chapter.id, onSummarized, toast],
   )
 
   useEffect(() => {

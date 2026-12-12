@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -135,6 +136,63 @@ class Api:
         # Close after this call has returned to the page.
         threading.Timer(0.4, lambda: webview.windows[0].destroy()).start()
         return None
+
+    def gemini_key_on_clipboard(self) -> str | None:
+        """A Gemini key the student has just copied, so the page can offer to use it. Only text shaped like a
+        Gemini key ever reaches the page; the rest of the clipboard stays here."""
+        return find_gemini_key(clipboard_text())
+
+
+# Gemini API keys: "AIza" and 35 more letters, digits, "-" or "_".
+GEMINI_KEY = re.compile(r"(?<![0-9A-Za-z_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])")
+
+
+def find_gemini_key(text: str) -> str | None:
+    found = GEMINI_KEY.search(text or "")
+    return found.group(0) if found else None
+
+
+def clipboard_text() -> str:
+    """The text on the Windows clipboard ("" if there is none, or another program is holding it)."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.restype = wintypes.BOOL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = wintypes.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    CF_UNICODETEXT = 13
+
+    if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+        return ""
+    for _ in range(10):  # another program may have it open for a moment
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.02)
+    else:
+        return ""
+    try:
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        pointer = kernel32.GlobalLock(handle) if handle else None
+        if not pointer:
+            return ""
+        try:
+            return ctypes.wstring_at(pointer)
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
 
 
 def write_file(path: str, data_b64: str) -> str:

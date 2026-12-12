@@ -635,7 +635,7 @@ export default function Reader({
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onNeedKey={() => openSettings('ai')} onStudy={study} />
+            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onStudy={study} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
             <NotesPanel ref={notes} book={book} folder={folder} place={notePlace} suggestedTitle={noteTitle} />
@@ -650,7 +650,6 @@ export default function Reader({
           onClose={() => setSummaryFor(null)}
           onInsert={(html) => addToNotes(html, 'Summary added to notes')}
           onSummarized={(id) => setChapters((cs) => cs.map((c) => (c.id === id ? { ...c, has_summary: true } : c)))}
-          onNeedKey={() => openSettings('ai')}
         />
       )}
     </div>

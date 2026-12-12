@@ -1,6 +1,7 @@
 import { Cpu, Download, ExternalLink, KeyRound, Loader2, Pause, RefreshCw, Zap } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type LocalStatus, type ModelDownload, type Settings, type SettingsUpdate } from '../lib/api'
+import { CopiedKeyOffer, GetKeyLink } from './GeminiConnect'
 import { Group, Row, Toggle } from './SettingsControls'
 import { useToast } from './Toast'
 
@@ -158,13 +159,20 @@ export default function AiSettings({ settings, onSaved }: { settings: Settings; 
             saved={settings.has_key}
             onRemove={() => put({ api_key: '' }, 'Gemini key removed')}
           />
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            Get a key at{' '}
-            <a className="inline-flex items-center gap-0.5 text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-              aistudio.google.com/apikey <ExternalLink size={11} />
-            </a>
-            . On the free tier, Google may use your questions to improve its products.
-          </p>
+          <div className="mt-2.5 space-y-2.5">
+            <CopiedKeyOffer
+              savedHint={settings.has_key ? settings.key_hint : ''}
+              onConnected={(s, warning) => {
+                apply(s)
+                toast(warning || 'Gemini connected', warning ? 'error' : 'info')
+                loadModels()
+              }}
+            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <GetKeyLink />
+              <span className="text-xs leading-relaxed text-muted">On the free tier, Google may use your questions to improve its products.</span>
+            </div>
+          </div>
         </Row>
         <div className="grid gap-x-6 sm:grid-cols-2">
           <Row label="Everyday model" stack htmlFor="model">

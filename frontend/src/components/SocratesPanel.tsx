@@ -2,6 +2,7 @@ import { BookOpen, Check, Copy, Highlighter, Loader2, NotebookPen, SendHorizonal
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Snip, type Source } from '../lib/api'
 import { COMMAND_OF, commandsFor, MODE_NAMES, parseCommand, type Command } from '../lib/commands'
+import { needsKey, openConnect, reasonFor } from '../lib/connect'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
 import { openBook } from '../lib/route'
 import { citeSources, pageList, parseSources } from '../lib/sources'
@@ -40,7 +41,6 @@ export default function SocratesPanel({
   request,
   onJump,
   onAddToNotes,
-  onNeedKey,
   onStudy,
 }: {
   book: Book
@@ -49,7 +49,6 @@ export default function SocratesPanel({
   request: AskRequest | null
   onJump: (page: number) => void
   onAddToNotes: (html: string) => void
-  onNeedKey: () => void
   onStudy?: () => void
 }) {
   const toast = useToast()
@@ -92,7 +91,7 @@ export default function SocratesPanel({
   }
 
   const send = useCallback(
-    async (sendMode: Mode, question: string, att: Attachment | null) => {
+    async function ask(sendMode: Mode, question: string, att: Attachment | null) {
       if (abort.current) return
       const q = question.trim()
       if (sendMode === 'ask' && !q && !att) return
@@ -121,6 +120,7 @@ export default function SocratesPanel({
       let provider: string | null = null
       let sources: Source[] = []
       let failed = false
+      let keyProblem: 'no_key' | 'bad_key' | null = null
       let realId: number | null = null
       setStreamProvider(null)
       setStreamSources([])
@@ -153,9 +153,8 @@ export default function SocratesPanel({
               if (ev.done) setMessages((ms) => [...ms, ev.message as ChatMessage])
               if (ev.error) {
                 failed = true
-                const msg = String(ev.error)
-                toast(msg, 'error')
-                if (msg.includes('API key')) onNeedKey()
+                if (needsKey(ev.kind)) keyProblem = ev.kind
+                else toast(String(ev.error), 'error')
               }
             },
           },
@@ -189,10 +188,12 @@ export default function SocratesPanel({
           const cmd = COMMAND_OF[effectiveMode]
           setInput(cmd && effectiveMode !== session ? `/${cmd} ${q}`.trim() : q)
           setAttachment(att)
+          // Once Gemini is connected, ask again.
+          if (keyProblem) openConnect({ reason: reasonFor(keyProblem), onConnected: () => ask(sendMode, question, att) })
         }
       }
     },
-    [book.id, page, toast, onNeedKey, session],
+    [book.id, page, toast, session],
   )
 
   // Requests coming from the reader (selection toolbar, snip popover, search).

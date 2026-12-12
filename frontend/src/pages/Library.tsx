@@ -7,6 +7,7 @@ import { ReadingChart, StatTiles } from '../components/ProgressDashboard'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, type Book, type BookProgress, type Folder, type Progress, type Settings } from '../lib/api'
+import { openConnect } from '../lib/connect'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { openBook, openFolder, openStudy } from '../lib/route'
 
@@ -15,7 +16,7 @@ function greeting() {
   return h < 5 ? 'Studying late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
-export default function Library({ settings, onOpenSettings }: { settings: Settings | null; onOpenSettings: () => void }) {
+export default function Library({ settings }: { settings: Settings | null }) {
   const toast = useToast()
   const [books, setBooks] = useState<Book[] | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
@@ -54,12 +55,12 @@ export default function Library({ settings, onOpenSettings }: { settings: Settin
       <div className="mx-auto max-w-6xl px-6 pt-8 pb-20">
         {settings && !settings.has_key && (
           <button
-            onClick={onOpenSettings}
+            onClick={() => openConnect()}
             className="mb-8 flex w-full items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-left text-sm transition hover:border-accent"
           >
             <KeyRound size={18} className="shrink-0 text-accent" />
             <span>
-              <strong>Add a Gemini API key</strong> to ask Socrates questions.
+              <strong>Connect Gemini</strong> to ask Socrates questions.
             </span>
             <ArrowRight size={16} className="ml-auto shrink-0 text-accent" />
           </button>
