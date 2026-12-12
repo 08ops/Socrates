@@ -54,3 +54,31 @@ def test_quiz_replies_are_plain_answers():
     reply = gem.visible_prompt(gem.AskInput(mode="quiz", book_title="B", question="Chlorophyll"))
     assert reply == "Chlorophyll"
     assert "QUIZZING" in gem.system_prompt(gem.AskInput(mode="quiz", book_title="B"))
+
+
+def test_a_reply_quotes_the_earlier_answer(client, sample_pdf, monkeypatch):
+    b = _book(client, sample_pdf)
+    seen = []
+
+    def fake_answer(inp):
+        seen.append(inp)
+        yield {"provider": "Fake"}
+        yield {"t": "In the light reactions."}
+
+    monkeypatch.setattr("app.routers.ai.tutor.stream_answer", fake_answer)
+    ask = f"/api/books/{b['id']}/ask"
+    client.post(ask, json={"mode": "ask", "question": "Where is ATP made?", "page": 2})
+    assert client.post(ask, json={"mode": "ask", "quote": "the light reactions", "page": 2}).status_code == 200  # no question needed
+    user = client.get(f"/api/books/{b['id']}/chat").json()[-2]
+    assert user["role"] == "user" and user["quote"] == "the light reactions" and user["selection"] is None
+    prompt = gem.visible_prompt(seen[-1])
+    assert prompt.startswith('Replying to this part of your earlier answer:\n"""\nthe light reactions\n"""')
+    assert prompt.endswith("Please explain this part.") and "Selected passage" not in prompt
+
+    client.post(ask, json={"mode": "ask", "question": "And then?", "page": 2})
+    assert any(role == "user" and "Replying to this part" in text for role, text in seen[-1].history)
+
+
+def test_a_command_on_a_reply_is_about_the_quote():
+    text = gem.visible_prompt(gem.AskInput(mode="simplify", book_title="B", page=7, quote="Entropy is disorder."))
+    assert text.startswith("Replying to this part") and "Page 7" not in text

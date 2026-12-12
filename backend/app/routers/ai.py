@@ -92,6 +92,7 @@ class AskIn(BaseModel):
     mode: str = "ask"
     question: str = ""
     selection: str = ""
+    quote: str = ""  # replying to this part of an earlier answer
     page: int | None = None
     image: str | None = None  # name of a snip in data/images
 
@@ -104,7 +105,15 @@ def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
     for m in reversed(msgs):
         if m.role == "user":
             text = gem.visible_prompt(
-                gem.AskInput(mode=m.mode or "ask", book_title="", question=m.content, selection=m.selection or "", page=m.page, snip_png=b"1" if m.image else None)
+                gem.AskInput(
+                    mode=m.mode or "ask",
+                    book_title="",
+                    question=m.content,
+                    selection=m.selection or "",
+                    quote=m.quote or "",
+                    page=m.page,
+                    snip_png=b"1" if m.image else None,
+                )
             )
         else:
             text = m.content
@@ -119,7 +128,7 @@ def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
 def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> StreamingResponse:
     book = get_book(book_id, session)
     mode = body.mode if body.mode in MODES else "ask"
-    if not (body.question.strip() or body.selection.strip() or body.image or mode in CHAPTER_MODES | PAGE_MODES):
+    if not (body.question.strip() or body.selection.strip() or body.quote.strip() or body.image or mode in CHAPTER_MODES | PAGE_MODES):
         raise HTTPException(400, "Ask a question, select some text, or snip part of a page first.")
 
     page = max(1, min(book.page_count, body.page or book.last_page))
@@ -157,6 +166,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         book_title=book.title,
         question=body.question,
         selection=body.selection.strip()[:8000],
+        quote=body.quote.strip()[:8000],
         page=page,
         chapter_title=chapter.title if chapter else None,
         context_pages=context_pages,
@@ -167,7 +177,16 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     )
     sources_json = json.dumps(sources) if sources else None
 
-    user_msg = ChatMessage(book_id=book_id, role="user", content=body.question.strip(), mode=mode, selection=inp.selection or None, image=body.image if inp.snip_png else None, page=page)
+    user_msg = ChatMessage(
+        book_id=book_id,
+        role="user",
+        content=body.question.strip(),
+        mode=mode,
+        selection=inp.selection or None,
+        quote=inp.quote or None,
+        image=body.image if inp.snip_png else None,
+        page=page,
+    )
     session.add(user_msg)
     session.commit()
     session.refresh(user_msg)

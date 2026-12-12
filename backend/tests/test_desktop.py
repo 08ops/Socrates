@@ -44,6 +44,13 @@ def test_only_a_gemini_key_is_taken_from_the_clipboard(monkeypatch):
     assert d.find_gemini_key(key + "x") is None  # part of something longer
     assert d.find_gemini_key("gsk_" + "a" * 52) is None
     assert d.find_gemini_key("") is None
+    # AI Studio's newer keys
+    new = "AQ.Ab8" + "RN6-_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ"[:47]
+    assert len(new) == 53
+    assert d.find_gemini_key(new) == new
+    assert d.find_gemini_key(f"my key is {new}.") == new  # not the full stop
+    assert d.find_gemini_key(new[:-1]) is None
+    assert d.find_gemini_key(new + "x") is None
     # The page gets the key and nothing else that was copied.
     monkeypatch.setattr(d, "clipboard_text", lambda: f"notes about my thesis\n{key}\nmore private text")
     assert d.Api().gemini_key_on_clipboard() == key
@@ -54,3 +61,9 @@ def test_only_a_gemini_key_is_taken_from_the_clipboard(monkeypatch):
 def test_clipboard_can_be_read():
     d = importlib.import_module("socrates_desktop")
     assert isinstance(d.clipboard_text(), str)
+
+
+def test_a_copy_not_from_the_store_has_no_package():
+    d = importlib.import_module("socrates_desktop")
+    assert d.package_family_name() is None  # pytest isn't running from an MSIX package
+    assert d.INSTALL_KIND == "source" and d.PACKAGE is None

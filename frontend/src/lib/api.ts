@@ -83,6 +83,7 @@ export interface ChatMessage {
   content: string
   mode: Mode | null
   selection: string | null
+  quote?: string | null // the part of an earlier answer this question replies to
   image: string | null
   page: number | null
   provider?: string | null
@@ -224,7 +225,7 @@ export interface SettingsUpdate {
 /** Settings > Updates (backend/app/services/updates.py). */
 export interface UpdateStatus {
   current: string // '' when run from source
-  kind: 'installer' | 'portable' | 'source'
+  kind: 'installer' | 'portable' | 'source' | 'store'
   checking: boolean
   checked_at: number // seconds since 1970; 0 = not yet
   error: string

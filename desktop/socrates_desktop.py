@@ -3,7 +3,8 @@
 Built into Socrates.exe by desktop/build.py (PyInstaller), and run from source with:
     desktop\\.venv\\Scripts\\python desktop\\socrates_desktop.py
 
-Each user's library lives in %LOCALAPPDATA%\\Socrates (or SOCRATES_DATA_DIR), not beside the program.
+Each user's library lives in %LOCALAPPDATA%\\Socrates (or SOCRATES_DATA_DIR), not beside the program; the
+Microsoft Store's copy keeps it in its package's folder, %LOCALAPPDATA%\\Packages\\<package>\\LocalState.
 """
 from __future__ import annotations
 
@@ -24,13 +25,37 @@ VERSION = "1.3.1"
 PREFERRED_PORT = 48765
 MUTEX_NAME = "Socrates.Desktop.SingleInstance"  # also in installer.iss (AppMutex), so setup can see it's running
 
+def package_family_name() -> str | None:
+    """The MSIX package this copy runs from (the Microsoft Store's copy), or None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        get = ctypes.WinDLL("kernel32").GetCurrentPackageFamilyName
+    except AttributeError:  # Windows 7
+        return None
+    get.argtypes = [ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    get.restype = wintypes.LONG
+    length = wintypes.UINT(0)
+    if get(ctypes.byref(length), None) != 122:  # ERROR_INSUFFICIENT_BUFFER; not packaged: APPMODEL_ERROR_NO_PACKAGE
+        return None
+    name = ctypes.create_unicode_buffer(length.value)
+    return name.value if get(ctypes.byref(length), name) == 0 and name.value else None
+
+
 FROZEN = getattr(sys, "frozen", False)
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 EXE = Path(sys.executable)
+PACKAGE = package_family_name() if FROZEN else None
 # The installer leaves its uninstaller beside Socrates.exe; the portable zip doesn't. Only an installed copy
-# updates itself (the zip can be anywhere, even somewhere read-only).
-INSTALL_KIND = "source" if not FROZEN else "installer" if (EXE.parent / "unins000.exe").exists() else "portable"
-DATA = Path(os.environ.get("SOCRATES_DATA_DIR") or Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME)
+# updates itself (the zip can be anywhere, even somewhere read-only); the Store updates its own copy.
+INSTALL_KIND = "source" if not FROZEN else "store" if PACKAGE else "installer" if (EXE.parent / "unins000.exe").exists() else "portable"
+LOCAL = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+# The Store's copy keeps its library in its package's own folder (removed with the app). Windows would quietly
+# redirect %LOCALAPPDATA%\Socrates there anyway, where "Open data folder" couldn't find it.
+DATA = Path(os.environ.get("SOCRATES_DATA_DIR") or (LOCAL / "Packages" / PACKAGE / "LocalState" if PACKAGE else LOCAL / APP_NAME))
 DATA.mkdir(parents=True, exist_ok=True)
 LOG = DATA / "socrates-desktop.log"
 
@@ -143,8 +168,9 @@ class Api:
         return find_gemini_key(clipboard_text())
 
 
-# Gemini API keys: "AIza" and 35 more letters, digits, "-" or "_".
-GEMINI_KEY = re.compile(r"(?<![0-9A-Za-z_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])")
+# Gemini API keys: "AQ." and 50 more letters, digits, "-" or "_" (all AI Studio makes since May 2026), or the
+# older "AIza" and 35 more.
+GEMINI_KEY = re.compile(r"(?<![0-9A-Za-z_-])(?:AQ\.[0-9A-Za-z_-]{50}|AIza[0-9A-Za-z_-]{35})(?![0-9A-Za-z_-])")
 
 
 def find_gemini_key(text: str) -> str | None:

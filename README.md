@@ -28,6 +28,8 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
 - **Socrates.** A chat that knows the page you're on. Type `/` for commands:
   `/explain`, `/simplify`, `/define <term>`, `/summarize [pages]`, `/quiz`, `/socratic`,
   `/book`, `/folder` and `/all <question>` (answers cite the book and page), `/study`, `/clear`.
+  **Reply** to an answer, or select part of one and click **Reply** beside it, to ask about just that part.
+  The flag beside an answer reports it as a GitHub issue.
 - **Notes.** As many Markdown notes as you like. In the reader, each session gets its own note (named after the
   chapter you're in), and the list button shows your older notes for the book, its folder, or everything. The
   **Notes** page lists every note by date, sorted into folders and books, with search; drag a note onto a folder
@@ -100,6 +102,12 @@ python desktop/build.py --no-installer   # just desktop/dist/Socrates/Socrates.e
 ```
 
 The version number is `VERSION` in `desktop/socrates_desktop.py`.
+
+For the Microsoft Store, build the app as above, then `python desktop/build_msix.py` makes
+`desktop/dist/Socrates-<version>.msix` (needs the Windows SDK). The package's identity comes from
+`desktop/msix/identity.json`, copied from Partner Center (the app > Product management > Product identity); the
+Store signs the package, so no certificate is needed. The Store copy doesn't update itself: upload each new
+version's `.msix` in Partner Center. Its library is in `%LOCALAPPDATA%\Packages\<the package>\LocalState`.
 
 ### Releasing an update
 

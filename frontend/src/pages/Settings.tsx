@@ -734,7 +734,10 @@ function UpdatesSection({ save, saved }: { save: (patch: SettingsUpdate) => Prom
       Check now
     </button>
   )
-  if (u.checking) {
+  if (u.kind === 'store') {
+    state = 'Updated by the Microsoft Store'
+    action = null
+  } else if (u.checking) {
     state = (
       <span className="flex items-center gap-2">
         <Loader2 size={14} className="animate-spin text-muted" /> Checking…
@@ -801,15 +804,17 @@ function UpdatesSection({ save, saved }: { save: (patch: SettingsUpdate) => Prom
             <div className="min-w-0 flex-1">{state}</div>
             {action}
           </div>
-          <Row label="Update automatically">
-            <Toggle
-              label="Update automatically"
-              checked={u.auto}
-              onChange={(auto_update) => {
-                save({ auto_update }).then(refreshUpdates)
-              }}
-            />
-          </Row>
+          {u.kind !== 'store' && (
+            <Row label="Update automatically">
+              <Toggle
+                label="Update automatically"
+                checked={u.auto}
+                onChange={(auto_update) => {
+                  save({ auto_update }).then(refreshUpdates)
+                }}
+              />
+            </Row>
+          )}
         </Group>
         {u.available && u.latest?.notes && (
           <Group title={`What's new in ${v}`}>

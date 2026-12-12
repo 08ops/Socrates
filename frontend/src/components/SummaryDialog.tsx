@@ -1,9 +1,10 @@
-import { Check, Copy, Loader2, NotebookPen, RefreshCw } from 'lucide-react'
+import { Check, Copy, Flag, Loader2, NotebookPen, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { streamPost, type Book, type Chapter, type SummaryStyle } from '../lib/api'
 import { needsKey, openConnect, reasonFor } from '../lib/connect'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
 import { reading } from '../lib/readingPrefs'
+import { reportUrl } from '../lib/report'
 import { markdownToSpeech } from '../lib/speech'
 import ListenButton from './ListenButton'
 import Markdown from './Markdown'
@@ -131,6 +132,11 @@ export default function SummaryDialog({
             <Copy size={14} /> Copy
           </button>
           <ListenButton className="btn" size={14} id={`summary-${chapter.id}`} text={() => markdownToSpeech(text)} label="Listen" disabled={!text || busy} />
+          {text && !busy && (
+            <a className="btn-icon" href={reportUrl('Summary', text, provider)} target="_blank" rel="noreferrer" title="Report this summary" aria-label="Report this summary">
+              <Flag size={14} />
+            </a>
+          )}
           <button className="btn-primary" onClick={insert} disabled={state !== 'done' || inserted}>
             {inserted ? <Check size={14} /> : <NotebookPen size={14} />} {inserted ? 'Added to notes' : 'Add to notes'}
           </button>

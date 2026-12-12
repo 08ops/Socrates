@@ -169,6 +169,18 @@ def test_download_needs_the_installed_version(client, setup, monkeypatch):
     assert client.post("/api/updates/download").status_code == 400
 
 
+def test_the_store_copy_never_looks_for_updates(client, setup, monkeypatch):
+    mock, _ = transport(release_json())
+    with httpx.Client(transport=mock) as c:
+        updates.check(c)  # a newer release is known...
+    monkeypatch.setattr(config, "INSTALL_KIND", "store")
+    monkeypatch.setattr(updates, "_new_client", lambda: pytest.fail("the Store's copy must not ask GitHub"))
+    s = client.post("/api/updates/check").json()
+    assert s["kind"] == "store" and not s["available"] and not s["checking"]  # ...but the Store updates this copy
+    assert client.get("/api/updates").json()["available"] is False
+    assert client.post("/api/updates/download").status_code == 400
+
+
 # --------------------------------------------------------------------------- the desktop side
 DESKTOP = Path(__file__).resolve().parents[2] / "desktop"
 

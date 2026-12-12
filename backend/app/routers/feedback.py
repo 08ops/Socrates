@@ -82,7 +82,7 @@ def _ai_line() -> str:
 @router.get("")
 def details(session: Session = Depends(get_session)) -> dict:
     version = config.APP_VERSION or "development copy"
-    kind = {"installed": "installed app", "portable": "portable app"}.get(config.INSTALL_KIND, "run from source")
+    kind = {"installer": "installed app", "portable": "portable app", "store": "Microsoft Store app"}.get(config.INSTALL_KIND, "run from source")
     books = session.exec(select(func.count()).select_from(Book)).one()
     notes = session.exec(select(func.count()).select_from(Notebook)).one()
     lines = [

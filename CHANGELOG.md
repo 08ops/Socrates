@@ -18,6 +18,13 @@ What changed in each version of Socrates. Downloads are on the
 - **Format with AI** no longer gives up on a whole note when the AI fixes a typo or an apostrophe: formulas
   are kept away from the AI, a part it gets wrong is asked for again and otherwise left as it was, and the
   message names the words that went missing.
+- **Reply** to one of Socrates' answers, or select part of it and click **Reply** beside the selection, to ask
+  about just that part. Formulas in the quoted part are kept.
+- A flag beside each answer and chapter summary reports it (wrong, harmful or inappropriate) as a GitHub
+  issue you see before it's posted.
+- Socrates can be packaged for the Microsoft Store (`desktop/build_msix.py`). The Store copy is updated by the
+  Store, and keeps its library where Windows puts Store apps' data.
+- Feedback from the installed app no longer says it was "run from source".
 
 ## 1.3.0 (10 December 2026)
 

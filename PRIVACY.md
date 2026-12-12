@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective 10 December 2026.
+Effective 12 December 2026.
 
 Socrates is a free app that runs on your own computer. It has no accounts, no ads, no analytics and no
 tracking. The people who make Socrates receive nothing from it: not your books, notes, questions, keys or
@@ -10,7 +10,8 @@ goes straight from your computer to that service.
 ## What stays on your computer
 
 Everything you put in Socrates is kept in its library folder. In the Windows app that is
-`%LOCALAPPDATA%\Socrates`, and **Settings › About** shows it and opens it:
+`%LOCALAPPDATA%\Socrates` (Windows keeps the Microsoft Store copy's inside `%LOCALAPPDATA%\Packages`), and
+**Settings › About** shows it and opens it:
 
 - copies of the PDF books you add, and their cover pictures;
 - your notes, highlights, snips (pictures cut from pages), chats with Socrates, flashcards, quizzes, chapter
@@ -55,6 +56,8 @@ The installed app asks GitHub whether a new version exists when it starts (at mo
 downloads it from GitHub when one does. GitHub sees your internet address and the app's version, and nothing
 else. You can turn this off in **Settings › Updates**. See
 [GitHub's Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+The copy from the Microsoft Store doesn't do this: the Store updates it, under
+[Microsoft's Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
 ### Only when you ask
 
@@ -62,6 +65,8 @@ else. You can turn this off in **Settings › Updates**. See
 - **Feedback** (Settings › Feedback) opens a GitHub page in your browser with your report filled in. Nothing
   is sent until you submit it there, and **GitHub issues are public**, under your GitHub account. The optional
   app details are shown to you first; they never include keys, and your Windows user name is taken out of them.
+- **Reporting an answer or summary** (the flag beside it) works the same way: a GitHub page opens with the
+  AI's text filled in, and nothing is sent until you submit it.
 - **Read-aloud** uses the Windows voice you pick. Voices whose names end in "Online" are read through
   Microsoft's online speech service, which receives the text read aloud; other voices work offline.
 - **Links** (for example to get a key) open in your web browser.
@@ -73,7 +78,8 @@ Windows privacy settings.
 
 Remove a book, note or highlight in the app, or `/clear` a chat. To remove everything, uninstall Socrates
 and then delete the library folder. Uninstalling leaves the folder in place on purpose, so reinstalling
-doesn't lose your library. What you already sent to Google or Groq is kept according to their policies.
+doesn't lose your library. Uninstalling the Microsoft Store copy is different: Windows deletes its library
+with it. What you already sent to Google or Groq is kept according to their policies.
 
 ## Children
 

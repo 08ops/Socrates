@@ -154,6 +154,7 @@ class AskInput:
     book_title: str
     question: str = ""
     selection: str = ""
+    quote: str = ""  # the part of an earlier answer the student is replying to
     page: int | None = None
     chapter_title: str | None = None
     context_pages: list[tuple[int, str]] = field(default_factory=list)
@@ -222,6 +223,8 @@ def visible_prompt(inp: AskInput) -> str:
     if inp.system:
         return inp.question
     parts = []
+    if inp.quote:
+        parts.append(f'Replying to this part of your earlier answer:\n"""\n{inp.quote.strip()}\n"""')
     if inp.selection:
         where = f" (page {inp.page})" if inp.page else ""
         parts.append(f'Selected passage{where}:\n"""\n{inp.selection.strip()}\n"""')
@@ -231,10 +234,10 @@ def visible_prompt(inp: AskInput) -> str:
     has_material = bool(inp.selection or inp.snip_png)
     if inp.mode == "ask" or (inp.mode == "socratic" and not has_material) or (inp.mode == "quiz" and question):
         # Free-form question, or the student's reply inside a Socratic dialogue or a quiz.
-        parts.append(question or "Please explain this.")
+        parts.append(question or ("Please explain this part." if inp.quote else "Please explain this."))
     else:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
-        if not (question or has_material) and inp.mode in ("explain", "simplify") and inp.page:
+        if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify") and inp.page:
             question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
     return "\n\n".join(parts)

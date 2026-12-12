@@ -1,9 +1,10 @@
-import { BookOpen, Check, Copy, Highlighter, Loader2, NotebookPen, SendHorizonal, Square, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { BookOpen, Check, Copy, Flag, Highlighter, Loader2, NotebookPen, Reply, SendHorizonal, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Snip, type Source } from '../lib/api'
 import { COMMAND_OF, commandsFor, MODE_NAMES, parseCommand, type Command } from '../lib/commands'
 import { needsKey, openConnect, reasonFor } from '../lib/connect'
 import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { reportUrl } from '../lib/report'
 import { openBook } from '../lib/route'
 import { citeSources, pageList, parseSources } from '../lib/sources'
 import { markdownToSpeech } from '../lib/speech'
@@ -25,6 +26,15 @@ interface Attachment {
   page: number
   selection?: string
   snip?: Snip
+  quote?: string // replying to this part of an answer
+}
+
+/** Where a selection inside an answer was made, for the Reply button beside it. */
+interface Picked {
+  answer: ChatMessage
+  text: string
+  x: number
+  y: number
 }
 
 type Session = 'socratic' | 'quiz'
@@ -59,6 +69,7 @@ export default function SocratesPanel({
   const [session, setSession] = useState<Session | null>(null)
   const [input, setInput] = useState('')
   const [attachment, setAttachment] = useState<Attachment | null>(null)
+  const [picked, setPicked] = useState<Picked | null>(null)
   const [added, setAdded] = useState<Set<number>>(new Set())
   const [menuIndex, setMenuIndex] = useState(0)
   const [menuClosed, setMenuClosed] = useState(false)
@@ -104,6 +115,7 @@ export default function SocratesPanel({
         content: q,
         mode: effectiveMode,
         selection: att?.selection ?? null,
+        quote: att?.quote ?? null,
         image: att?.snip?.name ?? null,
         page: att?.page ?? page,
         created_at: new Date().toISOString(),
@@ -127,7 +139,14 @@ export default function SocratesPanel({
       try {
         await streamPost(
           `/api/books/${book.id}/ask`,
-          { mode: effectiveMode, question: q, selection: att?.selection ?? '', page: att?.page ?? page, image: att?.snip?.name ?? null },
+          {
+            mode: effectiveMode,
+            question: q,
+            selection: att?.selection ?? '',
+            quote: att?.quote ?? '',
+            page: att?.page ?? page,
+            image: att?.snip?.name ?? null,
+          },
           {
             signal: ctrl.signal,
             onEvent: (ev) => {
@@ -264,7 +283,8 @@ export default function SocratesPanel({
     const idx = messages.findIndex((m) => m.id === answer.id)
     const user = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user')
     let html = ''
-    if (user?.selection) html += `<blockquote><p>${escapeHtml(user.selection.length > 700 ? user.selection.slice(0, 700) + '…' : user.selection)}</p></blockquote>`
+    for (const quoted of [user?.quote, user?.selection])
+      if (quoted) html += `<blockquote><p>${escapeHtml(quoted.length > 700 ? quoted.slice(0, 700) + '…' : quoted)}</p></blockquote>`
     if (user?.image) html += `<img src="/api/images/${user.image}" alt="Snip from page ${user.page ?? ''}">`
     if (user?.content) html += `<p><strong>Q:</strong> ${escapeHtml(user.content)}</p>`
     const sources = parseSources(answer.sources)
@@ -283,6 +303,48 @@ export default function SocratesPanel({
     setAdded((s) => new Set(s).add(answer.id))
   }
 
+  // Replying: to a whole answer (its Reply button), or to the part selected in it (the button beside the selection).
+  const replyTo = (answer: ChatMessage, text?: string) => {
+    const quote = (text ?? answer.content.replace(/\n\n\*\(stopped\)\*$/, '')).trim()
+    if (!quote) return
+    setAttachment({ page: answer.page ?? page, quote })
+    setPicked(null)
+    window.getSelection()?.removeAllRanges()
+    focusInput()
+  }
+
+  const pickSelection = () => {
+    const sel = window.getSelection()
+    const box = scrollBox.current
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !box) return setPicked(null)
+    const range = sel.getRangeAt(0)
+    const answerOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>('[data-answer]')
+    const el = answerOf(range.startContainer)
+    if (!el || el !== answerOf(range.endContainer) || !box.contains(el)) return setPicked(null)
+    const answer = messages.find((m) => m.id === Number(el.dataset.answer))
+    const text = answer && selectedText(range)
+    if (!answer || !text) return setPicked(null)
+    const r = range.getBoundingClientRect()
+    const b = box.getBoundingClientRect()
+    setPicked({
+      answer,
+      text,
+      x: Math.min(Math.max(r.left + r.width / 2 - b.left, 48), box.clientWidth - 48),
+      y: (r.top - b.top > 44 ? r.top - b.top - 40 : r.bottom - b.top + 8) + box.scrollTop,
+    })
+  }
+
+  // The Reply button goes when the selection does.
+  useEffect(() => {
+    if (!picked) return
+    const gone = () => {
+      const sel = window.getSelection()
+      if (!sel || sel.isCollapsed) setPicked(null)
+    }
+    document.addEventListener('selectionchange', gone)
+    return () => document.removeEventListener('selectionchange', gone)
+  }, [picked])
+
   const openSource = (bookId: number, p: number) => (bookId === book.id ? onJump(p) : openBook(bookId, { page: p }))
 
   const busy = streamText !== null
@@ -290,7 +352,11 @@ export default function SocratesPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div
+        ref={scrollBox}
+        className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        onMouseUp={() => requestAnimationFrame(pickSelection)}
+      >
         {(messages.length > 0 || busy) && (
           <div className="space-y-5">
             {messages.map((m) =>
@@ -298,13 +364,28 @@ export default function SocratesPanel({
                 <UserTurn key={m.id} m={m} onJump={onJump} />
               ) : (
                 <div key={m.id} className="group">
-                  <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
+                  <div data-answer={m.id}>
+                    <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
+                  </div>
                   <div className="mt-2 flex items-center gap-1 opacity-70 transition group-hover:opacity-100">
                     <button className="btn py-0.5 text-xs" onClick={() => addToNotes(m)} disabled={added.has(m.id)}>
                       {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
                     </button>
+                    <button className="btn-icon h-6 w-6" onClick={() => replyTo(m)} title="Reply" aria-label="Reply">
+                      <Reply size={12} />
+                    </button>
                     <CopyButton text={m.content} />
                     <ListenButton id={`msg-${m.id}`} text={() => markdownToSpeech(m.content)} />
+                    <a
+                      className="btn-icon h-6 w-6"
+                      href={reportUrl('Answer', m.content, m.provider)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Report this answer"
+                      aria-label="Report this answer"
+                    >
+                      <Flag size={12} />
+                    </a>
                     {m.provider && <span className="ml-auto truncate pl-2 text-[0.6875rem] text-muted">{m.provider}</span>}
                   </div>
                 </div>
@@ -327,6 +408,17 @@ export default function SocratesPanel({
               </div>
             )}
           </div>
+        )}
+        {picked && (
+          <button
+            className="absolute z-20 flex -translate-x-1/2 items-center gap-1 rounded-lg bg-[#1f1b16] px-2.5 py-1.5 text-xs font-medium text-white shadow-xl ring-1 ring-black/20 hover:bg-[#2c2721]"
+            style={{ left: picked.x, top: picked.y }}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseUp={(e) => e.stopPropagation()}
+            onClick={() => replyTo(picked.answer, picked.text)}
+          >
+            <Reply size={13} /> Reply
+          </button>
         )}
       </div>
 
@@ -365,11 +457,16 @@ export default function SocratesPanel({
           <div className="mb-2 flex items-start gap-2 rounded-md border border-line bg-paper p-2 text-xs">
             {attachment.snip ? (
               <img src={attachment.snip.url} alt="" className="h-12 max-w-24 rounded border border-line object-contain" />
+            ) : attachment.quote ? (
+              <Reply size={14} className="mt-0.5 shrink-0 text-accent" />
             ) : (
               <Highlighter size={14} className="mt-0.5 shrink-0 text-accent" />
             )}
             <div className="min-w-0 flex-1">
-              <div className="font-medium text-muted">{attachment.snip ? 'Snip' : 'Selection'} · page {attachment.page}</div>
+              <div className="font-medium text-muted">
+                {attachment.quote ? 'Reply' : `${attachment.snip ? 'Snip' : 'Selection'} · page ${attachment.page}`}
+              </div>
+              {attachment.quote && <Quoted text={attachment.quote} />}
               {attachment.selection && <div className="line-clamp-2 text-ink">“{attachment.selection}”</div>}
             </div>
             <button className="btn-icon h-6 w-6" onClick={() => setAttachment(null)} aria-label="Remove attachment">
@@ -488,11 +585,53 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
           )}
         </div>
       )}
+      {m.quote && <Quoted text={m.quote} className="mb-1 border-l-2 border-accent/40 pl-2 text-[0.85em]" />}
       {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
       {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
       {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}
     </div>
   )
+}
+
+/** The part of an answer a reply quotes, a few lines of it. */
+function Quoted({ text, className = '' }: { text: string; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // A longer quote fades out where it's cut off rather than stopping mid-line.
+  useLayoutEffect(() => {
+    const el = ref.current
+    el?.classList.toggle('quoted-more', el.scrollHeight > el.clientHeight + 1)
+  }, [text])
+  return (
+    <div ref={ref} className={`quoted ${className}`}>
+      <Markdown text={text} />
+    </div>
+  )
+}
+
+/** The selected part of an answer as text, with formulas as LaTeX (a formula selected in part is taken whole). */
+function selectedText(range: Range): string {
+  const r = range.cloneRange()
+  const formula = (n: Node) => {
+    const el = n instanceof Element ? n : n.parentElement
+    return el?.closest('.katex-display') ?? el?.closest('.katex')
+  }
+  const first = formula(r.startContainer)
+  if (first) r.setStartBefore(first)
+  const last = formula(r.endContainer)
+  if (last) r.setEndAfter(last)
+  const div = document.createElement('div')
+  div.append(r.cloneContents())
+  div.querySelectorAll('.katex').forEach((k) => {
+    const tex = k.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim()
+    const block = k.parentElement?.classList.contains('katex-display')
+    k.replaceWith(tex ? (block ? `\n$$${tex}$$\n` : `$${tex}$`) : '')
+  })
+  // innerText keeps paragraphs and list items on their own lines, but only for an element on the page.
+  div.style.cssText = 'position:fixed;left:-10000px;top:0;width:40rem'
+  document.body.append(div)
+  const text = div.innerText
+  div.remove()
+  return text.replace(/\n{3,}/g, '\n\n').trim()
 }
 
 function CopyButton({ text }: { text: string }) {

@@ -7,8 +7,8 @@ frontend/public/favicon.svg  the plain S, without the bookmark and the thin cuts
                              that small, the bookmark made the S read as a dollar sign and the cuts
                              showed as grey smudges
 
-Writes frontend/public/icon-192.png, icon-512.png and icon.ico, and the installer's pictures in
-desktop/assets. Run it again after changing either SVG.
+Writes frontend/public/icon-192.png, icon-512.png and icon.ico, the installer's pictures in desktop/assets,
+and the Microsoft Store package's icons in desktop/msix/Assets. Run it again after changing either SVG.
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "frontend" / "public"
 ASSETS = Path(__file__).resolve().parent / "assets"
+MSIX_ASSETS = Path(__file__).resolve().parent / "msix" / "Assets"
 
 FULL = (PUBLIC / "logo.svg").read_text(encoding="utf-8")
 SMALL = (PUBLIC / "favicon.svg").read_text(encoding="utf-8")
@@ -72,9 +73,21 @@ def main() -> None:
     for w, h in ((202, 386), (269, 515), (336, 643), (403, 772), (430, 824), (498, 953), (534, 1022)):
         side_picture(w, h).save(ASSETS / f"wizard-{w}.png", optimize=True)
 
+    # The Store package (build_msix.py indexes these with makepri, so Windows picks the size it needs):
+    # scale-N for 100-400% display scaling; targetsize-N, plain and unplated, for the taskbar and Start.
+    MSIX_ASSETS.mkdir(parents=True, exist_ok=True)
+    for old in MSIX_ASSETS.glob("*.png"):
+        old.unlink()
+    for name, base in (("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)):
+        for scale in (100, 125, 150, 200, 400):
+            icon(round(base * scale / 100)).save(MSIX_ASSETS / f"{name}.scale-{scale}.png", optimize=True)
+    for size in (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256):
+        for suffix in ("", "_altform-unplated", "_altform-lightunplated"):
+            icon(size).save(MSIX_ASSETS / f"Square44x44Logo.targetsize-{size}{suffix}.png", optimize=True)
+
     check = Image.open(PUBLIC / "icon.ico")
     print("icon.ico sizes:", sorted(check.info["sizes"]))
-    print("written: icon-192.png, icon-512.png, icon.ico, desktop/assets/wizard-*.png")
+    print("written: icon-192.png, icon-512.png, icon.ico, desktop/assets/wizard-*.png, desktop/msix/Assets/*.png")
 
 
 if __name__ == "__main__":

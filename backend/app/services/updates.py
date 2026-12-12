@@ -143,7 +143,10 @@ def check(client: httpx.Client | None = None) -> dict | None:
 
 
 def check_in_background(force: bool = False, then_download: bool = False) -> None:
-    """Check unless a check is running or one finished recently. Optionally start the download after."""
+    """Check unless a check is running or one finished recently. Optionally start the download after.
+    A copy from the Microsoft Store never checks: the Store updates it."""
+    if config.INSTALL_KIND == "store":
+        return
     with _lock:
         busy = _state["thread"] is not None and _state["thread"].is_alive()
         fresh = time.time() - _state["checked_at"] < CHECK_EVERY
@@ -166,7 +169,7 @@ def check_in_background(force: bool = False, then_download: bool = False) -> Non
 
 def available() -> bool:
     release = _state["release"]
-    return bool(release and is_newer(release["version"], config.APP_VERSION))
+    return config.INSTALL_KIND != "store" and bool(release and is_newer(release["version"], config.APP_VERSION))
 
 
 def can_download() -> bool:

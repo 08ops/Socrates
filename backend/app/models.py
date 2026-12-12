@@ -68,6 +68,7 @@ class ChatMessage(SQLModel, table=True):
     content: str
     mode: Optional[str] = None
     selection: Optional[str] = None
+    quote: Optional[str] = None  # the part of an earlier answer the student is replying to
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
     provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"

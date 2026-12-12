@@ -180,6 +180,27 @@ body {
 .study-text .prose-socrates > :last-child {
   margin-bottom: 0;
 }
+/* A quoted part of an answer (a reply): small, muted and a few lines high. */
+.quoted {
+  max-height: 4.3em;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.quoted-more {
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+.quoted .prose-socrates {
+  font-size: inherit;
+  line-height: inherit;
+  --tw-prose-body: var(--muted);
+  --tw-prose-headings: var(--muted);
+  --tw-prose-bold: var(--muted);
+}
+.quoted .prose-socrates :where(p, ul, ol, li, h1, h2, h3, h4, pre, blockquote, table, .katex-display) {
+  margin-top: 0;
+  margin-bottom: 0.2em;
+  font-size: inherit;
+}
 .prose-socrates :where(p, ul, ol) {
   margin-top: 0.5em;
   margin-bottom: 0.5em;
