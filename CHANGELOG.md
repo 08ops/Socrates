@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## 1.3.1 (unreleased)
+## 1.3.1 (12 December 2026)
 
 - A new logo: a ribbon S with a bookmark, on the app, its icon and the installer.
 - Privacy Policy, Terms of Use, licence and open-source notices, readable in **Settings › About** and shipped

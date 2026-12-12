@@ -43,7 +43,7 @@ PDF reader, AI tutor, study, flashcards, textbook, notes, Gemini
 ## Other fields
 
 - Category: Education.
-- Privacy policy URL: https://github.com/08ops/Socrates/blob/main/PRIVACY.md (once main has the current one).
+- Privacy policy URL: https://github.com/08ops/Socrates/blob/HEAD/PRIVACY.md
 - Website: https://github.com/08ops/Socrates
 - Support contact: https://github.com/08ops/Socrates/issues
 - Generative AI: tick "This product incorporates generative AI features" (Store policy 11.16).
