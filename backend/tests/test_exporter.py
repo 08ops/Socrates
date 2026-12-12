@@ -97,3 +97,47 @@ def test_pictures_with_text_beside_them_in_word():
     colours = {r.font.highlight_color for p in d.paragraphs for r in p.runs if r.font.highlight_color}
     assert colours == {WD_COLOR_INDEX.YELLOW, WD_COLOR_INDEX.BRIGHT_GREEN}
     assert d.paragraphs[-1].text.strip()  # no empty lines left at the end
+
+
+def _math_doc():
+    t = lambda s: {"type": "text", "text": s}
+    inline = lambda tex: {"type": "inlineMath", "attrs": {"latex": tex}}
+    return {
+        "type": "doc",
+        "content": [
+            {"type": "heading", "attrs": {"level": 2}, "content": [t("Energy "), inline("E = mc^2")]},
+            {"type": "paragraph", "content": [t("Roots are "), inline(r"\frac{-b \pm \sqrt{b^2-4ac}}{2a}"), t(" here.")]},
+            {"type": "blockMath", "attrs": {"latex": r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}"}},
+            {"type": "paragraph", "content": [t("Broken: "), inline(r"\frac{a}{")]},
+        ],
+    }
+
+
+def test_formulas_are_drawn_in_pdf():
+    with pymupdf.open(stream=to_pdf(_math_doc(), "Maths"), filetype="pdf") as pdf:
+        page = pdf[0]
+        assert len(page.get_images()) == 3  # two in lines (one in the heading) and one set apart
+        text = page.get_text()
+        assert "Roots are" in text and "here." in text
+        assert r"$\frac{a}{$" in text  # LaTeX that can't be drawn is shown as written
+        assert "mc^2" not in text
+
+
+def test_formulas_are_drawn_in_word():
+    import io, docx
+
+    d = docx.Document(io.BytesIO(to_docx(_math_doc(), "Maths")))
+    assert len(d.inline_shapes) == 3
+    assert '<w:position w:val="-' in d.element.xml  # the fraction is lowered onto the baseline
+    text = "\n".join(p.text for p in d.paragraphs)
+    assert r"$\frac{a}{$" in text and "Roots are" in text
+
+
+def test_math_render():
+    from app.services import math_render
+
+    pic = math_render.render(r"\frac{a}{b}", 10.5)
+    assert pic and pic.png[:4] == b"\x89PNG" and pic.height > 10.5 and pic.descent > 1
+    flat = math_render.render("x", 10.5)
+    assert flat and flat.descent < 0.5 and flat.width < pic.width * 2
+    assert math_render.render(r"\frac{a}{", 10.5) is None and math_render.render("  ", 10.5) is None

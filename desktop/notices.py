@@ -22,6 +22,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "THIRD_PARTY_NOTICES.md"
 REQUIREMENTS = ROOT / "desktop" / "requirements.txt"
 FRONTEND = ROOT / "frontend"
+FONT_LICENCES = ROOT / "desktop" / "licenses"
+# Fonts inside Python packages the app ships, whose packages don't carry the fonts' own licences:
+# (package, font, licence, licence file in desktop/licenses)
+FONTS = [
+    ("ziamath", "STIX Two Math (font in ziamath)", "OFL-1.1", "STIX-Two-Math-OFL.txt"),
+    ("ziafont", "DejaVu Sans (font in ziafont)", "Bitstream Vera and Arev font licences; DejaVu changes public domain", "DejaVu-LICENSE.txt"),
+]
 BUILD_ONLY = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile", "pywin32-ctypes", "setuptools", "packaging"}
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors)([.-].*)?$", re.IGNORECASE)
 
@@ -142,6 +149,20 @@ def python_components(bundled: set[str] | None = None) -> list[Component]:
     return out
 
 
+def font_components(bundled: set[str] | None = None) -> list[Component]:
+    out = []
+    for package, name, licence, file in FONTS:
+        try:
+            d = distribution(package)
+        except PackageNotFoundError:
+            continue
+        if bundled is not None and package not in bundled:
+            continue
+        text = (FONT_LICENCES / file).read_text(encoding="utf-8").strip()
+        out.append(Component(name, f"with {package} {d.version}", licence, [text], "Python"))
+    return out
+
+
 def runtime_components() -> list[Component]:
     out = []
     python_licence = Path(sys.base_prefix) / "LICENSE.txt"
@@ -208,7 +229,8 @@ def render(components: list[Component]) -> str:
 def main() -> None:
     app = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "desktop" / "dist" / "Socrates"
     order = {"Runtime": 0, "Python": 1, "Interface": 2}
-    components = runtime_components() + python_components(bundled_names(app)) + npm_components()
+    bundled = bundled_names(app)
+    components = runtime_components() + python_components(bundled) + font_components(bundled) + npm_components()
     components.sort(key=lambda c: (order[c.source], c.name.lower()))
     OUT.write_text(render(components), encoding="utf-8", newline="\n")
     print(f"  {OUT.name}: {len(components)} components, {OUT.stat().st_size // 1024} KB")

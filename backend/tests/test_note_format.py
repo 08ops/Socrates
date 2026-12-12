@@ -55,7 +55,7 @@ def test_a_picture_the_ai_dropped_is_put_back(ai):
 @pytest.mark.parametrize(
     "reply, message",
     [
-        (lambda body: body.split("\n\n")[0], "left out part of the note"),
+        (lambda body: body.split("\n\n")[0], "left out some words"),
         (lambda body: body + "\n\n" + "This is a long extra paragraph the model wrote on its own. " * 4, "added words of its own"),
     ],
 )
@@ -117,3 +117,61 @@ def test_a_title_heading_the_ai_added_is_dropped():
     kept = "# Memory\n\ntext"
     assert nf.drop_added_title(kept, "# Memory\n\ntext", "Memory") == kept  # the student's own heading stays
     assert nf.drop_added_title(kept, "text", "Other title") == kept
+
+
+def test_formulas_never_go_to_the_ai(ai):
+    note = (
+        "Energy\n\nEinstein: $E = mc^2$ and money stays: it costs $5 and $10.\n\n"
+        "$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$\n\nCode keeps its dollars: `echo $HOME$`"
+    )
+    ai["reply"] = lambda body: body.replace("Energy", "## Energy")
+    out = nf.format_note(note)
+    sent = ai["requests"][0]
+    assert "mc^2" not in sent and "\\frac" not in sent and "[[MATH 1]]" in sent and "[[MATH 2]]" in sent
+    assert "$5 and $10" in sent and "`echo $HOME$`" in sent
+    md = out["markdown"]
+    assert "## Energy" in md and "$E = mc^2$" in md and "$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$" in md
+
+
+def test_a_dropped_formula_is_asked_for_again_then_refused(ai):
+    ai["reply"] = lambda body: body.replace("[[MATH 1]]", "")
+    with pytest.raises(gem.GeminiError, match="left out a formula"):
+        nf.format_note("Speed is $v = d/t$ in a straight line.")
+    assert len(ai["requests"]) == nf.TRIES
+
+
+def test_small_corrections_are_not_words_left_out(ai):
+    note = "Cells recieve energy. Plants dont move. It’s green and the cytoplasm surrounds it."
+    ai["reply"] = lambda body: "Cells receive energy. Plants don't move. It's green and the cytoplasm surrounds it."
+    assert "receive" in nf.format_note(note)["markdown"]
+
+
+def test_a_wrong_reply_is_asked_for_again(ai):
+    replies = iter(["Eight great ideas", None])
+    ai["reply"] = lambda body: next(replies) or body.replace("Eight great ideas", "## Eight great ideas")
+    out = nf.format_note(NOTE)
+    assert len(ai["requests"]) == 2 and out["markdown"].startswith("## Eight great ideas")
+
+
+def test_a_part_the_ai_keeps_getting_wrong_is_left_as_it_was(ai):
+    first = "Photosynthesis happens in chloroplasts. " * 60
+    second = "Respiration releases energy in mitochondria. " * 60
+    ai["reply"] = lambda body: body if "Respiration" in body else "Photosynthesis."
+    out = nf.format_note(first.strip() + "\n\n" + second.strip())
+    assert out["markdown"].startswith(first.strip())  # left as it was
+    assert "1 of 2 parts were left as they were" in out["note"] and "“chloroplasts”" in out["note"]
+
+
+def test_the_words_left_out_are_named(ai):
+    ai["reply"] = lambda body: "Eight great ideas"
+    with pytest.raises(gem.GeminiError, match="left out some words \\(“moore's”, “law”"):
+        nf.format_note(NOTE)
+
+
+def test_formatting_asks_for_a_faithful_copy(ai, monkeypatch):
+    seen = []
+    real = tutor.stream_answer
+    monkeypatch.setattr(tutor, "stream_answer", lambda inp: (seen.append(inp.temperature), real(inp))[1])
+    ai["reply"] = lambda body: body
+    nf.format_note(NOTE)
+    assert seen == [nf.TEMPERATURE] and nf.TEMPERATURE <= 0.3

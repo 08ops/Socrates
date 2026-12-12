@@ -34,7 +34,7 @@ def _body(inp: AskInput, model: str) -> dict:
         "model": model,
         "messages": chat_messages(trimmed, PAGE_CHARS, HISTORY_CHARS),
         "stream": True,
-        "temperature": 0.6,
+        "temperature": inp.temp,
         "max_completion_tokens": MAX_OUTPUT_TOKENS,
     }
     # Thinking costs tokens from the daily allowance; keep it short and out of the answer.

@@ -166,6 +166,12 @@ class AskInput:
     scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
     # A job that isn't tutoring (e.g. tidying notes): the whole system prompt, with `question` as the whole request.
     system: str = ""
+    # How freely the model words its reply; None for the usual 0.6. Low for jobs that must copy faithfully.
+    temperature: float | None = None
+
+    @property
+    def temp(self) -> float:
+        return 0.6 if self.temperature is None else self.temperature
 
 
 def _client() -> genai.Client:
@@ -315,7 +321,7 @@ def stream_answer(inp: AskInput, model: str | None = None) -> Iterator[str]:
             contents=_build_contents(inp),
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt(inp),
-                temperature=0.6,
+                temperature=inp.temp,
                 http_options=types.HttpOptions(timeout=ANSWER_TIMEOUT_MS),
             ),
         )

@@ -9,7 +9,7 @@ DESKTOP = ROOT / "desktop"
 ICON = ROOT / "frontend" / "public" / "icon.ico"
 
 datas = [(str(ROOT / "frontend" / "dist"), "frontend/dist")]
-for package in ("reportlab", "docx", "webview", "certifi"):
+for package in ("reportlab", "docx", "webview", "certifi", "ziamath", "ziafont", "latex2mathml"):
     datas += collect_data_files(package)
 
 hiddenimports = (

@@ -116,7 +116,7 @@ def stream_answer(inp: AskInput) -> Iterator[str]:
         "messages": chat_messages(inp, LOCAL_PAGE_CHARS),
         "stream": True,
         "think": False,  # answer straight away; thinking is slow on a laptop GPU
-        "options": {"temperature": 0.6, "num_ctx": NUM_CTX},
+        "options": {"temperature": inp.temp, "num_ctx": NUM_CTX},
     }
     try:
         try:

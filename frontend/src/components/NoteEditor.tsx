@@ -23,6 +23,7 @@ import {
   Loader2,
   Minus,
   Redo2,
+  Sigma,
   Sparkles,
   Strikethrough,
   TextQuote,
@@ -32,8 +33,10 @@ import {
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, type Note, type NotePlace, type NoteSummary } from '../lib/api'
 import { NOTE_HIGHLIGHTS, NoteHighlight, NoteImage, type ImageAlign } from '../lib/noteExtensions'
+import { BlockMath, InlineMath, MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
 import { noteLabel } from '../lib/notes'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
+import MathEditor, { type MathTarget } from './MathEditor'
 import { useToast } from './Toast'
 
 export interface NoteEditorHandle {
@@ -213,6 +216,8 @@ export default function NoteEditor({
       StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
       NoteImage,
       NoteHighlight,
+      InlineMath,
+      BlockMath,
       Markdown,
       Placeholder.configure({
         placeholder: 'Start writing…',
@@ -241,6 +246,31 @@ export default function NoteEditor({
     },
   })
   editorRef.current = editor
+
+  // Formulas: clicking one (or Enter on it) changes it; Ctrl+Shift+M or the toolbar's Σ writes a new one.
+  const [math, setMath] = useState<MathTarget | null>(null)
+  const openMath = useCallback((pos: number | null) => {
+    const ed = editorRef.current
+    if (!ed || !ed.isEditable) return
+    if (pos !== null) {
+      const node = ed.state.doc.nodeAt(pos)
+      const dom = ed.view.nodeDOM(pos) as HTMLElement | null
+      if (!node || !dom) return
+      const r = dom.getBoundingClientRect()
+      setMath({ pos, to: pos, isNew: false, latex: String(node.attrs.latex ?? ''), block: node.type.name === 'blockMath', anchor: r })
+      return
+    }
+    const { from, to, empty } = ed.state.selection
+    const c = ed.view.coordsAtPos(from)
+    setMath({ pos: from, to, isNew: true, latex: empty ? '' : ed.state.doc.textBetween(from, to, ' '), block: false, anchor: c })
+  }, [])
+  useEffect(() => {
+    const box = scrollBox.current
+    if (!box) return
+    const onEdit = (e: Event) => openMath((e as CustomEvent<MathEditDetail>).detail.pos)
+    box.addEventListener(MATH_EDIT, onEdit)
+    return () => box.removeEventListener(MATH_EDIT, onEdit)
+  }, [openMath])
 
   const appendAtEnd = useCallback(
     (content: string | Record<string, unknown>) => {
@@ -408,9 +438,8 @@ export default function NoteEditor({
         </div>
         {trailing}
       </div>
-      {editor && (
-        <Toolbar editor={editor} onImage={() => fileInput.current?.click()} />
-      )}
+      {editor && <Toolbar editor={editor} onImage={() => fileInput.current?.click()} onFormula={() => openMath(null)} />}
+      {editor && math && <MathEditor editor={editor} target={math} onClose={() => setMath(null)} />}
       {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} />}
       {editor && <ImageMenu editor={editor} />}
       <input
@@ -465,7 +494,7 @@ function useHighlightColor(): [string, (c: string) => void] {
   return [color, choose]
 }
 
-function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
+function Toolbar({ editor, onImage, onFormula }: { editor: Editor; onImage: () => void; onFormula: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -522,6 +551,9 @@ function Toolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
       </B>
       <B label="Code block" active={s.code} on={() => c().toggleCodeBlock().run()}>
         <Code2 size={15} />
+      </B>
+      <B label="Formula (Ctrl+Shift+M)" on={onFormula}>
+        <Sigma size={15} />
       </B>
       <B label="Divider" on={() => c().setHorizontalRule().run()}>
         <Minus size={15} />
@@ -619,7 +651,9 @@ function SelectionMenu({ editor, onFormat }: { editor: Editor; onFormat: () => v
     <BubbleMenu
       editor={editor}
       pluginKey="noteSelectionMenu"
-      shouldShow={({ editor: e, state }) => e.isEditable && !state.selection.empty && !e.isActive('image') && !e.isActive('codeBlock')}
+      shouldShow={({ editor: e, state }) =>
+        e.isEditable && !state.selection.empty && !e.isActive('image') && !e.isActive('codeBlock') && !e.isActive('inlineMath') && !e.isActive('blockMath')
+      }
       options={{ placement: 'top', offset: 8 }}
       className="z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-xl"
     >

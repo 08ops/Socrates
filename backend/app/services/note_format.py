@@ -1,20 +1,24 @@
 """Format with AI: lay a note out better (headings, bold key terms, lists) without changing its words.
 
 The note goes to the same chain as questions (Gemini, then Groq, then local Qwen) in parts of a few
-thousand characters, so any of them can take it. Pictures never go to the AI: each is swapped for a
-placeholder and put back afterwards. The result is checked against the original, and if the AI left
-words out or added many of its own, the note is left as it was.
+thousand characters, so any of them can take it. Pictures and formulas never go to the AI: each is swapped
+for a placeholder and put back afterwards. Each part's result is checked against the original. A part whose
+words the AI changed is asked for once more, then left as it was; only if every part fails is nothing changed.
 """
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
+from difflib import SequenceMatcher
 
 from . import gemini_service as gem
 from . import tutor
 
 PART_CHARS = 3500
 MAX_CHARS = 60_000
+TEMPERATURE = 0.2  # a faithful copy, not a creative one
+TRIES = 2  # a part the AI got wrong is asked for once more
 
 SYSTEM = """You format a student's study notes so they are easy to read and revise from.
 You are given notes in Markdown. Reply with the same notes in Markdown, laid out better.
@@ -30,16 +34,22 @@ Do:
 - Put a blank line between paragraphs, list items' groups and headings.
 
 Never:
-- Never add, remove, reword, shorten, translate or reorder the student's words. Every sentence stays, word for word.
+- Never add, remove, reword, shorten, translate or reorder the student's words. Every sentence stays, word for word, even one that seems repeated.
+- Never correct spelling or grammar, and never expand abbreviations.
 - Never add a title, an introduction, a summary, a comment, or anything the student didn't write.
 - Keep every [[IMAGE n]] line exactly as written, on its own line, in the same place.
-- Keep formatting that is already there: **bold**, *italic*, ==highlights==, <u>underline</u>, <mark ...>...</mark>, links, $math$ and code.
+- Keep every [[MATH n]] exactly as written, in the same place in its sentence: each one is a formula.
+- Keep formatting that is already there: **bold**, *italic*, ==highlights==, <u>underline</u>, <mark ...>...</mark>, links and code.
 - Leave code blocks and tables exactly as they are.
 
 Reply with the formatted notes only: no code fences around them, and no remarks before or after."""
 
 _IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
-_PLACEHOLDER = re.compile(r"\[\[\s*image\s*(\d+)\s*\]\]", re.IGNORECASE)
+# A code span (kept as it is), else $$ … $$, else $…$ with no space just inside the dollars and no digit
+# straight after, so "$5 and $10" stays money.
+_MATH = re.compile(r"(`[^`\n]+`)|\$\$(?:\\[\s\S]|[^\\$])+?\$\$|(?<![\\$])\$(?![\s$])(?:\\.|[^\\$\n])+?(?<!\s)\$(?!\d)")
+_CODE_BLOCK = re.compile(r"(^```[^\n]*\n[\s\S]*?^```[ \t]*$)", re.MULTILINE)
+_PLACEHOLDER = re.compile(r"\[\[\s*(image|math)\s*(\d+)\s*\]\]", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*```")
 
 
@@ -73,30 +83,41 @@ def split_parts(markdown: str, limit: int = PART_CHARS) -> list[str]:
     return parts
 
 
-def hide_images(markdown: str) -> tuple[str, list[str]]:
+def hide(markdown: str) -> tuple[str, list[str], list[str]]:
+    """Pictures become [[IMAGE n]] lines and formulas [[MATH n]] (not in code), so the AI can't change them."""
     images: list[str] = []
+    formulas: list[str] = []
 
-    def swap(m: re.Match) -> str:
+    def picture(m: re.Match) -> str:
         images.append(m.group(0))
         return f"\n\n[[IMAGE {len(images)}]]\n\n"
 
-    text = _IMAGE.sub(swap, markdown)
-    return re.sub(r"\n{3,}", "\n\n", text).strip(), images
+    def formula(m: re.Match) -> str:
+        if m.group(1):  # a code span
+            return m.group(0)
+        formulas.append(m.group(0))
+        return f"[[MATH {len(formulas)}]]"
+
+    pieces = _CODE_BLOCK.split(markdown)
+    for i in range(0, len(pieces), 2):  # the odd pieces are code blocks
+        pieces[i] = _MATH.sub(formula, _IMAGE.sub(picture, pieces[i]))
+    return re.sub(r"\n{3,}", "\n\n", "".join(pieces)).strip(), images, formulas
 
 
-def restore_images(markdown: str, images: list[str]) -> str:
-    used: set[int] = set()
+def restore(markdown: str, images: list[str], formulas: list[str]) -> str:
+    used: dict[str, set[int]] = {"image": set(), "math": set()}
 
     def back(m: re.Match) -> str:
-        n = int(m.group(1))
-        if 1 <= n <= len(images) and n not in used:
-            used.add(n)
-            return images[n - 1]
+        kind, n = m.group(1).lower(), int(m.group(2))
+        items = images if kind == "image" else formulas
+        if 1 <= n <= len(items) and n not in used[kind]:
+            used[kind].add(n)
+            return items[n - 1]
         return ""
 
     text = _PLACEHOLDER.sub(back, markdown)
     # A picture the AI dropped goes back at the end of its part rather than being lost.
-    missing = [img for i, img in enumerate(images, 1) if i not in used]
+    missing = [img for i, img in enumerate(images, 1) if i not in used["image"]]
     if missing:
         text = text.rstrip() + "\n\n" + "\n\n".join(missing)
     return text
@@ -138,22 +159,53 @@ def separate_lines(markdown: str) -> str:
 
 
 def words(markdown: str) -> Counter:
-    """The note's words, without Markdown, HTML tags, entities, link targets or pictures."""
-    text = _PLACEHOLDER.sub(" ", _IMAGE.sub(" ", markdown))
+    """The note's words, without Markdown, HTML tags, entities, link targets, pictures or formulas."""
+    text = unicodedata.normalize("NFKC", markdown).replace("’", "'").replace("‘", "'")
+    text = _PLACEHOLDER.sub(" ", _IMAGE.sub(" ", text))
     text = re.sub(r"\]\([^)]*\)", "] ", text)  # link targets
     text = re.sub(r"<[^>]+>|&[a-z]+;|&#\d+;", " ", text)
     return Counter(re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower()))
 
 
-def check_same_words(before: str, after: str) -> None:
+def _corrected(old: str, new: str) -> bool:
+    """`new` is `old` with a small fix (an apostrophe, a typo), not a different word."""
+    if old.replace("'", "") == new.replace("'", ""):
+        return True
+    return min(len(old), len(new)) >= 4 and SequenceMatcher(None, old, new).ratio() >= 0.8
+
+
+def changes(before: str, after: str) -> tuple[list[str], int]:
+    """The words of `before` that `after` lost (a word only corrected isn't lost) and how many words it added."""
     old, new = words(before), words(after)
-    total = sum(old.values())
-    lost = sum((old - new).values())
-    added = sum((new - old).values())
-    if lost > max(3, total * 0.06):
-        raise FormatError("The AI left out part of the note, so nothing was changed. Try again, or select a smaller part.", "format")
+    added = new - old
+    lost: list[str] = []
+    for word in (old - new).elements():
+        fix = next((a for a, n in added.items() if n > 0 and _corrected(word, a)), None)
+        if fix:
+            added[fix] -= 1
+        else:
+            lost.append(word)
+    return lost, sum(n for n in added.values() if n > 0)
+
+
+def _quoted(items: list[str], most: int = 4) -> str:
+    unique = list(dict.fromkeys(items))
+    shown = ", ".join(f"“{w}”" for w in unique[:most])
+    return shown + (f" and {len(unique) - most} more" if len(unique) > most else "")
+
+
+def problem(before: str, after: str) -> str | None:
+    """What the AI got wrong in a part (None: nothing), said as what it did: "left out a formula"."""
+    gone = {(k.lower(), n) for k, n in _PLACEHOLDER.findall(before)} - {(k.lower(), n) for k, n in _PLACEHOLDER.findall(after)}
+    if any(kind == "math" for kind, _n in gone):
+        return "left out a formula"
+    lost, added = changes(before, after)
+    total = sum(words(before).values())
+    if len(lost) > max(3, total * 0.06):
+        return f"left out some words ({_quoted(lost)})"
     if added > max(24, total * 0.25):
-        raise FormatError("The AI added words of its own, so nothing was changed. Try again, or select a smaller part.", "format")
+        return "added words of its own"
+    return None
 
 
 def drop_added_title(reply: str, source: str, title: str) -> str:
@@ -169,7 +221,7 @@ def _format_part(text: str, title: str, index: int, count: int) -> tuple[str, st
     where = f"This is part {index} of {count} of the note, so don't add a title or an introduction.\n" if count > 1 else ""
     about = f'The note is called "{title}".\n' if title else ""
     request = f"{about}{where}Format these notes:\n<<<\n{text}\n>>>"
-    inp = gem.AskInput(mode="format", book_title="", question=request, system=SYSTEM)
+    inp = gem.AskInput(mode="format", book_title="", question=request, system=SYSTEM, temperature=TEMPERATURE)
     provider = note = None
     pieces: list[str] = []
     for event in tutor.stream_answer(inp):
@@ -190,13 +242,29 @@ def format_note(markdown: str, title: str = "") -> dict:
     parts = split_parts(source)
     out: list[str] = []
     provider = note = None
+    tried = 0
+    kept: list[str] = []  # what went wrong in each part left as it was
     for i, part in enumerate(parts, 1):
-        hidden, images = hide_images(part)
-        if not words(hidden):  # only pictures, rules or blank lines: nothing to lay out
+        hidden, images, formulas = hide(part)
+        if not words(hidden):  # only pictures, formulas, rules or blank lines: nothing to lay out
             out.append(part)
             continue
-        reply, who, why = _format_part(hidden, title, i, len(parts))
-        check_same_words(hidden, reply)
-        out.append(restore_images(reply, images))
-        provider, note = provider or who, note or why
+        tried += 1
+        wrong = None
+        for _ in range(TRIES):
+            reply, who, why = _format_part(hidden, title, i, len(parts))
+            provider, note = provider or who, note or why
+            wrong = problem(hidden, reply)
+            if wrong is None:
+                break
+        if wrong:
+            kept.append(wrong)
+            out.append(part)
+        else:
+            out.append(restore(reply, images, formulas))
+    if kept and len(kept) == tried:
+        raise FormatError(f"The AI {kept[0]}, so nothing was changed. Try again, or select a smaller part.", "format")
+    if kept:
+        left = f"{len(kept)} of {tried} parts were left as they were: the AI {kept[0]}."
+        note = f"{note} {left}" if note else left
     return {"markdown": "\n\n".join(out), "provider": provider, "note": note}

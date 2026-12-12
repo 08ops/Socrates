@@ -43,6 +43,7 @@ from reportlab.platypus import (
 from reportlab.platypus.flowables import ImageAndFlowables
 
 from ..config import IMAGES_DIR
+from . import math_render
 
 Node = dict[str, Any]
 MAX_IMG_WIDTH_IN = 6.0
@@ -63,6 +64,8 @@ def plain_text(node: Node) -> str:
         return node.get("text", "")
     if node.get("type") == "hardBreak":
         return "\n"
+    if node.get("type") in MATH:
+        return _latex(node)
     return "".join(plain_text(c) for c in _children(node))
 
 
@@ -113,6 +116,14 @@ def _side(node: Node) -> str | None:
     return align if node.get("type") == "image" and align in ("left", "right") else None
 
 
+MATH = ("inlineMath", "blockMath")
+BODY_PT = 10.5  # the PDF's body text; Word's is 11
+
+
+def _latex(node: Node) -> str:
+    return str((node.get("attrs") or {}).get("latex") or "").strip()
+
+
 def _is_blank(node: Node) -> bool:
     return node.get("type") == "paragraph" and not plain_text(node).replace("\u00a0", " ").strip() and not any(
         c.get("type") != "text" and c.get("type") != "hardBreak" for c in _children(node)
@@ -149,6 +160,9 @@ def _docx_runs(par, nodes: list[Node]) -> None:
         if t == "hardBreak":
             par.add_run().add_break()
             continue
+        if t == "inlineMath":
+            _docx_math(par, _latex(n), display=False)
+            continue
         if t != "text":
             _docx_runs(par, _children(n))
             continue
@@ -171,6 +185,23 @@ def _docx_runs(par, nodes: list[Node]) -> None:
                 run.font.color.rgb = RGBColor(0x1A, 0x56, 0xDB)
             elif mt == "highlight":
                 run.font.highlight_color = DOCX_HIGHLIGHTS.get(_highlight_color(mark), WD_COLOR_INDEX.YELLOW)
+
+
+def _docx_math(par, latex: str, display: bool) -> None:
+    """A formula as a picture in the line, lowered so it sits on the text's baseline; as written if it can't be drawn."""
+    pic = math_render.render(latex, 11.0, display)
+    if pic is None:
+        run = par.add_run(f"$${latex}$$" if display else f"${latex}$")
+        run.font.name = "Consolas"
+        run.font.size = Pt(10)
+        return
+    scale = min(1.0, MAX_IMG_WIDTH_IN * 72 / pic.width)
+    run = par.add_run()
+    run.add_picture(io.BytesIO(pic.png), width=Pt(pic.width * scale), height=Pt(pic.height * scale))
+    if pic.descent * scale >= 0.25 and not display:
+        position = OxmlElement("w:position")
+        position.set(qn("w:val"), str(-round(pic.descent * scale * 2)))  # half-points
+        run._r.get_or_add_rPr().append(position)
 
 
 def _docx_hr(doc) -> None:
@@ -214,6 +245,10 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
         run.font.size = Pt(9.5)
     elif t == "horizontalRule":
         _docx_hr(doc)
+    elif t == "blockMath":
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _docx_math(p, _latex(node), display=True)
     elif t == "image":
         attrs = node.get("attrs") or {}
         data = _load_image(attrs.get("src", ""))
@@ -359,15 +394,27 @@ def _styles() -> dict[str, ParagraphStyle]:
     return s
 
 
-def _rl_inline(nodes: list[Node]) -> str:
+def _rl_math(latex: str, size: float) -> str:
+    """A formula in a line of the PDF: a picture lowered onto the baseline, or the LaTeX as written."""
+    pic = math_render.render(latex, size)
+    if pic is None:
+        return f'<font face="{MONO}">${escape(latex)}$</font>'
+    uri = "data:image/png;base64," + base64.b64encode(pic.png).decode("ascii")
+    return f'<img src="{uri}" width="{pic.width:.2f}" height="{pic.height:.2f}" valign="{-pic.descent:.2f}"/>'
+
+
+def _rl_inline(nodes: list[Node], size: float = BODY_PT) -> str:
     out = []
     for n in nodes:
         t = n.get("type")
         if t == "hardBreak":
             out.append("<br/>")
             continue
+        if t == "inlineMath":
+            out.append(_rl_math(_latex(n), size))
+            continue
         if t != "text":
-            out.append(_rl_inline(_children(n)))
+            out.append(_rl_inline(_children(n), size))
             continue
         text = escape(n.get("text", ""))
         for mark in n.get("marks") or []:
@@ -444,6 +491,17 @@ def _rl_floating(node: Node, beside: list, st: dict[str, ParagraphStyle], side: 
     ]
 
 
+def _rl_display_math(latex: str, st: dict[str, ParagraphStyle]) -> list:
+    """A formula set apart: centred on its own line, made smaller only if wider than the page."""
+    pic = math_render.render(latex, BODY_PT + 0.5, display=True)
+    if pic is None:
+        return [XPreformatted(escape(f"$${latex}$$"), st["code"])]
+    scale = min(1.0, MAX_IMG_WIDTH_IN * inch / pic.width)
+    img = RLImage(io.BytesIO(pic.png), width=pic.width * scale, height=pic.height * scale)
+    img.hAlign = "CENTER"
+    return [Spacer(1, 4), img, Spacer(1, 8)]
+
+
 def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = False) -> list:
     flow: list = []
     i = 0
@@ -461,7 +519,7 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
             flow.append(Paragraph(markup or "&nbsp;", st["quote" if quote else "body"]))
         elif t == "heading":
             level = min(max(int((node.get("attrs") or {}).get("level", 1)), 1), 6)
-            flow.append(Paragraph(_rl_inline(_children(node)), st[f"h{level}"]))
+            flow.append(Paragraph(_rl_inline(_children(node), st[f"h{level}"].fontSize), st[f"h{level}"]))
         elif t in ("bulletList", "orderedList", "taskList"):
             items = []
             for item in _children(node):
@@ -491,6 +549,8 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
             flow.append(Spacer(1, 6))
         elif t == "codeBlock":
             flow.append(XPreformatted(escape(plain_text(node)), st["code"]))
+        elif t == "blockMath":
+            flow.extend(_rl_display_math(_latex(node), st))
         elif t == "horizontalRule":
             flow.append(HRFlowable(width="100%", thickness=0.6, color=colors.HexColor("#bbbbbb"), spaceBefore=6, spaceAfter=8))
         elif t == "image":

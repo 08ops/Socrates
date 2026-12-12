@@ -12,6 +12,12 @@ What changed in each version of Socrates. Downloads are on the
   finds the key you copied and offers **Use this key**. Only a Gemini key is read from the clipboard.
 - Asking or summarizing without a working key opens a **Connect Gemini** window, and the question is sent
   again once it's connected.
+- Formulas in notes: type `$x^2$` in a line or `$$…$$` on a line of its own, or use **Σ** (Ctrl+Shift+M).
+  Click a formula to change it. Answers and summaries added to notes keep their formulas, and PDF and Word
+  exports show them.
+- **Format with AI** no longer gives up on a whole note when the AI fixes a typo or an apostrophe: formulas
+  are kept away from the AI, a part it gets wrong is asked for again and otherwise left as it was, and the
+  message names the words that went missing.
 
 ## 1.3.0 (10 December 2026)
 

@@ -231,6 +231,39 @@ body {
 .notebook-editor .ProseMirror .ProseMirror-selectednode img {
   outline: 3px solid var(--accent);
 }
+/* Formulas (lib/noteMath.ts): click one to change it. */
+.notebook-editor .ProseMirror .note-math {
+  border-radius: 4px;
+  padding: 0 0.15em;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.notebook-editor .ProseMirror .note-math:hover {
+  background: var(--accent-soft);
+}
+.notebook-editor .ProseMirror .note-math.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.notebook-editor .ProseMirror .note-math-block {
+  display: block;
+  margin: 0.75em 0;
+  padding: 0.25em 0.5em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+.notebook-editor .ProseMirror .note-math-block .katex-display {
+  margin: 0;
+}
+.notebook-editor .ProseMirror .note-math-empty {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.85em;
+}
+.notebook-editor .ProseMirror[contenteditable='false'] .note-math {
+  cursor: default;
+}
 /* Resizable images: drag a corner. The handles show on hover and while an image is selected. */
 .notebook-editor .ProseMirror [data-resize-container] {
   justify-content: center;
