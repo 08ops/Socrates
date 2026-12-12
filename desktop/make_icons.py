@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "frontend" / "public"
 ASSETS = Path(__file__).resolve().parent / "assets"
 MSIX_ASSETS = Path(__file__).resolve().parent / "msix" / "Assets"
+STORE_LOGOS = Path(__file__).resolve().parent / "msix" / "store-logos"
 
 FULL = (PUBLIC / "logo.svg").read_text(encoding="utf-8")
 SMALL = (PUBLIC / "favicon.svg").read_text(encoding="utf-8")
@@ -46,16 +47,25 @@ def symbol_only(svg: str) -> str:
     return re.search(r"<path[^>]*/>", svg).group(0)
 
 
-def side_picture(width: int, height: int) -> Image.Image:
-    """Indigo panel with the logo's shape, for the installer's Welcome and Finish pages."""
-    shape_width = width * 0.62                     # the shape is about 0.45 of its 512 canvas wide
+def side_picture(width: int, height: int, share: float = 0.62, middle: float = 0.44) -> Image.Image:
+    """Indigo panel with the logo's shape, for the installer's Welcome and Finish pages: `share` of the width
+    wide, its middle at `middle` of the height."""
+    shape_width = width * share                    # the shape is about 0.45 of its 512 canvas wide
     scale = shape_width / (512 * 0.45)
     x = width / 2 - 256 * scale
-    y = height * 0.44 - 256 * scale
+    y = height * middle - 256 * scale
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
            f'<rect width="{width}" height="{height}" fill="{BACKGROUND}"/>'
            f'<g transform="translate({x:.2f} {y:.2f}) scale({scale:.4f})">{symbol_only(FULL)}</g></svg>')
     return render(svg, width, height).convert("RGB")
+
+
+def store_square(size: int) -> Image.Image:
+    """Indigo to the edges with the logo's shape where the icon has it, for the Store's square logos."""
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">'
+           f'<rect width="{size}" height="{size}" fill="{BACKGROUND}"/>'
+           f'<g transform="scale({size / 512:.4f})">{symbol_only(FULL)}</g></svg>')
+    return render(svg, size).convert("RGB")
 
 
 def main() -> None:
@@ -84,6 +94,12 @@ def main() -> None:
     for size in (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256):
         for suffix in ("", "_altform-unplated", "_altform-lightunplated"):
             icon(size).save(MSIX_ASSETS / f"Square44x44Logo.targetsize-{size}{suffix}.png", optimize=True)
+
+    # Partner Center's Store logos (the app > Store listings > Store logos), uploaded by hand, not packaged.
+    STORE_LOGOS.mkdir(parents=True, exist_ok=True)
+    side_picture(1440, 2160, share=0.46, middle=0.47).save(STORE_LOGOS / "poster-art-2x3-1440x2160.png", optimize=True)
+    store_square(2160).save(STORE_LOGOS / "box-art-1x1-2160x2160.png", optimize=True)
+    store_square(300).save(STORE_LOGOS / "app-tile-icon-1x1-300x300.png", optimize=True)
 
     check = Image.open(PUBLIC / "icon.ico")
     print("icon.ico sizes:", sorted(check.info["sizes"]))

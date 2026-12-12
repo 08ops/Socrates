@@ -53,9 +53,19 @@ PDF reader, AI tutor, study, flashcards, textbook, notes, Gemini
 
 ## Restricted capability (runFullTrust)
 
-Socrates is a desktop (Win32) app built with Python and a WebView2 window, packaged as MSIX. It runs as a
-full-trust process: it starts its own local server on 127.0.0.1, which only this computer can reach, opens the
-PDF files the user adds, and uses the Windows speech voices for read-aloud.
+Socrates Study is a desktop (Win32) application, not a UWP app. It is written in Python, bundled with
+PyInstaller, shows its interface in a Microsoft Edge WebView2 window, and is packaged as MSIX for the Store.
+Like other desktop apps packaged as MSIX, it needs runFullTrust to run as a normal desktop process. It:
+
+- starts its own local web server on 127.0.0.1 (one fixed port, reachable only from this computer), which its
+  WebView2 window talks to;
+- opens the PDF files the user chooses to add, and saves exported notes where the user picks in the Save
+  dialog;
+- keeps the user's library (books, notes, settings) in the package's LocalState folder;
+- reads text aloud with the Windows speech voices.
+
+It installs no drivers or services, doesn't start with Windows, doesn't need administrator rights and changes
+no system settings. Its source code is public: https://github.com/08ops/Socrates
 
 ## Notes for certification
 
