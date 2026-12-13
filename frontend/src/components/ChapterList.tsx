@@ -47,7 +47,7 @@ export default function ChapterList({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-3 pt-3 pb-2">
-        <h2 className="text-xs font-semibold tracking-wider text-muted uppercase">Chapters</h2>
+        <h2 className="font-serif text-[0.9rem] italic text-muted">Chapters</h2>
         <button className="btn-icon h-7 w-7" onClick={openForm} title="Add a page range to summarize">
           <Plus size={15} />
         </button>
@@ -90,7 +90,7 @@ export default function ChapterList({
 
         {ranges.length > 0 && (
           <>
-            <div className="px-2 pt-1 pb-1 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Your ranges</div>
+            <div className="px-2 pt-1 pb-1 font-serif text-[0.9rem] italic text-muted">Your ranges</div>
             <ul className="mb-3">
               {ranges.map((c) => (
                 <Row key={c.id} c={c} currentId={currentId} minLevel={minLevel} onJump={onJump} onSummarize={onSummarize} onDeleteRange={onDeleteRange} />
@@ -128,7 +128,7 @@ function Row({
       <button
         onClick={() => onJump(c.start_page)}
         className={`flex w-full items-baseline gap-2 rounded-md py-1.5 pr-14 text-left text-sm transition ${
-          c.id === currentId ? 'bg-accent-soft font-medium text-accent' : 'hover:bg-sunken'
+          c.id === currentId ? 'bg-sunken font-medium text-ink shadow-[inset_2px_0_0_var(--ribbon)]' : 'hover:bg-sunken/70'
         }`}
         style={{ paddingLeft: 8 + (c.manual ? 0 : (c.level - minLevel) * 12) }}
         title={`${c.title} (pages ${c.start_page}–${c.end_page})`}

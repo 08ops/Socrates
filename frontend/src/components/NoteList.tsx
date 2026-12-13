@@ -29,7 +29,7 @@ export default function NoteList({
       {top}
       {groupByDate(notes).map((g) => (
         <section key={g.label} aria-label={g.label}>
-          <h3 className={`px-3 pb-1 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase ${dense ? '' : 'pt-1'}`}>{g.label}</h3>
+          <h3 className={`px-3 pb-1 font-serif text-[0.9rem] italic text-muted ${dense ? '' : 'pt-1'}`}>{g.label}</h3>
           <ul className="space-y-0.5">
             {g.notes.map((n) => (
               <li key={n.id}>
@@ -63,10 +63,10 @@ function NoteRow({ n, active, onOpen, chips, q }: { n: NoteSummary; active: bool
         e.dataTransfer.effectAllowed = 'move'
       }}
       aria-current={active ? 'true' : undefined}
-      className={`block w-full rounded-lg px-3 py-2 text-left transition ${active ? 'bg-accent-soft' : 'hover:bg-sunken'}`}
+      className={`block w-full rounded-md px-3 py-2 text-left transition ${active ? 'bg-sunken shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-sunken/70'}`}
     >
       <div className="flex items-baseline gap-2">
-        <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${active ? 'text-accent' : ''}`}>
+        <span className="min-w-0 flex-1 truncate font-serif text-[1.02rem] leading-snug">
           <Marked text={noteLabel(n)} q={q} />
         </span>
         <span className="shrink-0 text-[0.6875rem] text-muted tabular-nums">{noteWhen(n.updated_at)}</span>
@@ -89,7 +89,7 @@ function NoteRow({ n, active, onOpen, chips, q }: { n: NoteSummary; active: bool
 
 function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 text-[0.6875rem] font-medium text-muted">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 text-[0.6875rem] font-medium text-muted">
       <span className="shrink-0">{icon}</span>
       <span className="truncate">{children}</span>
     </span>

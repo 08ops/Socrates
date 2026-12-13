@@ -1,27 +1,18 @@
 import {
   ArrowLeft,
-  ArrowUpCircle,
-  BookOpen,
   Check,
   CircleHelp,
   Compass,
   Copy,
   ExternalLink,
   FolderOpen,
-  GraduationCap,
-  Info,
-  KeyRound,
-  Layers,
   Loader2,
-  MessageSquarePlus,
   Monitor,
   Moon,
-  Palette,
   Scale,
   ScrollText,
   ShieldCheck,
   Sun,
-  Type,
   Volume2,
   X,
 } from 'lucide-react'
@@ -55,16 +46,16 @@ import { openTour } from '../lib/tour'
 import { checkForUpdates, downloadUpdate, installUpdate, refreshUpdates, useUpdates } from '../lib/updates'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 
-const NAV: { id: SettingsSection; label: string; icon: ReactNode }[] = [
-  { id: 'appearance', label: 'Appearance', icon: <Palette size={16} /> },
-  { id: 'text', label: 'Text', icon: <Type size={16} /> },
-  { id: 'reading', label: 'Reading', icon: <BookOpen size={16} /> },
-  { id: 'socrates', label: 'Socrates', icon: <GraduationCap size={16} /> },
-  { id: 'ai', label: 'AI models', icon: <KeyRound size={16} /> },
-  { id: 'study', label: 'Study', icon: <Layers size={16} /> },
-  { id: 'updates', label: 'Updates', icon: <ArrowUpCircle size={16} /> },
-  { id: 'feedback', label: 'Feedback', icon: <MessageSquarePlus size={16} /> },
-  { id: 'about', label: 'About', icon: <Info size={16} /> },
+const NAV: { id: SettingsSection; label: string }[] = [
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'text', label: 'Text' },
+  { id: 'reading', label: 'Reading' },
+  { id: 'socrates', label: 'Socrates' },
+  { id: 'ai', label: 'AI models' },
+  { id: 'study', label: 'Study' },
+  { id: 'updates', label: 'Updates' },
+  { id: 'feedback', label: 'Feedback' },
+  { id: 'about', label: 'About' },
 ]
 
 /** #/settings/<section>: everything that can be tuned. */
@@ -127,17 +118,17 @@ export default function SettingsPage({ section, shared, onSaved }: { section: Se
   )
 
   return (
-    <div className="mx-auto max-w-5xl px-6 pt-8 pb-24">
+    <div className="mx-auto max-w-5xl px-6 pt-10 pb-24">
       <div className="flex items-center gap-2">
         {from && (
           <button className="btn-icon -ml-2" onClick={leaveSettings} title="Back">
             <ArrowLeft size={19} />
           </button>
         )}
-        <h1 className="font-serif text-3xl tracking-tight">Settings</h1>
+        <h1 className="font-serif text-[2.6rem] leading-tight tracking-tight">Settings</h1>
       </div>
 
-      <div className="mt-7 grid gap-8 md:grid-cols-[12rem_minmax(0,1fr)]">
+      <div className="mt-8 grid gap-10 md:grid-cols-[11rem_minmax(0,1fr)]">
         <nav className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:sticky md:top-20 md:mx-0 md:flex-col md:self-start md:overflow-visible md:px-0" aria-label="Settings">
           {NAV.map((n) => (
             <button
@@ -146,9 +137,9 @@ export default function SettingsPage({ section, shared, onSaved }: { section: Se
               aria-current={section === n.id ? 'page' : undefined}
               onClick={() => showSettingsSection(n.id)}
             >
-              {n.icon} {n.label}
+              {n.label}
               {n.id === 'ai' && server && <span className={`ml-auto h-1.5 w-1.5 rounded-full ${server.has_key ? 'bg-emerald-500' : 'bg-amber-500'}`} />}
-              {n.id === 'updates' && updates?.available && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}
+              {n.id === 'updates' && updates?.available && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-ribbon" />}
             </button>
           ))}
         </nav>
@@ -318,7 +309,7 @@ function TextSection() {
         <Group title="Preview">
           <div className="grid divide-line sm:grid-cols-2 sm:divide-x">
             <div className="space-y-3 p-5">
-              <div className="chat-text ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2">What is osmosis?</div>
+              <div className="chat-text ml-auto w-fit max-w-[92%] rounded-xl rounded-br-md bg-accent-soft px-3.5 py-2">What is osmosis?</div>
               <Markdown text={SAMPLE_ANSWER} />
             </div>
             <div className="notebook-editor border-t border-line sm:border-t-0">

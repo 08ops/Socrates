@@ -1,24 +1,8 @@
-import {
-  ArrowLeft,
-  BookA,
-  BookOpen,
-  Brain,
-  Check,
-  ChevronDown,
-  Folder as FolderIcon,
-  GraduationCap,
-  Layers,
-  ListChecks,
-  Loader2,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  X,
-} from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ArrowRight, Check, ChevronDown, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Menu, { MenuItem } from '../components/Menu'
 import Markdown from '../components/Markdown'
+import { SectionHead } from '../components/Section'
 import StudySession from '../components/StudySession'
 import { useToast } from '../components/Toast'
 import { api, type CourseDetail, type CourseRef, type CourseSummary, type CourseType, type GlossaryTerm, type Mastery, type SessionKind, type StudyChapter } from '../lib/api'
@@ -49,21 +33,21 @@ function Courses() {
   }, [])
 
   return (
-    <div className="mx-auto max-w-6xl px-6 pt-8 pb-20">
-      <h1 className="font-serif text-3xl tracking-tight">Study</h1>
+    <div className="mx-auto max-w-6xl px-6 pt-10 pb-24">
+      <h1 className="font-serif text-[2.6rem] leading-tight tracking-tight">Study</h1>
       {!courses ? (
         <div className="flex justify-center py-24 text-muted">
           <Loader2 className="animate-spin" />
         </div>
       ) : courses.length === 0 ? (
-        <div className="mt-8 rounded-2xl border-2 border-dashed border-line px-6 py-14 text-center">
+        <div className="mt-8 rounded-lg border border-dashed border-ink/20 px-6 py-14 text-center">
           <div className="font-serif text-2xl">No books yet</div>
           <button className="btn-primary mt-5" onClick={openLibrary}>
             <Plus size={15} /> Add a book
           </button>
         </div>
       ) : (
-        <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((c) => (
             <CourseCard key={`${c.kind}-${c.id}`} c={c} type={types.find((t) => t.id === c.course_type)} />
           ))}
@@ -77,21 +61,19 @@ function CourseCard({ c, type }: { c: CourseSummary; type?: CourseType }) {
   const waiting = c.due + c.practice_due
   const made = c.cards + c.terms + c.questions + c.practice
   return (
-    <button
-      onClick={() => openStudy(c)}
-      className="flex flex-col rounded-2xl border border-line bg-surface p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg"
-    >
-      <div className="flex items-center gap-2 text-xs text-muted">
-        {c.kind === 'folder' ? <FolderIcon size={13} /> : <BookOpen size={13} />}
-        {c.kind === 'folder' ? plural(c.books, 'book') : 'Book'}
-        {c.chosen && type && <span className="ml-auto rounded-full bg-sunken px-2 py-0.5">{type.label}</span>}
+    <button onClick={() => openStudy(c)} className="group flex flex-col border-t border-ink/80 pt-3 text-left">
+      <div className="flex items-baseline gap-2 text-xs text-muted">
+        {c.kind === 'folder' ? `Folder · ${plural(c.books, 'book')}` : 'Book'}
+        {c.chosen && type && <span className="ml-auto">{type.label}</span>}
       </div>
-      <div className="mt-2 line-clamp-2 font-serif text-xl leading-snug">{c.name}</div>
+      <div className="mt-2 line-clamp-2 font-serif text-[1.65rem] leading-tight tracking-tight group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4">
+        {c.name}
+      </div>
       <div className="mt-4 flex items-baseline gap-2">
         {made ? (
           waiting ? (
             <>
-              <span className="text-3xl font-semibold tabular-nums">{waiting}</span>
+              <span className="font-serif text-[2rem] leading-none text-ribbon tabular-nums">{waiting}</span>
               <span className="text-sm text-muted">to review</span>
             </>
           ) : (
@@ -117,7 +99,7 @@ function MasteryBar({ m, className = '', legend }: { m: Mastery; className?: str
   ]
   return (
     <div className={className}>
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-sunken" role="img" aria-label={parts.map((p) => `${p.label} ${p.n}`).join(', ')}>
+      <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-sunken" role="img" aria-label={parts.map((p) => `${p.label} ${p.n}`).join(', ')}>
         {total > 0 && parts.map((p) => p.n > 0 && <div key={p.key} className={p.cls} style={{ width: `${(100 * p.n) / total}%` }} />)}
       </div>
       {legend && (
@@ -192,61 +174,58 @@ function Course({ course }: { course: CourseRef }) {
   const made = c.cards + c.terms + c.questions + c.practice > 0
 
   return (
-    <div className="mx-auto max-w-5xl px-6 pt-6 pb-20">
-      <div className="flex items-center gap-4 text-sm text-muted">
-        <button onClick={() => openStudy()} className="inline-flex items-center gap-1.5 hover:text-ink">
-          <ArrowLeft size={15} /> Study
-        </button>
-        <button onClick={() => (c.kind === 'folder' ? openFolder(c.id) : openBook(c.id))} className="inline-flex items-center gap-1.5 hover:text-ink">
-          {c.kind === 'folder' ? <FolderIcon size={14} /> : <BookOpen size={14} />} {c.kind === 'folder' ? 'Open folder' : 'Open book'}
-        </button>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="min-w-0 font-serif text-3xl leading-tight tracking-tight break-words">{c.name}</h1>
-        {c.chosen && (
-          <button className="chip gap-1" onClick={(e) => setTypeMenu(e.currentTarget)} aria-haspopup="menu">
-            <GraduationCap size={13} /> {type.label} <ChevronDown size={13} />
+    <div className="mx-auto max-w-5xl px-6 pt-10 pb-24">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <button onClick={() => openStudy()} className="eyebrow hover:text-ink">
+            Study ›
           </button>
-        )}
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-2">
+            <h1 className="min-w-0 font-serif text-[2.6rem] leading-[1.05] tracking-tight break-words">{c.name}</h1>
+            {c.chosen && (
+              <button className="chip gap-1" onClick={(e) => setTypeMenu(e.currentTarget)} aria-haspopup="menu">
+                {type.label} <ChevronDown size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+        <button className="btn" onClick={() => (c.kind === 'folder' ? openFolder(c.id) : openBook(c.id))}>
+          {c.kind === 'folder' ? 'Open folder' : 'Open book'}
+        </button>
       </div>
 
       {!c.chosen && <TypePicker types={c.types} onPick={setType} />}
 
       {/* Today */}
-      <section className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex flex-col justify-between gap-6 rounded-2xl bg-ink p-7 text-paper">
-          <div>
-            <div className="text-xs font-semibold tracking-wider uppercase opacity-70">Today</div>
-            {sessionSize > 0 ? (
-              <div className="mt-2 font-serif text-3xl leading-tight">
-                {[
+      <section className="mt-10 grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div>
+          <div className="eyebrow">Today</div>
+          <div className="mt-1 font-serif text-[2.2rem] leading-tight tracking-tight">
+            {sessionSize > 0
+              ? [
                   sessionCards ? plural(sessionCards, 'card') : '',
                   sessionQuiz ? plural(sessionQuiz, 'question') : '',
                   sessionPractice ? `${sessionPractice} ${type.practice.toLowerCase()}` : '',
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
-              </div>
-            ) : (
-              <div className="mt-2 font-serif text-3xl leading-tight">{made ? 'All caught up' : 'No study sets yet'}</div>
-            )}
+                  .join(' · ')
+              : made
+                ? 'All caught up'
+                : 'No study sets yet'}
           </div>
-          <div>
-            <button
-              className="inline-flex items-center gap-2 rounded-xl bg-paper px-5 py-3 font-medium text-ink transition hover:opacity-90 disabled:opacity-50"
-              onClick={() => setRunning({ kind: 'mixed', title: `${c.name} · Session` })}
-              disabled={sessionSize === 0}
-            >
-              <Play size={16} /> Start session
-            </button>
-          </div>
+          <button
+            className="btn-primary mt-6 px-5 py-2.5 text-[0.9375rem]"
+            onClick={() => setRunning({ kind: 'mixed', title: `${c.name} · Session` })}
+            disabled={sessionSize === 0}
+          >
+            Start session <ArrowRight size={16} />
+          </button>
         </div>
-        <div className="rounded-2xl border border-line bg-surface p-5">
-          <div className="text-xs font-semibold tracking-wider text-muted uppercase">Mastery</div>
-          <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-3xl font-semibold tabular-nums">{c.cards + c.terms ? Math.round((100 * c.mastery.mastered) / (c.cards + c.terms)) : 0}</span>
-            <span className="text-muted">%</span>
+        <div className="self-start border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-10">
+          <div className="text-sm text-muted">Mastery</div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <span className="font-serif text-[2rem] leading-none tabular-nums">{c.cards + c.terms ? Math.round((100 * c.mastery.mastered) / (c.cards + c.terms)) : 0}</span>
+            <span className="text-sm text-muted">%</span>
           </div>
           <MasteryBar m={c.mastery} legend className="mt-3" />
           <div className="mt-4 border-t border-line pt-3 text-sm text-muted">
@@ -256,17 +235,17 @@ function Course({ course }: { course: CourseRef }) {
       </section>
 
       {/* Ways to study */}
-      <section className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <ModeTile icon={<Layers size={18} />} label="Flashcards" value={c.due} sub={`${plural(c.cards + c.terms, 'card')}`} disabled={!c.due} onClick={() => setRunning({ kind: 'cards', title: `${c.name} · Flashcards` })} />
-        <ModeTile icon={<ListChecks size={18} />} label="Quiz" value={c.questions} sub="questions" disabled={!c.questions} onClick={() => setRunning({ kind: 'quiz', title: `${c.name} · Quiz` })} />
-        <ModeTile icon={<Brain size={18} />} label={type.practice} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${type.practice}` })} />
-        <ModeTile icon={<BookA size={18} />} label="Glossary" value={c.terms} sub="terms" disabled={!c.terms} onClick={() => setGlossary(true)} />
+      <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-4">
+        <ModeTile label="Flashcards" value={c.due} sub={`of ${plural(c.cards + c.terms, 'card')}`} disabled={!c.due} onClick={() => setRunning({ kind: 'cards', title: `${c.name} · Flashcards` })} />
+        <ModeTile label="Quiz" value={c.questions} sub="questions" disabled={!c.questions} onClick={() => setRunning({ kind: 'quiz', title: `${c.name} · Quiz` })} />
+        <ModeTile label={type.practice} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${type.practice}` })} />
+        <ModeTile label="Glossary" value={c.terms} sub="terms" disabled={!c.terms} onClick={() => setGlossary(true)} />
       </section>
 
       {/* What's been made */}
-      <section className="mt-12">
-        <h2 className="font-serif text-2xl tracking-tight">Chapters</h2>
-        <div className="mt-4 space-y-6">
+      <section className="mt-16">
+        <SectionHead title="Chapters" />
+        <div className="space-y-10">
           {c.materials.map((b) => (
             <BookMaterials key={b.id} book={b} practiceLabel={type.practice} single={c.materials.length === 1} onChanged={load} onQuiz={(ch) => setRunning({ kind: 'quiz', chapterId: ch.id, title: `${ch.title} · Quiz` })} />
           ))}
@@ -301,11 +280,11 @@ function Course({ course }: { course: CourseRef }) {
 
 function TypePicker({ types, onPick }: { types: CourseType[]; onPick: (id: string) => void }) {
   return (
-    <section className="mt-5 rounded-2xl border border-accent/30 bg-accent-soft/40 p-5">
-      <h2 className="font-medium">What kind of course is this?</h2>
+    <section className="mt-8 rounded-lg border border-accent/30 bg-accent-soft/40 p-5">
+      <h2 className="font-serif text-xl">What kind of course is this?</h2>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {types.map((t) => (
-          <button key={t.id} onClick={() => onPick(t.id)} className="rounded-xl border border-line bg-surface px-4 py-3 text-left transition hover:border-accent">
+          <button key={t.id} onClick={() => onPick(t.id)} className="rounded-md border border-ink/15 bg-surface px-4 py-3 text-left transition hover:border-accent">
             <span className="block font-medium">{t.label}</span>
             <span className="block text-xs text-muted">{t.practice}</span>
           </button>
@@ -315,19 +294,21 @@ function TypePicker({ types, onPick }: { types: CourseType[]; onPick: (id: strin
   )
 }
 
-function ModeTile({ icon, label, value, sub, disabled, onClick }: { icon: ReactNode; label: string; value: number; sub: string; disabled: boolean; onClick: () => void }) {
+function ModeTile({ label, value, sub, disabled, onClick }: { label: string; value: number; sub: string; disabled: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      className="group rounded-2xl border border-line bg-surface p-4 text-left transition hover:-translate-y-0.5 hover:border-accent hover:shadow-md disabled:pointer-events-none disabled:opacity-55"
+      className="group flex min-w-0 flex-col border-line px-5 py-4 text-left transition hover:bg-surface disabled:pointer-events-none md:border-l md:first:border-l-0 max-md:even:border-l max-md:[&:nth-child(n+3)]:border-t"
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">{icon}</span>
-      <div className="mt-3 truncate text-sm font-medium">{label}</div>
-      <div className="flex items-baseline gap-1.5">
-        <span className="text-2xl font-semibold tabular-nums">{value}</span>
+      <span className="flex items-center gap-1 truncate text-sm font-medium group-disabled:text-muted">
+        {label}
+        <ArrowRight size={14} className="text-accent opacity-0 transition group-hover:opacity-100" />
+      </span>
+      <span className="mt-1 flex items-baseline gap-1.5">
+        <span className="font-serif text-[2rem] leading-none tabular-nums group-disabled:text-muted">{value}</span>
         <span className="truncate text-xs text-muted">{sub}</span>
-      </div>
+      </span>
     </button>
   )
 }
@@ -365,22 +346,19 @@ function BookMaterials({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+    <div>
       {!single && (
-        <div className="flex items-center gap-2 border-b border-line px-5 py-3">
-          <BookOpen size={15} className="text-muted" />
-          <button className="min-w-0 truncate font-serif text-lg hover:underline" onClick={() => openBook(book.id)}>
-            {book.title}
-          </button>
-        </div>
+        <button className="mb-2 block max-w-full truncate font-serif text-xl hover:underline" onClick={() => openBook(book.id)}>
+          {book.title}
+        </button>
       )}
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-line border-y border-line">
         {book.chapters.map((ch) => {
           const has = ch.cards + ch.terms + ch.questions + ch.practice > 0
           return (
-            <li key={ch.id} className="flex items-center gap-3 px-5 py-3">
-              <div className="min-w-0 flex-1" style={{ paddingLeft: !ch.manual && ch.level > 1 ? 16 : 0 }}>
-                <div className="truncate text-sm font-medium">{ch.title}</div>
+            <li key={ch.id} className="flex items-center gap-3 py-3 pr-1">
+              <div className="min-w-0 flex-1" style={{ paddingLeft: !ch.manual && ch.level > 1 ? 20 : 0 }}>
+                <div className={`truncate ${!ch.manual && ch.level > 1 ? 'text-sm' : 'font-serif text-[1.05rem]'}`}>{ch.title}</div>
                 <div className="truncate text-xs text-muted">
                   {[
                     `pp. ${ch.start_page}–${ch.end_page}`,
@@ -391,13 +369,17 @@ function BookMaterials({
                     .join(' · ')}
                 </div>
               </div>
-              {ch.due > 0 && <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink">{ch.due} due</span>}
+              {ch.due > 0 && <span className="shrink-0 text-xs font-semibold text-ribbon tabular-nums">{ch.due} due</span>}
               {ch.questions > 0 && (
                 <button className="btn shrink-0 py-1 text-xs" onClick={() => onQuiz(ch)}>
                   Quiz
                 </button>
               )}
-              <button className={`${has ? 'btn' : 'btn-primary'} shrink-0 py-1 text-xs`} onClick={() => make(ch)} disabled={busy !== null}>
+              <button
+                className={`${has ? 'btn py-1 text-muted' : 'inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-accent hover:bg-accent-soft disabled:opacity-50'} shrink-0 text-xs`}
+                onClick={() => make(ch)}
+                disabled={busy !== null}
+              >
                 {busy === ch.id ? <Loader2 size={13} className="animate-spin" /> : has ? <RefreshCw size={13} /> : <Plus size={13} />}
                 {busy === ch.id ? 'Making…' : has ? 'Remake' : 'Make set'}
               </button>
@@ -405,7 +387,7 @@ function BookMaterials({
           )
         })}
         {book.chapters.length === 0 && !adding && (
-          <li className="flex items-center gap-3 px-5 py-3 text-sm text-muted">
+          <li className="flex items-center gap-3 py-3 text-sm text-muted">
             No chapters
             <button className="btn ml-auto py-1 text-xs" onClick={() => setAdding(true)}>
               <Plus size={13} /> Add pages
@@ -423,7 +405,7 @@ function BookMaterials({
           />
         ) : (
           book.chapters.length > 0 && (
-            <li className="px-5 py-2">
+            <li className="py-2">
               <button className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink" onClick={() => setAdding(true)}>
                 <Plus size={12} /> Add pages
               </button>
@@ -441,7 +423,7 @@ function AddRange({ book, onDone, onCancel }: { book: { id: number; page_count: 
   const [from, setFrom] = useState(1)
   const [to, setTo] = useState(Math.min(book.page_count, 10))
   return (
-    <li className="px-5 py-3">
+    <li className="py-3">
       <form
         className="flex flex-wrap items-center gap-2 text-sm"
         onSubmit={async (e) => {

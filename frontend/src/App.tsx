@@ -1,11 +1,13 @@
-import { GraduationCap, Library as LibraryIcon, Moon, NotebookPen, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
 import ConnectDialog from './components/GeminiConnect'
 import ErrorBoundary from './components/ErrorBoundary'
+import Mark from './components/Mark'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
+import { HeaderSlot } from './lib/headerSlot'
 import { bookHash, openLibrary, openNotes, openSettings, openStudy, parseRoute } from './lib/route'
 import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
@@ -19,6 +21,7 @@ import StudyPage from './pages/Study'
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute())
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const dark = useDark()
   const updates = useUpdates()
 
@@ -64,25 +67,26 @@ export default function App() {
       {tour}
     </ErrorBoundary>
   ) : (
-    <div className="h-full overflow-y-auto">
-      <header className="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-2.5 px-6">
-          <button onClick={openLibrary} className="flex items-center gap-2.5" title="Your library">
-            <img src="/favicon.svg" alt="" className="h-7 w-7" />
-            <span className="font-serif text-xl tracking-tight">Socrates</span>
+    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+      <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
+        <div className={`mx-auto flex h-14 items-center gap-3 px-6 ${route.view === 'notes' ? 'max-w-7xl' : 'max-w-6xl'}`}>
+          <button onClick={openLibrary} className="flex items-center gap-2 text-accent" title="Your library">
+            <Mark className="h-[1.35rem] w-auto" />
+            <span className="font-serif text-[1.45rem] tracking-tight text-ink">Socrates</span>
           </button>
-          <nav className="ml-6 flex items-center gap-1 text-sm">
-            <button className={`nav-link ${route.view === 'library' || route.view === 'folder' ? 'active' : ''}`} onClick={openLibrary}>
-              <LibraryIcon size={15} /> Library
+          <nav className="ml-7 flex h-full items-stretch gap-6 text-sm">
+            <button className={`tab ${route.view === 'library' || route.view === 'folder' ? 'active' : ''}`} onClick={openLibrary}>
+              Library
             </button>
-            <button className={`nav-link ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
-              <GraduationCap size={15} /> Study
+            <button className={`tab ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
+              Study
             </button>
-            <button className={`nav-link ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
-              <NotebookPen size={15} /> Notes
+            <button className={`tab ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
+              Notes
             </button>
           </nav>
-          <div className="ml-auto flex items-center gap-1">
+          <div ref={setSlot} className="ml-auto flex min-w-0 justify-end" />
+          <div className="flex items-center gap-1">
             <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
@@ -92,25 +96,27 @@ export default function App() {
               title={updates?.available ? 'Update available' : 'Settings'}
             >
               <SettingsIcon size={17} />
-              {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-paper" />}
+              {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-paper" />}
             </button>
           </div>
         </div>
       </header>
-      {/* One boundary for all of Settings, so moving between its sections keeps unsaved typing. */}
-      <ErrorBoundary key={route.view === 'settings' ? 'settings' : route.view === 'notes' ? `notes${JSON.stringify(route.place)}` : JSON.stringify(route)}>
-        {route.view === 'folder' ? (
-          <FolderPage key={route.id} folderId={route.id} />
-        ) : route.view === 'notes' ? (
-          <NotesPage place={route.place} note={route.note} />
-        ) : route.view === 'study' ? (
-          <StudyPage course={route.course} />
-        ) : route.view === 'settings' ? (
-          <SettingsPage section={route.section} shared={settings} onSaved={setSettings} />
-        ) : (
-          <Library settings={settings} />
-        )}
-      </ErrorBoundary>
+      <HeaderSlot.Provider value={slot}>
+        {/* One boundary for all of Settings, so moving between its sections keeps unsaved typing. */}
+        <ErrorBoundary key={route.view === 'settings' ? 'settings' : route.view === 'notes' ? `notes${JSON.stringify(route.place)}` : JSON.stringify(route)}>
+          {route.view === 'folder' ? (
+            <FolderPage key={route.id} folderId={route.id} />
+          ) : route.view === 'notes' ? (
+            <NotesPage place={route.place} note={route.note} />
+          ) : route.view === 'study' ? (
+            <StudyPage course={route.course} />
+          ) : route.view === 'settings' ? (
+            <SettingsPage section={route.section} shared={settings} onSaved={setSettings} />
+          ) : (
+            <Library settings={settings} />
+          )}
+        </ErrorBoundary>
+      </HeaderSlot.Provider>
       {tour}
     </div>
   )

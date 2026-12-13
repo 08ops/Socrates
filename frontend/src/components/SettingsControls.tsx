@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react'
 export function Heading({ title, onReset, saved, action }: { title: string; onReset?: () => void; saved?: boolean; action?: ReactNode }) {
   return (
     <div className="mb-6 flex min-h-9 items-center gap-3">
-      <h2 className="font-serif text-2xl tracking-tight">{title}</h2>
+      <h2 className="font-serif text-[1.75rem] leading-tight tracking-tight">{title}</h2>
       {saved && (
         <span className="flex items-center gap-1 text-xs text-muted" role="status">
           <Check size={13} className="text-accent" /> Saved
@@ -27,11 +27,11 @@ export function Group({ title, action, children }: { title?: string; action?: Re
     <section>
       {(title || action) && (
         <div className="mb-2 flex items-center gap-2 px-1">
-          {title && <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>}
+          {title && <h3 className="font-serif text-[0.9rem] italic text-muted">{title}</h3>}
           {action && <div className="ml-auto">{action}</div>}
         </div>
       )}
-      <div className="divide-y divide-line rounded-xl border border-line bg-surface">{children}</div>
+      <div className="divide-y divide-line rounded-lg border border-line bg-surface">{children}</div>
     </section>
   )
 }

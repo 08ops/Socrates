@@ -89,7 +89,7 @@ function TourDialog({ step, settings, onSettings }: { step: TourStep; settings: 
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-title"
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl"
       >
         <div className="relative flex h-48 shrink-0 items-center justify-center overflow-hidden border-b border-line bg-sunken" aria-hidden>
           <Picture step={step} />
@@ -97,7 +97,7 @@ function TourDialog({ step, settings, onSettings }: { step: TourStep; settings: 
         <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-6 pb-2" key={step}>
           <div className="flex items-start gap-4">
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold tracking-wider text-muted uppercase tabular-nums">
+              <div className="font-serif text-[0.9rem] italic text-muted tabular-nums">
                 {i + 1} of {TOUR_STEPS.length}
               </div>
               <h2 id="tour-title" className="mt-1 font-serif text-2xl tracking-tight">

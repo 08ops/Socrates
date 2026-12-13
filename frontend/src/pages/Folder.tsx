@@ -1,11 +1,12 @@
-import { ArrowLeft, ArrowUpRight, BookOpen, Folder as FolderIcon, GraduationCap, FolderInput, Library as LibraryIcon, Loader2, MoreHorizontal, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ArrowUpRight, Folder as FolderIcon, Library as LibraryIcon, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AddTile, BookCard } from '../components/BookCard'
 import { AddBooksDialog, FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import Menu, { MenuItem, MenuSep } from '../components/Menu'
 import NotesBrowser from '../components/NotesBrowser'
 import { GroupTiles, ReadingChart } from '../components/ProgressDashboard'
+import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, type Book, type Folder, type NoteSummary, type Progress } from '../lib/api'
@@ -116,31 +117,40 @@ export default function FolderPage({ folderId }: { folderId: number }) {
       {upload.dragging && <DropOverlay where={`“${folder.name}”`} />}
 
       <div className="mx-auto max-w-6xl px-6 pt-6 pb-20">
-        <button onClick={openLibrary} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-          <ArrowLeft size={15} /> Library
-        </button>
+        <InHeader>
+          <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search this folder" className="w-72 max-w-full" />
+        </InHeader>
 
-        <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-4">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <span className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-              <FolderIcon size={22} />
-            </span>
-            <div className="min-w-0">
-              <h1 className="font-serif text-3xl leading-tight tracking-tight break-words">{folder.name}</h1>
-              <p className="mt-0.5 text-sm text-muted">{summary}</p>
-            </div>
+        <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
+          <div className="min-w-0 flex-1">
+            <button onClick={openLibrary} className="eyebrow hover:text-ink">
+              Library ›
+            </button>
+            <h1 className="mt-1 font-serif text-[2.6rem] leading-[1.05] tracking-tight break-words">{folder.name}</h1>
+            <p className="mt-2 text-sm text-muted">
+              {summary}
+              {latest && (
+                <>
+                  {' · last opened '}
+                  <button className="font-serif text-[0.95rem] text-ink italic hover:underline" onClick={() => openBook(latest.id)}>
+                    {latest.title}
+                  </button>
+                  {latest.last_page > 1 && `, page ${latest.last_page}`}
+                </>
+              )}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {latest && (
               <button className="btn-primary" onClick={() => openBook(latest.id)} title={`Continue “${latest.title}”`}>
-                <BookOpen size={15} /> Continue reading
+                Continue reading
               </button>
             )}
             <button className="btn" onClick={() => openStudy({ kind: 'folder', id: folder.id })}>
-              <GraduationCap size={15} /> Study
+              Study
             </button>
             <button className="btn" onClick={() => setAdding(true)}>
-              <FolderInput size={15} /> Add books
+              Add books
             </button>
             <button className="btn" onClick={upload.pick} disabled={upload.uploading}>
               {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Upload PDFs
@@ -151,27 +161,13 @@ export default function FolderPage({ folderId }: { folderId: number }) {
           </div>
         </div>
 
-        {latest && (
-          <p className="mt-4 text-sm text-muted">
-            Last opened: <button className="font-serif text-ink hover:underline" onClick={() => openBook(latest.id)}>{latest.title}</button>
-            {latest.last_page > 1 && `, page ${latest.last_page} of ${latest.page_count}`}
-          </p>
-        )}
-
-        <div className="mt-6">
+        <div className="mt-8">
           <GroupTiles totals={folder} />
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center gap-3 border-b border-line">
-          <TabButton active={tab === 'books' && !q.trim()} onClick={() => showTab('books')} icon={<BookOpen size={15} />} label="Books" count={folder.books} />
-          <TabButton active={tab === 'notes' && !q.trim()} onClick={() => showTab('notes')} icon={<NotebookPen size={15} />} label="Notes" count={notes.length} />
-          <SearchBox
-            value={q}
-            onChange={setQ}
-            busy={search.busy}
-            placeholder="Search this folder"
-            className="mb-2 ml-auto w-full sm:w-80"
-          />
+        <div className="mt-12 flex items-center gap-7 border-b border-line text-sm">
+          <TabButton active={tab === 'books' && !q.trim()} onClick={() => showTab('books')} label="Books" count={folder.books} />
+          <TabButton active={tab === 'notes' && !q.trim()} onClick={() => showTab('notes')} label="Notes" count={notes.length} />
         </div>
 
         <div className="pt-6">
@@ -194,7 +190,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
             </section>
           ) : tab === 'notes' ? (
             <section aria-label="Notes">
-              <div className="flex h-[72vh] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface">
+              <div className="flex h-[72vh] min-h-[28rem] overflow-hidden rounded-lg border border-line bg-surface">
                 <NotesBrowser
                   place={{ kind: 'folder', id: folder.id }}
                   noteId={noteId}
@@ -215,15 +211,15 @@ export default function FolderPage({ folderId }: { folderId: number }) {
             <EmptyFolder uploading={upload.uploading} canAdd={allBooks.length > 0} onAdd={() => setAdding(true)} onUpload={upload.pick} />
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {books.map((b) => (
                   <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
                 ))}
                 <AddTile uploading={upload.uploading} onPick={upload.pick} />
               </div>
               {progress && (
-                <section className="mt-14">
-                  <h2 className="mb-4 font-serif text-2xl tracking-tight">Reading activity</h2>
+                <section className="mt-16">
+                  <SectionHead title="Reading activity" />
                   <ReadingChart days={progress.days} />
                 </section>
               )}
@@ -286,31 +282,23 @@ export default function FolderPage({ folderId }: { folderId: number }) {
   )
 }
 
-function TabButton({ active, onClick, icon, label, count }: { active: boolean; onClick: () => void; icon: ReactNode; label: string; count?: number }) {
+function TabButton({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count?: number }) {
   return (
-    <button
-      onClick={onClick}
-      className={`-mb-px flex items-center gap-1.5 border-b-2 px-1 pt-1 pb-2.5 text-sm font-medium transition ${
-        active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
-      }`}
-    >
-      {icon} {label}
-      {count !== undefined && (
-        <span className={`rounded-full px-1.5 text-[0.6875rem] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>{count}</span>
-      )}
+    <button onClick={onClick} className={`tab pb-2.5 ${active ? 'active' : ''}`}>
+      {label}
+      {count !== undefined && <span className="text-xs font-normal text-muted tabular-nums">{count}</span>}
     </button>
   )
 }
 
 function EmptyFolder({ uploading, canAdd, onAdd, onUpload }: { uploading: boolean; canAdd: boolean; onAdd: () => void; onUpload: () => void }) {
   return (
-    <div className="rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-14 text-center">
-      <FolderIcon size={30} className="mx-auto text-accent" strokeWidth={1.5} />
-      <h2 className="mt-3 font-serif text-2xl">This folder is empty</h2>
+    <div className="rounded-lg border border-dashed border-ink/20 px-6 py-14 text-center">
+      <h2 className="font-serif text-2xl">This folder is empty</h2>
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         {canAdd && (
           <button className="btn-primary" onClick={onAdd}>
-            <FolderInput size={15} /> Add books from your library
+            Add books from your library
           </button>
         )}
         <button className={canAdd ? 'btn' : 'btn-primary'} onClick={onUpload} disabled={uploading}>

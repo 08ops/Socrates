@@ -1,9 +1,10 @@
-import { Folder as FolderIcon, FolderMinus, FolderPlus, Layers, Loader2, MoreHorizontal, Plus, ScanLine, Trash2 } from 'lucide-react'
+import { Folder as FolderIcon, FolderMinus, FolderPlus, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Book, BookProgress, Folder } from '../lib/api'
 import { BOOK_DRAG, position, type MoveTarget } from '../lib/library'
 import { openBook } from '../lib/route'
 import Menu, { MenuItem, MenuLabel, MenuSep } from './Menu'
+import { Ribbon } from './Section'
 
 const COVER_COLORS = ['#2f4b7c', '#6b3f5c', '#3f6b4f', '#7c4f2f', '#3f5f6b', '#5c4f7c', '#6b5a2f', '#2f6b6b']
 
@@ -65,32 +66,21 @@ export function BookCard({
       onDragEnd={() => setDragged(false)}
     >
       <button onClick={() => openBook(b.id)} className="block w-full text-left">
-        <div className="relative overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition duration-200 group-hover:-translate-y-1 group-hover:shadow-xl">
-          <Cover book={b} className="aspect-[3/4] w-full" />
-          <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
-          <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
-            {p && p.due > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink shadow">
-                <Layers size={11} /> {p.due} due
-              </span>
-            )}
-            {!b.has_text && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[0.6875rem] text-white">
-                <ScanLine size={11} /> scanned
-              </span>
-            )}
+        <div className="relative transition duration-200 group-hover:-translate-y-1">
+          {b.last_page > 1 && <Ribbon className="absolute top-full left-[20%] h-6 w-2.5 -translate-y-2 drop-shadow-sm" />}
+          <div className="relative overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.18),0_6px_16px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-[0_1px_2px_rgb(0_0_0/0.18),0_14px_28px_-8px_rgb(0_0_0/0.35)]">
+            <Cover book={b} className="aspect-[3/4] w-full" />
+            <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
           </div>
-          {pct > 0 && (
-            <div className="absolute inset-x-0 bottom-0 h-1 bg-black/10">
-              <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-            </div>
-          )}
         </div>
-        <div className="mt-2.5 line-clamp-2 font-serif text-[0.9375rem] leading-snug" title={b.title}>
+        <div className="mt-4 line-clamp-2 font-serif text-[1.05rem] leading-snug" title={b.title}>
           {b.title}
         </div>
         <div className="mt-0.5 text-xs text-muted">
-          {b.last_page > 1 ? `Page ${b.last_page} of ${b.page_count}` : `${b.page_count} pages · not started`}
+          {b.last_page > 1 ? `Page ${b.last_page} of ${b.page_count}` : `${b.page_count} pages`}
+          {pct > 0 && ` · ${pct}%`}
+          {!b.has_text && ' · scanned'}
+          {p && p.due > 0 && <span className="font-semibold text-ribbon"> · {p.due} due</span>}
         </div>
       </button>
       <button
@@ -161,7 +151,7 @@ export function AddTile({ uploading, onPick }: { uploading: boolean; onPick: () 
     <button
       onClick={onPick}
       disabled={uploading}
-      className="flex aspect-[3/4] flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-line text-muted transition hover:border-accent hover:bg-surface hover:text-accent"
+      className="flex aspect-[3/4] flex-col items-center justify-center gap-2 rounded-[3px] border border-dashed border-ink/20 text-muted transition hover:border-accent hover:bg-surface hover:text-accent"
     >
       {uploading ? <Loader2 size={24} className="animate-spin" /> : <Plus size={24} />}
       <span className="text-sm font-medium">{uploading ? 'Reading…' : 'Add a book'}</span>

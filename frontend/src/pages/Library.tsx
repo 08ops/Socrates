@@ -1,20 +1,16 @@
-import { ArrowRight, BookOpen, FileUp, Folder as FolderIcon, FolderPlus, KeyRound, Layers, Loader2, Plus } from 'lucide-react'
+import { ArrowRight, FileUp, FolderPlus, KeyRound, Loader2, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
 import { AddTile, BookCard, Cover, CoverFan } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
-import { ReadingChart, StatTiles } from '../components/ProgressDashboard'
+import { Almanac, ReadingChart } from '../components/ProgressDashboard'
+import { InHeader, Ribbon, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
-import { api, type Book, type BookProgress, type Folder, type Progress, type Settings } from '../lib/api'
+import { api, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
 import { openConnect } from '../lib/connect'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { openBook, openFolder, openStudy } from '../lib/route'
-
-function greeting() {
-  const h = new Date().getHours()
-  return h < 5 ? 'Studying late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
-}
 
 export default function Library({ settings }: { settings: Settings | null }) {
   const toast = useToast()
@@ -52,15 +48,15 @@ export default function Library({ settings }: { settings: Settings | null }) {
       {upload.fileInput}
       {upload.dragging && <DropOverlay where="your library" />}
 
-      <div className="mx-auto max-w-6xl px-6 pt-8 pb-20">
+      <div className="mx-auto max-w-6xl px-6 pt-10 pb-24">
         {settings && !settings.has_key && (
           <button
             onClick={() => openConnect()}
-            className="mb-8 flex w-full items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-left text-sm transition hover:border-accent"
+            className="mb-10 flex w-full items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft/60 px-4 py-3 text-left text-sm transition hover:border-accent"
           >
-            <KeyRound size={18} className="shrink-0 text-accent" />
+            <KeyRound size={17} className="shrink-0 text-accent" />
             <span>
-              <strong>Connect Gemini</strong> to ask Socrates questions.
+              <strong className="font-semibold">Connect Gemini</strong> to ask Socrates questions.
             </span>
             <ArrowRight size={16} className="ml-auto shrink-0 text-accent" />
           </button>
@@ -74,10 +70,9 @@ export default function Library({ settings }: { settings: Settings | null }) {
           <Welcome uploading={upload.uploading} onPick={upload.pick} />
         ) : (
           <>
-            <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <h1 className="font-serif text-3xl tracking-tight">{greeting()}</h1>
-              <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="ml-auto w-full sm:w-80" />
-            </div>
+            <InHeader>
+              <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="w-72 max-w-full" />
+            </InHeader>
 
             {q.trim() ? (
               <section aria-label="Search results" className="max-w-3xl">
@@ -99,22 +94,20 @@ export default function Library({ settings }: { settings: Settings | null }) {
             ) : (
               <>
                 {latest && (
-                  <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
-                    <ContinueCard book={latest} p={bookProgress.get(latest.id)} folder={latestFolder} />
-                    {progress && <StatTiles progress={progress} />}
+                  <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+                    <ReadingNow book={latest} p={bookProgress.get(latest.id)} folder={latestFolder} />
+                    {progress && <Almanac progress={progress} />}
                   </div>
                 )}
 
                 {folders.length > 0 && (
-                  <section className="mt-12">
-                    <div className="mb-5 flex items-center gap-3">
-                      <h2 className="font-serif text-2xl tracking-tight">Folders</h2>
-                      <span className="text-sm text-muted">{folders.length}</span>
-                      <button className="btn ml-auto" onClick={() => setCreating(true)}>
+                  <section className="mt-16">
+                    <SectionHead title="Folders" count={folders.length}>
+                      <button className="btn" onClick={() => setCreating(true)}>
                         <FolderPlus size={15} /> New folder
                       </button>
-                    </div>
-                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    </SectionHead>
+                    <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                       {folders.map((f) => (
                         <FolderCard
                           key={f.id}
@@ -130,24 +123,18 @@ export default function Library({ settings }: { settings: Settings | null }) {
                   </section>
                 )}
 
-                <section className="mt-12">
-                  <div className="mb-5 flex flex-wrap items-center gap-3">
-                    <h2 className="font-serif text-2xl tracking-tight">{folders.length ? 'Not in a folder' : 'Your library'}</h2>
-                    <span className="text-sm text-muted">
-                      {plural(loose.length, 'book')}
-                    </span>
-                    <div className="ml-auto flex gap-2">
-                      {folders.length === 0 && (
-                        <button className="btn" onClick={() => setCreating(true)}>
-                          <FolderPlus size={15} /> New folder
-                        </button>
-                      )}
-                      <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
-                        {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
+                <section className="mt-16">
+                  <SectionHead title={folders.length ? 'Not in a folder' : 'Books'} count={loose.length}>
+                    {folders.length === 0 && (
+                      <button className="btn" onClick={() => setCreating(true)}>
+                        <FolderPlus size={15} /> New folder
                       </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    )}
+                    <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
+                      {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
+                    </button>
+                  </SectionHead>
+                  <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                     {loose.map((b) => (
                       <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
                     ))}
@@ -156,8 +143,8 @@ export default function Library({ settings }: { settings: Settings | null }) {
                 </section>
 
                 {progress && (
-                  <section className="mt-14">
-                    <h2 className="mb-4 font-serif text-2xl tracking-tight">Reading activity</h2>
+                  <section className="mt-16">
+                    <SectionHead title="Reading activity" />
                     <ReadingChart days={progress.days} />
                   </section>
                 )}
@@ -199,67 +186,77 @@ function FolderCard({ folder: f, titles, onDropBook }: { folder: Folder; titles:
         setOver(false)
         onDropBook(Number(e.dataTransfer.getData(BOOK_DRAG)))
       }}
-      className={`group overflow-hidden rounded-xl border bg-surface text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
-        over ? 'border-accent ring-2 ring-accent/40' : 'border-line'
-      }`}
+      className="group text-left"
     >
-      <div className={`h-36 px-6 pt-5 transition-colors ${over ? 'bg-accent-soft' : 'bg-sunken/70'}`}>
+      <div
+        className={`relative h-40 rounded-lg px-6 pt-6 transition-colors ${
+          over ? 'bg-accent-soft ring-2 ring-accent/50' : 'bg-sunken/70 group-hover:bg-sunken'
+        }`}
+      >
         <CoverFan ids={f.book_ids} titles={titles} />
+        <span className="absolute inset-x-0 bottom-0 h-px bg-ink/10" aria-hidden />
       </div>
-      <div className="border-t border-line px-4 pt-3 pb-4">
-        <div className="flex items-center gap-2">
-          <FolderIcon size={15} className="shrink-0 text-accent" />
-          <span className="min-w-0 flex-1 truncate font-serif text-lg leading-tight" title={f.name}>
-            {f.name}
-          </span>
-          {f.due > 0 && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-ink">
-              <Layers size={11} /> {f.due}
-            </span>
-          )}
-        </div>
-        <div className="mt-1 text-xs text-muted">
-          {over
-            ? 'Drop to move the book here'
-            : [plural(f.books, 'book'), f.books ? `${f.percent}% read` : '', f.minutes ? formatMinutes(f.minutes) : ''].filter(Boolean).join(' · ')}
-        </div>
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sunken">
-          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${f.percent}%` }} />
-        </div>
+      <div className="mt-3.5 flex items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate font-serif text-xl leading-tight" title={f.name}>
+          {f.name}
+        </span>
+        {f.due > 0 && <span className="shrink-0 text-xs font-semibold text-ribbon tabular-nums">{f.due} due</span>}
+      </div>
+      <div className="mt-1 text-sm text-muted">
+        {over
+          ? 'Drop to move the book here'
+          : [plural(f.books, 'book'), f.books ? `${f.percent}% read` : '', f.minutes ? formatMinutes(f.minutes) : ''].filter(Boolean).join(' · ')}
       </div>
     </button>
   )
 }
 
-function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folder?: Folder }) {
+/** The book last opened: its cover with the ribbon in it, its title, how far along it is and the way back in. */
+function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?: Folder }) {
   const pct = position(book)
   const started = book.last_page > 1
+  const [chapters, setChapters] = useState<Chapter[]>([])
+  useEffect(() => {
+    api.chapters(book.id).then(setChapters).catch(() => setChapters([]))
+  }, [book.id])
+  // The deepest chapter the bookmark is in.
+  const chapter = started
+    ? chapters.reduce<Chapter | null>((best, c) => (!c.manual && c.start_page <= book.last_page && c.end_page >= book.last_page && (!best || c.level >= best.level) ? c : best), null)
+    : null
   return (
-    <div className="flex gap-5 rounded-xl border border-line bg-surface p-5">
+    <div className="flex gap-8">
       <button
         onClick={() => openBook(book.id)}
-        className="relative w-28 shrink-0 self-start overflow-hidden rounded-md shadow-md ring-1 ring-black/10 transition hover:-translate-y-0.5 hover:shadow-lg"
+        className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5"
         aria-label={`Open ${book.title}`}
       >
-        <Cover book={book} className="aspect-[3/4] w-full" />
-        <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
+        {started && <Ribbon className="absolute top-full left-[22%] h-7 w-3 -translate-y-2 drop-shadow-sm" />}
+        <span className="relative block overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_8px_24px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
+          <Cover book={book} className="aspect-[3/4] w-full" />
+          <span className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/25 to-transparent" />
+        </span>
       </button>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
+      <div className="flex min-w-0 flex-1 flex-col pt-1">
+        <div className="eyebrow flex min-w-0 items-baseline gap-1.5">
           {started ? 'Continue reading' : 'Start reading'}
           {folder && (
-            <button
-              onClick={() => openFolder(folder.id)}
-              className="inline-flex min-w-0 items-center gap-1 rounded-full bg-sunken px-2 py-0.5 font-medium tracking-normal normal-case hover:text-ink"
-            >
-              <FolderIcon size={11} /> <span className="truncate">{folder.name}</span>
-            </button>
+            <>
+              <span aria-hidden>·</span>
+              <button onClick={() => openFolder(folder.id)} className="min-w-0 truncate text-accent not-italic hover:underline">
+                {folder.name}
+              </button>
+            </>
           )}
         </div>
-        <h2 className="mt-1 line-clamp-2 font-serif text-2xl leading-tight" title={book.title}>
+        <h1 className="mt-1.5 line-clamp-2 font-serif text-[2.6rem] leading-[1.05] tracking-tight" title={book.title}>
           {book.title}
-        </h2>
-        <div className="mt-2 text-sm text-muted">
+        </h1>
+        {chapter && (
+          <p className="mt-1.5 truncate font-serif text-lg text-ink/75 italic" title={chapter.title}>
+            {chapter.title}
+          </p>
+        )}
+        <div className="mt-3 text-sm text-muted">
           {[
             started ? `Page ${book.last_page} of ${book.page_count}` : `${book.page_count} pages`,
             p && p.pages_read > 0 ? `${p.percent}% read` : '',
@@ -269,16 +266,18 @@ function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folde
             .filter(Boolean)
             .join(' · ')}
         </div>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-sunken">
-          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="mt-auto flex flex-wrap gap-2 pt-4">
+        {started && (
+          <div className="mt-4 h-0.5 max-w-md overflow-hidden rounded-full bg-line">
+            <div className="h-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+          </div>
+        )}
+        <div className="mt-6 flex flex-wrap gap-2">
           <button className="btn-primary" onClick={() => openBook(book.id)}>
-            <BookOpen size={15} /> {started ? `Continue on page ${book.last_page}` : 'Open the book'}
+            {started ? `Continue on page ${book.last_page}` : 'Open the book'}
           </button>
           {p && p.due > 0 && (
             <button className="btn" onClick={() => openStudy({ kind: 'book', id: book.id })}>
-              <Layers size={15} /> Review {plural(p.due, 'card')}
+              Review {plural(p.due, 'card')}
             </button>
           )}
         </div>
@@ -289,12 +288,12 @@ function ContinueCard({ book, p, folder }: { book: Book; p?: BookProgress; folde
 
 function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void }) {
   return (
-    <div className="mx-auto max-w-3xl pt-2">
-      <h1 className="font-serif text-3xl tracking-tight">{greeting()}</h1>
+    <div className="mx-auto max-w-3xl pt-6">
+      <h1 className="font-serif text-[2.6rem] leading-tight tracking-tight">Your library</h1>
       <button
         onClick={onPick}
         disabled={uploading}
-        className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line bg-surface/60 px-6 py-16 transition hover:border-accent hover:bg-surface"
+        className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-ink/15 px-6 py-16 transition hover:border-accent hover:bg-surface"
       >
         {uploading ? <Loader2 className="animate-spin text-accent" size={28} /> : <FileUp className="text-accent" size={28} />}
         <span className="text-base font-medium">{uploading ? 'Adding…' : 'Drop PDFs here, or click to choose'}</span>

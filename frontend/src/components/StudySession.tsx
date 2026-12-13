@@ -146,7 +146,7 @@ export default function StudySession({
 function Source({ label, book, card }: { label: string; book: string; card: { book_id: number; page: number | null } }) {
   return (
     <div className="mb-4 flex items-center gap-2 text-xs text-muted">
-      <span className="font-semibold tracking-wider uppercase">{label}</span>
+      <span className="font-serif text-[0.9rem] italic">{label}</span>
       <span className="min-w-0 truncate">· {book}</span>
       {card.page && (
         <button className="shrink-0 text-accent underline-offset-2 hover:underline" onClick={() => openBook(card.book_id, { page: card.page! })}>
@@ -190,11 +190,11 @@ function CardStep({ card, source, onGrade }: { card: StudyCard; source: string; 
   return (
     <div>
       <Source label={card.kind === 'term' ? 'Term' : 'Flashcard'} book={source} card={card} />
-      <div className="study-text rounded-2xl border border-line bg-surface p-8 font-serif text-2xl leading-snug shadow-sm">
+      <div className="study-text rounded-xl border border-line bg-surface p-8 font-serif text-2xl leading-snug shadow-sm">
         <Markdown text={card.front} />
       </div>
       {shown && (
-        <div className="study-text mt-4 rounded-2xl border border-accent/30 bg-accent-soft/50 p-8 text-lg leading-relaxed">
+        <div className="study-text mt-4 rounded-xl border border-accent/30 bg-accent-soft/50 p-8 text-lg leading-relaxed">
           <Markdown text={card.back} />
         </div>
       )}
@@ -342,7 +342,7 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
   return (
     <div>
       <Source label={label} book={source} card={card} />
-      <div className="study-text rounded-2xl border border-line bg-surface p-8 text-lg leading-relaxed shadow-sm">
+      <div className="study-text rounded-xl border border-line bg-surface p-8 text-lg leading-relaxed shadow-sm">
         <Markdown text={card.front} />
       </div>
       <textarea
@@ -363,8 +363,8 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
         </div>
       )}
       {feedback !== null && (
-        <div className="mt-5 rounded-2xl border border-accent/30 bg-accent-soft/50 p-6">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-accent uppercase">
+        <div className="mt-5 rounded-xl border border-accent/30 bg-accent-soft/50 p-6">
+          <div className="mb-2 flex items-center gap-1.5 font-serif text-[0.9rem] italic text-accent">
             <Sparkles size={13} /> Socrates
           </div>
           {feedback ? <Markdown text={feedback} /> : <Loader2 size={16} className="animate-spin text-muted" />}
@@ -372,8 +372,8 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
       )}
       {shown && !checking && (
         <>
-          <div className="mt-5 rounded-2xl border border-line bg-surface p-6">
-            <div className="mb-2 text-xs font-semibold tracking-wider text-muted uppercase">Model answer</div>
+          <div className="mt-5 rounded-xl border border-line bg-surface p-6">
+            <div className="mb-2 font-serif text-[0.9rem] italic text-muted">Model answer</div>
             <Markdown text={card.back} />
           </div>
           <div className="mt-6 grid grid-cols-3 gap-2">
