@@ -5,7 +5,6 @@ import {
   Headphones,
   Highlighter,
   Lightbulb,
-  ListTree,
   Loader2,
   MessageCircle,
   Moon,
@@ -14,7 +13,6 @@ import {
   PanelRight,
   Quote,
   Scissors,
-  Search,
   Settings as SettingsIcon,
   Smile,
   Sun,
@@ -422,9 +420,9 @@ export default function Reader({
         <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
           <PanelLeft size={17} />
         </button>
-        <h1 className="mx-2 min-w-0 flex-1 truncate text-[0.9375rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
-          <span className="font-serif">{book.title}</span>
-          {currentChapter && <span className="text-[0.8125rem] text-muted"> · {currentChapter.title}</span>}
+        <h1 className="mx-2 min-w-0 flex-1 truncate font-serif text-[1.05rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
+          {book.title}
+          {currentChapter && <span className="text-[0.95rem] text-muted italic"> · {currentChapter.title}</span>}
           {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
         </h1>
 
@@ -483,7 +481,7 @@ export default function Reader({
           </button>
         )}
         <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
-          <GraduationCap size={14} /> Study
+          Study
         </button>
         <Sep />
         {(dark || pages === 'dark') && (
@@ -500,13 +498,13 @@ export default function Reader({
           title={updates?.available ? 'Update available' : 'Settings'}
         >
           <SettingsIcon size={16} />
-          {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" />}
+          {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-surface" />}
         </button>
         <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title="Socrates, notes and study">
           <PanelRight size={17} />
         </button>
         <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5" aria-hidden>
-          <div className="h-full bg-accent/60 transition-[width] duration-300" style={{ width: `${(100 * page) / Math.max(1, book.page_count)}%` }} />
+          <div className="h-full bg-ribbon/70 transition-[width] duration-300" style={{ width: `${(100 * page) / Math.max(1, book.page_count)}%` }} />
         </div>
       </header>
 
@@ -514,16 +512,15 @@ export default function Reader({
         {showOutline && (
           <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-surface">
             <div className="flex shrink-0 border-b border-line px-1">
-              <TabButton active={sideTab === 'contents'} onClick={() => setSideTab('contents')} icon={<ListTree size={14} />} label="Contents" small />
+              <TabButton active={sideTab === 'contents'} onClick={() => setSideTab('contents')} label="Contents" small />
               <TabButton
                 active={sideTab === 'highlights'}
                 onClick={() => setSideTab('highlights')}
-                icon={<Highlighter size={14} />}
                 label="Highlights"
                 count={highlights.length}
                 small
               />
-              <TabButton active={sideTab === 'search'} onClick={() => setSideTab('search')} icon={<Search size={14} />} label="Search" small />
+              <TabButton active={sideTab === 'search'} onClick={() => setSideTab('search')} label="Search" small />
             </div>
             <div className="min-h-0 flex-1">
               {sideTab === 'contents' ? (
@@ -631,8 +628,8 @@ export default function Reader({
             title="Drag to resize"
           />
           <div className="flex shrink-0 border-b border-line px-2">
-            <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} icon={<GraduationCap size={15} />} label="Socrates" />
-            <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<NotebookPen size={15} />} label="Notes" dot={notesDot} />
+            <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} label="Socrates" />
+            <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
             <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onStudy={study} />
@@ -779,7 +776,6 @@ function HighlightPopover({
 function TabButton({
   active,
   onClick,
-  icon,
   label,
   count,
   dot,
@@ -787,7 +783,6 @@ function TabButton({
 }: {
   active: boolean
   onClick: () => void
-  icon: ReactNode
   label: string
   count?: number
   dot?: boolean
@@ -800,12 +795,8 @@ function TabButton({
         small ? 'flex-1 justify-center px-1.5 py-2 text-xs' : 'px-3 py-2.5 text-sm'
       } ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}
     >
-      {icon} {label}
-      {!!count && (
-        <span className={`rounded-full px-1.5 text-[0.625rem] leading-4 font-semibold tabular-nums ${active ? 'bg-accent text-accent-ink' : 'bg-sunken text-muted'}`}>
-          {count}
-        </span>
-      )}
+      {label}
+      {!!count && <span className="text-[0.6875rem] font-normal text-muted tabular-nums">{count}</span>}
       {dot && <span className="absolute top-2 right-1 h-1.5 w-1.5 rounded-full bg-accent" />}
     </button>
   )

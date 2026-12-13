@@ -574,7 +574,7 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
   const command = reply ? null : COMMAND_OF[mode]
   const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
   return (
-    <div className="chat-text ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2">
+    <div className="chat-text border-l-2 border-accent/70 py-0.5 pl-3">
       {(command || showPage) && (
         <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
           {command && <span className="font-mono font-medium text-accent">/{command}</span>}
@@ -588,7 +588,7 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
       {m.quote && <Quoted text={m.quote} className="mb-1 border-l-2 border-accent/40 pl-2 text-[0.85em]" />}
       {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
       {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
-      {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}
+      {m.content && <div className="font-medium whitespace-pre-wrap">{m.content}</div>}
     </div>
   )
 }

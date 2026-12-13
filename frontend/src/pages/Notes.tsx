@@ -86,14 +86,14 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
   return (
     <div className="mx-auto flex h-[calc(100vh-3.5rem-1px)] max-w-7xl gap-6 px-6 pt-6 pb-6">
       <nav className="flex w-60 shrink-0 flex-col overflow-y-auto" aria-label="Notes by place">
-        <h1 className="mb-4 px-2 font-serif text-3xl tracking-tight">Notes</h1>
+        <h1 className="mb-5 px-2 font-serif text-[2.2rem] leading-tight tracking-tight">Notes</h1>
         <div className="space-y-0.5">
           {item({ kind: 'all' }, <NotebookPen size={15} />, 'All notes', counts.all)}
           {item({ kind: 'unfiled' }, <Inbox size={15} />, 'No folder', counts.unfiled, { book_id: null, folder_id: null })}
         </div>
         {folders.length > 0 && (
           <>
-            <h2 className="mt-5 mb-1 px-2 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Folders</h2>
+            <h2 className="mt-5 mb-1 px-2 font-serif text-[0.9rem] italic text-muted">Folders</h2>
             <div className="space-y-0.5">
               {folders.map((f) => (
                 <div key={f.id}>
@@ -108,7 +108,7 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
         )}
         {loose.length > 0 && (
           <>
-            <h2 className="mt-5 mb-1 px-2 text-[0.6875rem] font-semibold tracking-wider text-muted uppercase">Books</h2>
+            <h2 className="mt-5 mb-1 px-2 font-serif text-[0.9rem] italic text-muted">Books</h2>
             <div className="space-y-0.5">
               {loose.map((b) => item({ kind: 'book', id: b.id }, <BookOpen size={14} />, b.title, counts.book.get(b.id) ?? 0, { book_id: b.id, folder_id: null }))}
             </div>
@@ -116,7 +116,7 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
         )}
       </nav>
 
-      <section aria-label={title} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+      <section aria-label={title} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
         <NotesBrowser
           place={place}
           noteId={note}
@@ -169,8 +169,8 @@ function PlaceItem({
         setOver(false)
         onDropNote?.(Number(e.dataTransfer.getData(NOTE_ITEM_DRAG)))
       }}
-      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition ${indent ? 'pl-7' : ''} ${
-        over ? 'bg-accent-soft ring-2 ring-accent/40' : active ? 'bg-sunken font-medium text-ink' : 'text-muted hover:bg-sunken hover:text-ink'
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition ${indent ? 'pl-7' : ''} ${
+        over ? 'bg-accent-soft ring-2 ring-accent/40' : active ? 'bg-sunken font-medium text-ink' : 'text-muted hover:bg-sunken/70 hover:text-ink'
       }`}
     >
       <span className={`shrink-0 ${active || over ? 'text-accent' : ''}`}>{icon}</span>

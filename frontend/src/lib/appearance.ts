@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 
 export type Theme = 'system' | 'light' | 'dark'
 export type Tone = 'warm' | 'sepia' | 'neutral' | 'cool'
-export type ContentFont = 'sans' | 'serif' | 'sitka' | 'verdana'
+export type ContentFont = 'sans' | 'serif' | 'segoe' | 'sitka' | 'verdana'
 export type Leading = 'compact' | 'normal' | 'relaxed'
 
 export interface Appearance {
@@ -54,8 +54,9 @@ export const TONES: { id: Tone; label: string }[] = [
 ]
 
 export const FONTS: { id: ContentFont; label: string; css: string }[] = [
-  { id: 'sans', label: 'Segoe UI', css: 'var(--font-sans)' },
-  { id: 'serif', label: 'Palatino', css: 'var(--font-serif)' },
+  { id: 'sans', label: 'Instrument Sans', css: 'var(--font-sans)' },
+  { id: 'serif', label: 'Newsreader', css: 'var(--font-serif)' },
+  { id: 'segoe', label: 'Segoe UI', css: '"Segoe UI", system-ui, sans-serif' },
   { id: 'sitka', label: 'Sitka', css: '"Sitka Text", Georgia, serif' },
   { id: 'verdana', label: 'Verdana', css: 'Verdana, "Segoe UI", sans-serif' },
 ]

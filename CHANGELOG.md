@@ -3,6 +3,17 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- A new look. Titles are set in Newsreader and everything else in Instrument Sans, both built into the app so
+  they work offline. **Settings › Text** offers them for answers and notes, along with Segoe UI.
+- The library opens on the book you're reading, with the chapter you're in, and your streak, today's reading,
+  cards due and this week's minutes beside it. Books you've started carry a ribbon bookmark.
+- Quieter pages throughout: fewer boxes and icons, text tabs, and thin rules between sections. Cards due and
+  your place in a book are marked in the ribbon's red.
+- Search sits in the top bar of the library and of each folder.
+- In the Socrates panel your questions are set off by a line at the left instead of a bubble.
+
 ## 1.3.1 (12 December 2026)
 
 - A new logo: a ribbon S with a bookmark, on the app, its icon and the installer.

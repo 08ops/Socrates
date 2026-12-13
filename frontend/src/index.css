@@ -87,6 +87,9 @@
   --accent-soft: #e3e9f4;
   --danger: #b3261e;
   --series-1: #257de0; /* chart marks; checked for lightness, chroma and contrast on this surface */
+  /* The bookmark ribbon of the logo: marks where you are (the book you're reading, the open page, cards due).
+     It stays this red whatever accent is chosen. */
+  --ribbon: #a8352b;
 }
 :root.dark {
   --accent: #91b2ea;
@@ -94,6 +97,7 @@
   --accent-soft: #243450;
   --danger: #f2b8b5;
   --series-1: #338ced;
+  --ribbon: #e07a6d;
 }
 :root.custom-accent {
   --accent: var(--user-accent);
@@ -119,8 +123,9 @@
   --color-danger: var(--danger);
   --color-pdfbg: var(--pdf-bg);
   --color-series-1: var(--series-1);
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --color-ribbon: var(--ribbon);
+  --font-serif: "Newsreader Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Instrument Sans Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 html,
@@ -135,6 +140,7 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
 }
 
 /* Scrollbars that match the theme */
@@ -207,6 +213,7 @@ body {
 }
 .prose-socrates :where(h1, h2, h3, h4) {
   font-family: var(--font-serif);
+  font-weight: 600;
   margin-top: 0.9em;
   margin-bottom: 0.35em;
 }
@@ -240,6 +247,8 @@ body {
 }
 .notebook-editor .ProseMirror :where(h1, h2, h3) {
   font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .notebook-editor .ProseMirror img {
   max-width: 100%;
@@ -437,10 +446,10 @@ body {
 /* Small shared building blocks */
 @layer components {
   .btn {
-    @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center gap-1.5 rounded-md border border-ink/15 bg-transparent px-3 py-1.5 text-sm font-medium text-ink transition hover:border-ink/25 hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink shadow-[inset_0_-1px_0_rgb(0_0_0/0.18)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-icon {
     @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-sunken hover:text-ink disabled:opacity-40;
@@ -449,18 +458,34 @@ body {
     @apply bg-accent-soft text-accent;
   }
   .input {
-    @apply w-full rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20;
+    @apply w-full rounded-md border border-ink/15 bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20;
   }
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-ink;
-  }
-  .nav-link {
-    @apply inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-muted transition hover:bg-sunken hover:text-ink;
-  }
-  .nav-link.active {
-    @apply bg-sunken text-ink;
+    @apply inline-flex items-center gap-1 rounded-full border border-ink/15 px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-ink;
   }
   .chip.active {
     @apply border-accent bg-accent-soft text-accent;
+  }
+  /* A tab in a row of text tabs: the open one is underlined in the accent colour. */
+  .tab {
+    @apply relative inline-flex items-center gap-1.5 py-2 font-medium text-muted transition hover:text-ink;
+  }
+  .tab.active {
+    @apply text-ink;
+  }
+  .tab.active::after {
+    content: '';
+    @apply absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent;
+  }
+  /* A small label above a title, in italic Newsreader. */
+  .eyebrow {
+    @apply font-serif text-[0.95rem] text-muted italic;
+  }
+  /* A row in a side list (the sections of Settings): the open one is marked at its left edge. */
+  .nav-link {
+    @apply relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium text-muted transition hover:bg-sunken/70 hover:text-ink;
+  }
+  .nav-link.active {
+    @apply bg-sunken text-ink shadow-[inset_2px_0_0_var(--accent)];
   }
 }

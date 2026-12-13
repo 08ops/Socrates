@@ -1,5 +1,5 @@
-import { BarChart3, BookOpenCheck, CalendarCheck, Clock, Flame, Layers, Table2, Trophy } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { BarChart3, Table2 } from 'lucide-react'
+import { useState } from 'react'
 import type { GroupTotals, Progress, ProgressDay } from '../lib/api'
 
 const CHART_HEIGHT = 140
@@ -13,35 +13,43 @@ function niceMax(v: number) {
   return steps.find((s) => s >= v) ?? Math.ceil(v / 60) * 60
 }
 
-/** Streak, today, cards due and this week, as a 2 × 2 block of stat tiles. */
-export function StatTiles({ progress }: { progress: Progress }) {
+/** Streak, today, cards due and this week, as a short list of figures beside the book you're reading. */
+export function Almanac({ progress }: { progress: Progress }) {
   const { streak, today, week, due } = progress
+  const dueBooks = progress.books.filter((b) => b.due > 0).length
   return (
-    <div className="grid grid-cols-2 gap-3" aria-label="Your progress">
-      <Tile icon={<Flame size={14} />} label="Study streak" value={streak} unit={streak === 1 ? 'day' : 'days'} sub={today.minutes || today.reviews ? 'Done today' : 'Not yet today'} />
-      <Tile icon={<Clock size={14} />} label="Read today" value={today.minutes} unit="min" sub={`${plural(today.reviews, 'card')} reviewed`} />
-      <Tile icon={<Layers size={14} />} label="Cards due" value={due} sub={due ? `in ${plural(progress.books.filter((b) => b.due > 0).length, 'book')}` : 'All caught up'} />
-      <Tile icon={<CalendarCheck size={14} />} label="This week" value={week.minutes} unit="min" sub={`${plural(week.pages, 'page')} · ${plural(week.reviews, 'card')}`} />
+    <div className="self-start border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-10" aria-label="Your progress">
+      <Figure value={streak} label={streak === 1 ? 'day in a row' : 'days in a row'} sub={today.minutes || today.reviews ? 'Done today' : 'Not yet today'} />
+      <Figure value={today.minutes} label="min read today" sub={`${plural(today.reviews, 'card')} reviewed`} />
+      <Figure value={due} label={due === 1 ? 'card due' : 'cards due'} sub={due ? `in ${plural(dueBooks, 'book')}` : 'All caught up'} mark={due > 0} />
+      <Figure value={week.minutes} label="min this week" sub={`${plural(week.pages, 'page')} · ${plural(week.reviews, 'card')}`} />
     </div>
   )
 }
 
-/** A folder's progress across all its books. */
+function Figure({ value, label, sub, mark }: { value: number; label: string; sub: string; mark?: boolean }) {
+  return (
+    <div className="flex items-baseline gap-4 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0">
+      <span className={`min-w-14 shrink-0 text-right font-serif text-[2rem] leading-none tabular-nums ${mark ? 'text-ribbon' : ''}`}>{value.toLocaleString()}</span>
+      <span className="min-w-0">
+        <span className="block text-sm">{label}</span>
+        <span className="block truncate text-xs text-muted" title={sub}>
+          {sub}
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** A folder's progress across all its books, as a row of figures between two hairlines. */
 export function GroupTiles({ totals: t }: { totals: GroupTotals }) {
   const hours = t.minutes >= 120
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Folder progress">
-      <Tile icon={<BookOpenCheck size={14} />} label="Read" value={t.percent} unit="%" sub={`${plural(t.pages_read, 'page')} of ${t.pages.toLocaleString()}`} />
-      <Tile
-        icon={<Clock size={14} />}
-        label="Time spent"
-        value={hours ? Math.round(t.minutes / 60) : t.minutes}
-        unit={hours ? 'h' : 'min'}
-        sub={`${t.minutes_week.toLocaleString()} min this week`}
-      />
-      <Tile icon={<Layers size={14} />} label="Cards due" value={t.due} sub={t.cards ? `${plural(t.cards, 'card')} in all` : 'No cards yet'} />
-      <Tile
-        icon={<Trophy size={14} />}
+    <div className="grid grid-cols-2 gap-y-5 border-y border-line py-5 lg:grid-cols-4" aria-label="Folder progress">
+      <Stat label="Read" value={t.percent} unit="%" sub={`${plural(t.pages_read, 'page')} of ${t.pages.toLocaleString()}`} />
+      <Stat label="Time spent" value={hours ? Math.round(t.minutes / 60) : t.minutes} unit={hours ? 'h' : 'min'} sub={`${t.minutes_week.toLocaleString()} min this week`} />
+      <Stat label="Cards due" value={t.due} sub={t.cards ? `${plural(t.cards, 'card')} in all` : 'No cards yet'} mark={t.due > 0} />
+      <Stat
         label="Quiz average"
         value={t.quiz_average ?? '–'}
         unit={t.quiz_average != null ? '%' : undefined}
@@ -51,19 +59,20 @@ export function GroupTiles({ totals: t }: { totals: GroupTotals }) {
   )
 }
 
-function Tile({ icon, label, value, unit, sub }: { icon: ReactNode; label: string; value: number | string; unit?: string; sub: string }) {
+/** One figure in a row of them: a label, the number in Newsreader and a line under it. */
+export function Stat({ label, value, unit, sub, mark }: { label: string; value: number | string; unit?: string; sub?: string; mark?: boolean }) {
   return (
-    <div className="rounded-xl border border-line bg-surface px-4 py-3">
-      <div className="flex items-center gap-1.5 text-xs text-muted">
-        <span className="text-accent">{icon}</span> {label}
-      </div>
+    <div className="min-w-0 border-line px-5 first:pl-0 lg:border-l lg:first:border-l-0 max-lg:even:border-l">
+      <div className="text-sm text-muted">{label}</div>
       <div className="mt-1 flex items-baseline gap-1">
-        <span className="text-2xl font-semibold">{value.toLocaleString()}</span>
+        <span className={`font-serif text-[2rem] leading-none tabular-nums ${mark ? 'text-ribbon' : ''}`}>{value.toLocaleString()}</span>
         {unit && <span className="text-sm text-muted">{unit}</span>}
       </div>
-      <div className="mt-0.5 truncate text-xs text-muted" title={sub}>
-        {sub}
-      </div>
+      {sub && (
+        <div className="mt-1 truncate text-xs text-muted" title={sub}>
+          {sub}
+        </div>
+      )}
     </div>
   )
 }
@@ -77,8 +86,8 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
   const y = (v: number) => CHART_HEIGHT - (v / top) * CHART_HEIGHT
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
-      <div className="mb-3 flex items-baseline gap-2">
+    <div>
+      <div className="mb-4 flex items-baseline gap-2">
         <h3 className="text-sm font-medium">Minutes reading per day</h3>
         <span className="text-xs text-muted">last {days.length} days</span>
         <button className="btn ml-auto py-0.5 text-xs" onClick={() => setTable((t) => !t)} aria-pressed={table}>
@@ -145,7 +154,7 @@ export function ReadingChart({ days }: { days: ProgressDay[] }) {
                     >
                       {h > 0 && (
                         <div
-                          className={`w-full max-w-6 rounded-t-[4px] bg-series-1 transition-[filter] ${hover === i ? 'brightness-110' : ''}`}
+                          className={`w-full max-w-6 rounded-t-[2px] bg-accent transition-[filter] ${hover === i ? 'brightness-125' : ''}`}
                           style={{ height: h }}
                         />
                       )}
