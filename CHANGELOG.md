@@ -13,6 +13,11 @@ What changed in each version of Socrates. Downloads are on the
   your place in a book are marked in the ribbon's red.
 - Search sits in the top bar of the library and of each folder.
 - In the Socrates panel your questions are set off by a line at the left instead of a bubble.
+- Formula sheets: type `/formulas` in the Socrates panel, or pick **Formula sheet** from the templates menu in
+  Notes, and Gemini goes through the book and collects its formulas into one note, by chapter, each with its
+  name, page and what the symbols stand for. Only pages with formulas are read, a batch at a time; if Gemini's
+  free limit runs out partway, **Carry on** later picks up where it stopped. The sheet exports to PDF and Word
+  like any note, and is never written over once you've changed it.
 
 ## 1.3.1 (12 December 2026)
 

@@ -15,6 +15,10 @@ export interface NotesPanelHandle {
   /** Add to the note being written. Returns what that note is called (for "Added to …"). */
   insertHtml: (html: string) => string
   insertImage: (url: string, alt?: string) => string
+  /** Show this note (e.g. the formula sheet just made). */
+  openNote: (id: number) => Promise<void>
+  /** Load this note again if it's the one showing (it was rewritten elsewhere). */
+  refresh: (id: number) => Promise<void>
 }
 
 type Scope = 'book' | 'folder' | 'all'
@@ -34,12 +38,14 @@ export default function NotesPanel({
   folder,
   place,
   suggestedTitle,
+  onFormulaSheet,
 }: {
   ref?: Ref<NotesPanelHandle>
   book: Book
   folder: Folder | null
   place: NotePlace // where new notes go
   suggestedTitle: string
+  onFormulaSheet?: () => void
 }) {
   const toast = useToast()
   const [open, setOpen] = useState<Open | null>(null)
@@ -102,9 +108,24 @@ export default function NotesPanel({
     queued.current.push(add)
     return suggestedTitle || 'your note'
   }
+  const show = async (id: number) => {
+    await editor.current?.flush()
+    try {
+      const note = await api.note(id)
+      setOpen({ key: `n${note.id}-${Date.now()}`, note }) // a new key: the editor loads it afresh
+      setView('note')
+      api.notes({ book_id: book.id }).then((ns) => setBookCount(ns.length), () => {})
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
   useImperativeHandle(ref, () => ({
     insertHtml: (html) => insert((e) => e.insertHtml(html)),
     insertImage: (url, alt) => insert((e) => e.insertImage(url, alt)),
+    openNote: show,
+    refresh: async (id) => {
+      if (open?.note?.id === id) await show(id)
+    },
   }))
 
   const newNote = async () => {
@@ -162,6 +183,7 @@ export default function NotesPanel({
           onSaved={onSaved}
           compact
           autoFocus={open.key.startsWith('new') && open.key !== 'new'}
+          onFormulaSheet={onFormulaSheet}
           leading={
             <button className="btn-icon relative" onClick={() => setView('list')} title="All notes">
               <List size={16} />

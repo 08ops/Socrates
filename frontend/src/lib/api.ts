@@ -106,6 +106,14 @@ export interface NoteSummary {
   updated_at: string
 }
 
+/** A book's formula sheet so far. */
+export interface FormulaState {
+  count: number
+  note_id: number | null
+  pages_read: number
+  running: boolean
+}
+
 export interface Note extends NoteSummary {
   content: string // Markdown (older notes: TipTap JSON until next saved)
 }
@@ -469,6 +477,7 @@ export const api = {
     return request<NoteSummary[]>(`/api/notebooks${params.size ? `?${params}` : ''}`, { signal })
   },
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
+  formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
   createNote: (body: Partial<NotePlace> & { title?: string; content?: string }) => request<Note>('/api/notebooks', json('POST', body)),
   /** content is Markdown. */
   saveNote: (id: number, body: { title?: string; content?: string }) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', body)),

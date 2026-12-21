@@ -104,6 +104,7 @@ export default function NoteEditor({
   trailing,
   compact,
   autoFocus,
+  onFormulaSheet,
 }: {
   ref?: Ref<NoteEditorHandle>
   note: Note | null
@@ -117,6 +118,8 @@ export default function NoteEditor({
   trailing?: ReactNode
   compact?: boolean
   autoFocus?: boolean
+  /** Adds "Formula sheet" to the templates menu (in the reader). */
+  onFormulaSheet?: () => void
 }) {
   const toast = useToast()
   const [title, setTitle] = useState(note?.title ?? '')
@@ -405,6 +408,18 @@ export default function NoteEditor({
                     <span className="block text-xs text-muted">{t.hint}</span>
                   </button>
                 ))}
+                {onFormulaSheet && (
+                  <button
+                    className="block w-full border-t border-line px-3 py-1.5 text-left hover:bg-sunken"
+                    onClick={() => {
+                      setTemplatesOpen(false)
+                      onFormulaSheet()
+                    }}
+                  >
+                    <span className="block text-sm">Formula sheet</span>
+                    <span className="block text-xs text-muted">Every formula in this book, by chapter</span>
+                  </button>
+                )}
               </div>
             </>
           )}

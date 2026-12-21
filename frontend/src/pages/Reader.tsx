@@ -30,6 +30,7 @@ import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
+import FormulaSheetDialog from '../components/FormulaSheetDialog'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
@@ -96,6 +97,7 @@ export default function Reader({
   const [pages, setPages] = useState(reading.pages)
   const lightPages = useRef<PageStyle>(pages === 'dark' ? 'original' : pages) // what "Dark pages" switches back to
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
+  const [formulaSheet, setFormulaSheet] = useState(false)
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
@@ -252,6 +254,10 @@ export default function Reader({
     },
     [toast],
   )
+  /** The formula sheet's note was rewritten: show the new version if it's the note open. */
+  const refreshNote = useCallback((id: number) => {
+    notes.current?.refresh(id)
+  }, [])
   const noteTitle = currentChapter?.title ?? ''
 
   // ---- highlights
@@ -632,10 +638,19 @@ export default function Reader({
             <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel book={book} folder={folder} page={page} request={request} onJump={jump} onAddToNotes={addToNotes} onStudy={study} />
+            <SocratesPanel
+              book={book}
+              folder={folder}
+              page={page}
+              request={request}
+              onJump={jump}
+              onAddToNotes={addToNotes}
+              onStudy={study}
+              onFormulaSheet={() => setFormulaSheet(true)}
+            />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
-            <NotesPanel ref={notes} book={book} folder={folder} place={notePlace} suggestedTitle={noteTitle} />
+            <NotesPanel ref={notes} book={book} folder={folder} place={notePlace} suggestedTitle={noteTitle} onFormulaSheet={() => setFormulaSheet(true)} />
           </div>
         </aside>
       </div>
@@ -647,6 +662,20 @@ export default function Reader({
           onClose={() => setSummaryFor(null)}
           onInsert={(html) => addToNotes(html, 'Summary added to notes')}
           onSummarized={(id) => setChapters((cs) => cs.map((c) => (c.id === id ? { ...c, has_summary: true } : c)))}
+        />
+      )}
+
+      {formulaSheet && (
+        <FormulaSheetDialog
+          book={book}
+          onClose={() => setFormulaSheet(false)}
+          onWritten={refreshNote}
+          onOpen={(id) => {
+            setFormulaSheet(false)
+            setShowPanel(true)
+            setTab('notes')
+            notes.current?.openNote(id)
+          }}
         />
       )}
     </div>

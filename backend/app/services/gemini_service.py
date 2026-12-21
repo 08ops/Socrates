@@ -615,6 +615,84 @@ def generate_study_set(
         raise _friendly(exc, model) from exc
 
 
+# --------------------------------------------------------------------------- formula sheets
+FORMULA_SYSTEM = """You are Socrates, compiling a formula sheet for a student reading "{book}".
+List only formulas that are on the pages provided, exactly as the book writes them; never add any."""
+
+
+class SheetFormula(BaseModel):
+    name: str = ""
+    latex: str
+    symbols: str = ""
+    page: int | None = None
+
+
+class FormulaList(BaseModel):
+    formulas: list[SheetFormula] = []
+
+
+def parse_formulas(raw: str) -> FormulaList:
+    """Read the model's JSON. Formulas without LaTeX are dropped, and $ signs around the LaTeX are taken off."""
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
+    try:
+        data = FormulaList.model_validate_json(raw)
+    except ValidationError as exc:
+        raise GeminiError("The AI's list of formulas came back garbled. Please try again.") from exc
+    kept = []
+    for f in data.formulas:
+        latex = re.sub(r"^\$+|\$+$", "", f.latex.strip()).strip()
+        latex = re.sub(r"^\\\[|\\\]$|^\\\(|\\\)$", "", latex).strip()
+        if latex:
+            kept.append(SheetFormula(name=f.name.strip(), latex=latex, symbols=f.symbols.strip(), page=f.page))
+    return FormulaList(formulas=kept)
+
+
+def extract_formulas(
+    book_title: str,
+    pages: list[tuple[int, str]],
+    page_images: list[tuple[int, bytes]],
+    model: str | None = None,
+) -> FormulaList:
+    """The formulas on some pages of a book, read from a picture of each page together with its text."""
+    client = _client()
+    model = model or config.get_model()
+    text = dict(pages)
+    material: list[types.Part] = []
+    for p, jpg in page_images:
+        material.append(types.Part.from_text(text=f"[page {p}]"))
+        material.append(types.Part.from_bytes(data=jpg, mime_type="image/jpeg"))
+        if text.get(p, "").strip():
+            material.append(types.Part.from_text(text=f"Text of page {p}:\n{text[p].strip()[:6000]}"))
+    task = (
+        "Above are pages of the book, each as a picture after its [page N] marker, with its text when it has some. "
+        "List every formula a student would want on a formula sheet: definitions, laws, identities, key equations and "
+        "results, and general chemical equations.\n"
+        "- latex: the formula exactly as the picture shows it, in LaTeX that KaTeX can draw, without $ signs. Read "
+        "fractions, powers and indices from the picture; the text is only there to help.\n"
+        "- name: what the book calls it, or a short plain name (e.g. Quadratic formula, Ideal gas law).\n"
+        "- symbols: one short line saying what each symbol stands for, with units when the book gives them, symbols "
+        "in $...$ (e.g. $P$ pressure (Pa), $V$ volume (m^3)). Leave it empty when it is obvious.\n"
+        "- page: the number from the marker of the page it is on.\n"
+        "Leave out formulas that only put numbers into another formula (worked examples), lone variables and units, "
+        "and repeats. If these pages have no formulas, return an empty list."
+    )
+    try:
+        resp = client.models.generate_content(
+            model=model,
+            contents=[types.Content(role="user", parts=material + [types.Part.from_text(text=task)])],
+            config=types.GenerateContentConfig(
+                system_instruction=FORMULA_SYSTEM.format(book=book_title),
+                temperature=0.1,
+                response_mime_type="application/json",
+                response_schema=FormulaList,
+                http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS),
+            ),
+        )
+        return parse_formulas(resp.text or "")
+    except Exception as exc:  # noqa: BLE001
+        raise _friendly(exc, model) from exc
+
+
 # Models that can't write text answers (image, speech and embedding models).
 _NOT_FOR_TEXT = ("image", "banana", "tts", "embedding", "audio", "live")
 

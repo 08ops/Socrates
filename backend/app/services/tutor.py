@@ -221,6 +221,26 @@ def study_set(
     return gem.StudySet.model_validate_json("".join(parts)), provider, note
 
 
+def formula_batch(
+    book_title: str, pages: list[tuple[int, str]], page_images: list[tuple[int, bytes]]
+) -> tuple[gem.FormulaList, str | None, str | None]:
+    """The formulas on some pages, from the everyday Gemini chain (only Gemini can read the page pictures).
+
+    Returns (formulas, provider, note)."""
+
+    def make(model: str) -> Iterator[str]:
+        yield gem.extract_formulas(book_title, pages, page_images, model=model).model_dump_json()
+
+    provider = note = None
+    parts: list[str] = []
+    for event in _run(_gemini_steps(gemini_models(deep=False), make)):
+        if "t" in event:
+            parts.append(event["t"])
+        else:
+            provider, note = event.get("provider"), event.get("note")
+    return gem.FormulaList.model_validate_json("".join(parts)), provider, note
+
+
 def stream_summary(
     book_title: str,
     title: str,

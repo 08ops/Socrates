@@ -164,3 +164,25 @@ class Summary(SQLModel, table=True):
     content: str
     provider: Optional[str] = None  # which model wrote it
     created_at: datetime = Field(default_factory=now)
+
+
+class Formula(SQLModel, table=True):
+    """One formula on a book's formula sheet, as the AI found it on a page."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    page: Optional[int] = None
+    name: str = ""
+    latex: str  # without $ signs
+    symbols: str = ""  # what each symbol stands for (Markdown, may hold $x$)
+    created_at: datetime = Field(default_factory=now)
+
+
+class FormulaScan(SQLModel, table=True):
+    """How far making a book's formula sheet got, and the note it was written into."""
+
+    book_id: int = Field(primary_key=True, foreign_key="book.id")
+    pages_done: str = "[]"  # JSON list of the pages the AI has read
+    note_id: Optional[int] = None
+    note_hash: str = ""  # of the sheet as last written, to tell whether the student has changed the note since
+    updated_at: datetime = Field(default_factory=now)
