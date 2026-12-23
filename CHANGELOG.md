@@ -18,6 +18,11 @@ What changed in each version of Socrates. Downloads are on the
   name, page and what the symbols stand for. Only pages with formulas are read, a batch at a time; if Gemini's
   free limit runs out partway, **Carry on** later picks up where it stopped. The sheet exports to PDF and Word
   like any note, and is never written over once you've changed it.
+- `/answers` in the Socrates panel answers every question in the chapter you're in, or in the pages you give
+  it (`/answers 12-18`, up to 30 pages): exercises, problems, review questions and multiple choice, in the
+  book's order and numbering, with the working and the final answer in bold. Pages with formulas or scans are
+  read from a picture of the page too, so exponents and fractions aren't misread. Select a passage first to
+  answer just the questions in it.
 
 ## 1.3.1 (12 December 2026)
 

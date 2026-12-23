@@ -26,7 +26,7 @@ from . import local_service as local
 from . import model_download
 
 EASY_MODES = {"define", "simplify"}
-DEEP_MODES = {"socratic", "summarize"}
+DEEP_MODES = {"socratic", "summarize", "answers"}
 # Problems the next step in the chain can cover for. Anything else (a bad key, a bug) is shown as is.
 MOVE_ON_KINDS = {"no_key", "rate_limit", "not_found", "denied", "unavailable", "offline", "too_large", "local"}
 # Problems that last a while, so the model is skipped for that long.

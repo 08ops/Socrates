@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,7 +13,7 @@ from ..config import IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Folder, Summary
 from ..services import gemini_service as gem
-from ..services import pdf_service, search_service, tutor
+from ..services import formula_sheet, pdf_service, search_service, tutor
 from .books import book_path, get_book
 from .search import scope_books, searchable
 
@@ -23,7 +22,7 @@ router = APIRouter(prefix="/api/books", tags=["ai"])
 HISTORY_LIMIT = 12
 MODES = set(gem.MODE_INSTRUCTIONS)
 BOOK_PAGES = 6  # pages sent with a whole-book question
-CHAPTER_MODES = {"summarize", "quiz"}  # read a chapter or a page range, not just the page around you
+CHAPTER_MODES = {"summarize", "quiz", "answers"}  # read a chapter or a page range, not just the page around you
 CHAPTER_PAGES = 30  # at most this many pages of it
 PAGE_MODES = {"explain", "simplify", "socratic"}  # with nothing selected, these work on the current page
 LIBRARY_PAGES = 8  # pages sent with a folder or whole-library question
@@ -51,7 +50,7 @@ def chapter_range(session: Session, book: Book, page: int, question: str) -> tup
     The top-level chapter is used (a summary of one small subsection is rarely what's wanted), capped at
     CHAPTER_PAGES pages from where the student is. A book without chapters gets the pages around the page.
     """
-    m = re.fullmatch(r"\s*(?:pp?\.?|pages?)?\s*(\d{1,4})\s*(?:-|–|to)\s*(\d{1,4})\s*", question or "", re.I)
+    m = gem.PAGE_RANGE.fullmatch(question or "")
     if m:
         a, b = sorted((int(m.group(1)), int(m.group(2))))
         a = max(1, min(book.page_count, a))
@@ -137,12 +136,17 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     context_images: list[tuple[int, bytes]] = []
     sources: list[dict] = []
     library: dict = {}
+    note = None
     if mode in gem.LIBRARY_MODES:
         sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
         context_pages, chapter = [], None
     elif mode in CHAPTER_MODES and not (body.selection.strip() or body.image):
         start, end, chapter = chapter_range(session, book, page, body.question)
         context_pages = pdf_service.range_text(path, start, end)
+        if mode == "answers":  # questions are read from the page itself where its text loses formulas
+            context_images = formula_sheet.page_pictures(path, start, end, limit=CHAPTER_PAGES)
+        if (m := gem.PAGE_RANGE.fullmatch(body.question or "")) and min(book.page_count, max(int(m[1]), int(m[2]))) > end:
+            note = f"Only pages {start}–{end} were read: at most {CHAPTER_PAGES} at a time."
     elif mode == "book":
         # Search the whole book and send only the best-matching pages.
         if not body.question.strip():
@@ -194,6 +198,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
 
     def run() -> Iterator[str]:
         yield sse({"user": user_msg.model_dump(mode="json")})
+        if note:
+            yield sse({"note": note})
         if sources:
             yield sse({"sources": sources})
         answer = []

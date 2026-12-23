@@ -14,6 +14,7 @@ from .. import config
 
 # Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
 ANSWER_TIMEOUT_MS = 60_000
+LONG_MODES = {"answers"}  # a long reply, after a long think: given the summary's time
 SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).
@@ -48,6 +49,9 @@ Guidelines:
 - Never invent page numbers or quotes that are not in the context.
 """
 
+# "12-18", "pp. 12 to 18": the pages a command like /summarize or /answers is given.
+PAGE_RANGE = re.compile(r"\s*(?:pp?\.?|pages?)?\s*(\d{1,4})\s*(?:-|–|to)\s*(\d{1,4})\s*", re.I)
+
 MODE_INSTRUCTIONS = {
     "explain": (
         "Explain the selected material clearly: state the core idea first, then the reasoning "
@@ -78,6 +82,16 @@ MODE_INSTRUCTIONS = {
         "Quiz me on these pages, one question at a time. Ask a single question that tests understanding "
         "rather than trivia, then stop and wait for my answer. When I answer, say whether I'm right, "
         "explain briefly with the page it's on, keep a running score, and ask the next question."
+    ),
+    "answers": (
+        "Find every question on these pages (exercises, problems, review and discussion questions, "
+        "multiple choice, true or false) and answer each one, in the book's order and with the book's numbering. "
+        "For each, start with a bold heading giving its number and page, like **Exercise 3.2 (p. 41)**, restate the "
+        "question in one short line, then answer it. Show the working for calculations step by step and end with "
+        "the final answer in bold; for multiple choice give the letter and why it is right. Where a question needs "
+        "a figure, table or data that isn't on these pages, say what is missing and answer as far as you can. "
+        "Answer every question, without skipping; worked examples the book already solves are not questions. "
+        "If there are no questions on these pages, say so in one line."
     ),
     "book": (
         "Answer the question from the pages below, which were found by searching the whole book. "
@@ -231,6 +245,8 @@ def visible_prompt(inp: AskInput) -> str:
     if inp.snip_png:
         parts.append(f"[An image snipped from page {inp.page} is attached.]")
     question = inp.question.strip()
+    if inp.mode == "answers" and PAGE_RANGE.fullmatch(question):
+        question = ""  # just which pages: the book context above says so
     has_material = bool(inp.selection or inp.snip_png)
     if inp.mode == "ask" or (inp.mode == "socratic" and not has_material) or (inp.mode == "quiz" and question):
         # Free-form question, or the student's reply inside a Socratic dialogue or a quiz.
@@ -305,9 +321,12 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
     parts: list[types.Part] = []
     if context := context_block(inp):
         parts.append(types.Part.from_text(text=context))
-    for p, png in inp.context_images:
-        parts.append(types.Part.from_text(text=f"[Scanned image of page {p}]"))
-        parts.append(types.Part.from_bytes(data=png, mime_type="image/png"))
+    with_text = {p for p, t in inp.context_pages if t.strip()}
+    for p, img in inp.context_images:
+        # A scanned page, or a page whose text above loses its formulas and figures.
+        label = f"[Picture of page {p}, whose text is above]" if p in with_text else f"[Scanned image of page {p}]"
+        parts.append(types.Part.from_text(text=label))
+        parts.append(types.Part.from_bytes(data=img, mime_type="image/jpeg" if img[:2] == b"\xff\xd8" else "image/png"))
     if inp.snip_png:
         parts.append(types.Part.from_bytes(data=inp.snip_png, mime_type="image/png"))
     parts.append(types.Part.from_text(text=visible_prompt(inp)))
@@ -325,7 +344,7 @@ def stream_answer(inp: AskInput, model: str | None = None) -> Iterator[str]:
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt(inp),
                 temperature=inp.temp,
-                http_options=types.HttpOptions(timeout=ANSWER_TIMEOUT_MS),
+                http_options=types.HttpOptions(timeout=SUMMARY_TIMEOUT_MS if inp.mode in LONG_MODES else ANSWER_TIMEOUT_MS),
             ),
         )
         for chunk in stream:

@@ -58,6 +58,19 @@ def formula_pages(path: Path) -> list[int]:
         return [i + 1 for i, page in enumerate(doc) if has_formulas(page)]
 
 
+def page_pictures(path: Path, first: int, last: int, limit: int = 30) -> list[tuple[int, bytes]]:
+    """JPEG pictures of the pages in first..last whose text alone would lose something: their formulas, or
+    everything (scanned). For questions and answers, where an exponent or a fraction misread changes the answer."""
+    out: list[tuple[int, bytes]] = []
+    with pymupdf.open(path) as doc:
+        for p in range(max(1, first), min(len(doc), last) + 1):
+            page = doc[p - 1]
+            if len(out) < limit and has_formulas(page):
+                zoom = PICTURE_WIDTH / max(page.rect.width, 1)
+                out.append((p, page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpg", jpg_quality=80)))
+    return out
+
+
 def material(path: Path, pages: list[int]) -> tuple[list[tuple[int, str]], list[tuple[int, bytes]]]:
     """Each page's text and a JPEG picture of it, for the AI."""
     texts: list[tuple[int, str]] = []
