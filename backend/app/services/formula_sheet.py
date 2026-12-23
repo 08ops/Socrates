@@ -17,7 +17,7 @@ import pymupdf
 from sqlmodel import Session, select
 
 from ..models import Book, Chapter, Formula, FormulaScan, Notebook, now
-from .pdf_service import MIN_TEXT_CHARS
+from .pdf_service import MIN_TEXT_CHARS, clean
 
 BATCH_PAGES = 20  # pages per request: about 30k tokens with their pictures
 PICTURE_WIDTH = 1000  # pixels; small indices and exponents stay readable
@@ -79,7 +79,7 @@ def material(path: Path, pages: list[int]) -> tuple[list[tuple[int, str]], list[
         for p in pages:
             page = doc[p - 1]
             zoom = PICTURE_WIDTH / max(page.rect.width, 1)
-            texts.append((p, page.get_text("text")))
+            texts.append((p, clean(page.get_text("text"))))
             pictures.append((p, page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpg", jpg_quality=80)))
     return texts, pictures
 

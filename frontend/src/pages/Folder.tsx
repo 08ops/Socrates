@@ -153,7 +153,7 @@ export default function FolderPage({ folderId }: { folderId: number }) {
               Add books
             </button>
             <button className="btn" onClick={upload.pick} disabled={upload.uploading}>
-              {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Upload PDFs
+              {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add PDFs or slides
             </button>
             <button className="btn-icon" onClick={(e) => setMenu(e.currentTarget)} aria-label="Folder options" aria-haspopup="menu" title="Rename or delete">
               <MoreHorizontal size={17} />
@@ -302,7 +302,7 @@ function EmptyFolder({ uploading, canAdd, onAdd, onUpload }: { uploading: boolea
           </button>
         )}
         <button className={canAdd ? 'btn' : 'btn-primary'} onClick={onUpload} disabled={uploading}>
-          {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Upload PDFs
+          {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add PDFs or slides
         </button>
       </div>
     </div>

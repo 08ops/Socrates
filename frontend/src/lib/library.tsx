@@ -3,6 +3,7 @@ import { FolderNameDialog } from '../components/FolderDialogs'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Folder, type LibrarySearch } from './api'
 import { openBook } from './route'
+import { isSlides, SLIDE_EXTS } from './slides'
 
 /** Hooks and helpers shared by the library, folder and reader pages. */
 
@@ -43,8 +44,11 @@ export function useLibrarySearch(q: string, folderId: number | null) {
   return { result: words ? (result?.data ?? null) : null, busy: words ? busy : false }
 }
 
+const ACCEPT = ['application/pdf', '.pdf', ...SLIDE_EXTS].join(',')
+const canAdd = (name: string) => name.toLowerCase().endsWith('.pdf') || isSlides(name)
+
 /**
- * Adding PDFs by picking them or dropping them anywhere on the page, optionally straight into a folder.
+ * Adding PDFs or slides by picking them or dropping them anywhere on the page, optionally straight into a folder.
  * One book opens straight away; several are added and the page refreshes.
  */
 export function useBookUpload(folderId: number | null, onAdded: (books: Book[]) => void) {
@@ -57,8 +61,8 @@ export function useBookUpload(folderId: number | null, onAdded: (books: Book[]) 
   const upload = async (list: FileList | null) => {
     const files = Array.from(list ?? [])
     if (!files.length) return
-    const pdfs = files.filter((f) => f.name.toLowerCase().endsWith('.pdf'))
-    if (pdfs.length < files.length) toast(pdfs.length ? 'Only the PDF files were added.' : 'Socrates reads PDF files. Pick a .pdf.', 'error')
+    const pdfs = files.filter((f) => canAdd(f.name))
+    if (pdfs.length < files.length) toast(pdfs.length ? 'Only the PDFs and slides were added.' : 'Socrates reads PDFs and PowerPoint slides.', 'error')
     if (!pdfs.length) return
     setUploading(true)
     const added: Book[] = []
@@ -106,7 +110,7 @@ export function useBookUpload(folderId: number | null, onAdded: (books: Book[]) 
   }
 
   const fileInput = (
-    <input ref={input} type="file" accept="application/pdf,.pdf" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
+    <input ref={input} type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => upload(e.target.files)} />
   )
   return { uploading, dragging, pick: () => input.current?.click(), dropProps, fileInput }
 }

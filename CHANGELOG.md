@@ -3,6 +3,15 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- PowerPoint slides can be added like a PDF (.pptx, .ppsx, .pptm, and .ppt or .odp where PowerPoint or
+  LibreOffice is installed). Everything works on them: the Socrates panel, `/summarize`, `/answers`,
+  `/formulas`, highlights, notes, search and study sets. If PowerPoint is on the computer the slides look
+  exactly as they do there; without it, Socrates draws their text, pictures and tables itself (charts and
+  SmartArt are left out). The slide titles become the contents, under the deck's sections if it has them.
+- Wide covers, like slides, are shown whole instead of cropped.
+
 ## 1.4.0 (23 December 2026)
 
 - A new look. Titles are set in Newsreader and everything else in Instrument Sans, both built into the app so

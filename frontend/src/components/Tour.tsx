@@ -182,7 +182,7 @@ function Body({ step, settings, onSettings, onLeave }: { step: TourStep; setting
       return (
         <Points>
           <Point icon={<FileUp size={15} />} title="Add a book">
-            Drag PDFs into the window, or use Add a book. Each one is copied into your library on this computer.
+            Drag PDFs or PowerPoint slides into the window, or use Add a book. Each one is copied into your library on this computer.
           </Point>
           <Point icon={<Folder size={15} />} title="Folders">
             Keep one course's books together, with shared notes, combined progress and one study page.

@@ -8,7 +8,12 @@ from pathlib import Path
 import pymupdf
 
 # Text shorter than this on a page means "probably a scanned image".
-MIN_TEXT_CHARS = 25
+MIN_TEXT_CHARS = 25
+
+
+def clean(text: str) -> str:
+    """Page text as words: no-break spaces (which some fonts give for every space) become plain ones."""
+    return text.replace("\xa0", " ")
 
 
 @dataclass
@@ -85,7 +90,7 @@ def page_text(path: Path, page: int) -> str:
     with pymupdf.open(path) as doc:
         if page < 1 or page > doc.page_count:
             return ""
-        return doc[page - 1].get_text("text")
+        return clean(doc[page - 1].get_text("text"))
 
 
 def range_text(path: Path, start: int, end: int) -> list[tuple[int, str]]:
@@ -95,7 +100,7 @@ def range_text(path: Path, start: int, end: int) -> list[tuple[int, str]]:
         start = max(1, start)
         end = min(doc.page_count, end)
         for p in range(start, end + 1):
-            out.append((p, doc[p - 1].get_text("text")))
+            out.append((p, clean(doc[p - 1].get_text("text"))))
     return out
 
 

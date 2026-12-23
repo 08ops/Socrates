@@ -1,6 +1,6 @@
 import { FileUp } from 'lucide-react'
 
-/** Shown while PDFs are dragged over a page (see useBookUpload). */
+/** Shown while PDFs or slides are dragged over a page (see useBookUpload). */
 export function DropOverlay({ where }: { where: string }) {
   return (
     <div className="pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-accent bg-accent-soft/85 backdrop-blur-sm">

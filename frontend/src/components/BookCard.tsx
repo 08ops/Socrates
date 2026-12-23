@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Book, BookProgress, Folder } from '../lib/api'
 import { BOOK_DRAG, position, type MoveTarget } from '../lib/library'
 import { openBook } from '../lib/route'
+import { lengthLabel } from '../lib/slides'
 import Menu, { MenuItem, MenuLabel, MenuSep } from './Menu'
 import { Ribbon } from './Section'
 
@@ -14,9 +15,10 @@ function coverColor(title: string) {
   return COVER_COLORS[h % COVER_COLORS.length]
 }
 
-/** A thumbnail of the first page, or a coloured cover with the title if there isn't one. */
+/** A thumbnail of the first page, or a coloured cover with the title if there isn't one. A wide page (slides) is fitted, not cropped. */
 export function Cover({ book, className = '' }: { book: Pick<Book, 'id' | 'title'>; className?: string }) {
   const [failed, setFailed] = useState(false)
+  const [wide, setWide] = useState(false)
   if (failed)
     return (
       <div className={`flex flex-col justify-between p-4 text-white ${className}`} style={{ background: coverColor(book.title) }}>
@@ -30,7 +32,8 @@ export function Cover({ book, className = '' }: { book: Pick<Book, 'id' | 'title
       loading="lazy"
       draggable={false}
       onError={() => setFailed(true)}
-      className={`bg-white object-cover object-top ${className}`}
+      onLoad={(e) => setWide(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
+      className={`bg-white ${wide ? 'object-contain' : 'object-cover object-top'} ${className}`}
     />
   )
 }
@@ -77,7 +80,7 @@ export function BookCard({
           {b.title}
         </div>
         <div className="mt-0.5 text-xs text-muted">
-          {b.last_page > 1 ? `Page ${b.last_page} of ${b.page_count}` : `${b.page_count} pages`}
+          {lengthLabel(b)}
           {pct > 0 && ` · ${pct}%`}
           {!b.has_text && ' · scanned'}
           {p && p.due > 0 && <span className="font-semibold text-ribbon"> · {p.due} due</span>}

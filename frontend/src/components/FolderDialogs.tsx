@@ -1,6 +1,7 @@
 import { Check, Folder as FolderIcon, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Book, type Folder } from '../lib/api'
+import { isSlides } from '../lib/slides'
 import { Cover } from './BookCard'
 import Modal from './Modal'
 
@@ -129,7 +130,7 @@ export function AddBooksDialog({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-serif text-[0.9375rem]">{b.title}</span>
                     <span className="flex items-center gap-1 text-xs text-muted">
-                      {b.page_count} pages
+                      {b.page_count} {isSlides(b.original_name) ? 'slides' : 'pages'}
                       {b.folder_id && names.has(b.folder_id) && (
                         <>
                           {' · '}

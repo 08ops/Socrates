@@ -10,6 +10,7 @@ import { DropOverlay } from '../components/Upload'
 import { api, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
 import { openConnect } from '../lib/connect'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
+import { isSlides, lengthLabel } from '../lib/slides'
 import { openBook, openFolder, openStudy } from '../lib/route'
 
 export default function Library({ settings }: { settings: Settings | null }) {
@@ -258,7 +259,7 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
         )}
         <div className="mt-3 text-sm text-muted">
           {[
-            started ? `Page ${book.last_page} of ${book.page_count}` : `${book.page_count} pages`,
+            lengthLabel(book),
             p && p.pages_read > 0 ? `${p.percent}% read` : '',
             p && p.minutes > 0 ? `${formatMinutes(p.minutes)} so far` : '',
             p?.quiz_average != null ? `quiz average ${p.quiz_average}%` : '',
@@ -273,7 +274,7 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
         )}
         <div className="mt-6 flex flex-wrap gap-2">
           <button className="btn-primary" onClick={() => openBook(book.id)}>
-            {started ? `Continue on page ${book.last_page}` : 'Open the book'}
+            {started ? `Continue on ${isSlides(book.original_name) ? 'slide' : 'page'} ${book.last_page}` : 'Open the book'}
           </button>
           {p && p.due > 0 && (
             <button className="btn" onClick={() => openStudy({ kind: 'book', id: book.id })}>
@@ -296,7 +297,7 @@ function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void
         className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-ink/15 px-6 py-16 transition hover:border-accent hover:bg-surface"
       >
         {uploading ? <Loader2 className="animate-spin text-accent" size={28} /> : <FileUp className="text-accent" size={28} />}
-        <span className="text-base font-medium">{uploading ? 'Adding…' : 'Drop PDFs here, or click to choose'}</span>
+        <span className="text-base font-medium">{uploading ? 'Adding…' : 'Drop PDFs or slides here, or click to choose'}</span>
       </button>
     </div>
   )

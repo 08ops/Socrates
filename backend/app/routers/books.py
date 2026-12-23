@@ -5,13 +5,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Card, Chapter, ChatMessage, Folder, Formula, FormulaScan, Highlight, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
-from ..services import pdf_service, search_service, transport
+from ..services import pdf_service, search_service, slides, transport
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -34,21 +35,33 @@ def list_books(session: Session = Depends(get_session)) -> list[Book]:
 
 @router.post("")
 async def upload_book(file: UploadFile = File(...), folder_id: int | None = Form(None), session: Session = Depends(get_session)) -> Book:
+    """A PDF, or slides (PowerPoint and the like), which are kept as a PDF made from them."""
     name = file.filename or "book.pdf"
-    if not name.lower().endswith(".pdf"):
-        raise HTTPException(400, "Please upload a PDF file.")
+    is_slides = slides.is_slides(name)
+    if not (name.lower().endswith(".pdf") or is_slides):
+        raise HTTPException(400, "Please add a PDF or PowerPoint slides.")
     if folder_id is not None and not session.get(Folder, folder_id):
         raise HTTPException(404, "Folder not found")
     stored = f"{uuid.uuid4().hex}.pdf"
     dest = BOOKS_DIR / stored
-    with dest.open("wb") as out:
+    received = dest.with_suffix(Path(name).suffix.lower()) if is_slides else dest
+    with received.open("wb") as out:
         while chunk := await file.read(1024 * 1024):
             out.write(chunk)
+    if is_slides:
+        try:  # PowerPoint can take a few seconds to start: off the event loop
+            await run_in_threadpool(_slides_to_pdf, received, dest)
+        except Exception as exc:  # noqa: BLE001
+            dest.unlink(missing_ok=True)
+            msg = str(exc) if isinstance(exc, slides.SlidesError) else "Those slides could not be opened."
+            raise HTTPException(400, msg) from exc
+        finally:
+            received.unlink(missing_ok=True)
     try:
         meta = pdf_service.read_meta(dest, name)
     except Exception as exc:  # noqa: BLE001
         dest.unlink(missing_ok=True)
-        msg = str(exc) if isinstance(exc, ValueError) else "That file could not be opened as a PDF."
+        msg = str(exc) if isinstance(exc, ValueError) else "Those slides could not be opened." if is_slides else "That file could not be opened as a PDF."
         raise HTTPException(400, msg) from exc
 
     book = Book(title=meta.title, filename=stored, original_name=name, page_count=meta.page_count, has_text=meta.has_text, folder_id=folder_id)
@@ -64,6 +77,11 @@ async def upload_book(file: UploadFile = File(...), folder_id: int | None = Form
     except Exception:  # noqa: BLE001 - search is built again on first use
         pass
     return book
+
+
+def _slides_to_pdf(src: Path, dest: Path) -> None:
+    slides.to_pdf(src, dest)
+    slides.contents(src, dest)
 
 
 @router.get("/{book_id}")

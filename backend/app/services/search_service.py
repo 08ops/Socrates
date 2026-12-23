@@ -11,6 +11,8 @@ from pathlib import Path
 import pymupdf
 from sqlalchemy import Engine, bindparam, text
 
+from . import pdf_service
+
 # Common words that would match almost every page.
 STOPWORDS = set(
     """a an and are as at be been but by can could did do does for from had has have how i if in into is it its
@@ -33,7 +35,7 @@ def index_book(engine: Engine, book_id: int, path: Path) -> int:
     rows = []
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc):
-            body = page.get_text("text").strip()
+            body = pdf_service.clean(page.get_text("text")).strip()
             if body:
                 rows.append({"b": book_id, "p": i + 1, "t": body})
     with engine.begin() as conn:
