@@ -145,7 +145,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
                 {progress && (
                   <section className="mt-16">
                     <SectionHead title="Reading activity" />
-                    <ReadingChart days={progress.days} />
+                    <ReadingChart days={progress.days} year={progress.year} />
                   </section>
                 )}
               </>

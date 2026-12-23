@@ -17,6 +17,14 @@ export const PAGE_STYLES: { id: PageStyle; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+/** How reading activity is shown on the library and folder pages. */
+export type ActivityView = 'chart' | 'calendar' | 'table'
+export const ACTIVITY_VIEWS: { id: ActivityView; label: string }[] = [
+  { id: 'chart', label: 'Chart' },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'table', label: 'Table' },
+]
+
 const KEYS = {
   zoom: 'socrates-zoom',
   outline: 'socrates-outline',
@@ -26,6 +34,7 @@ const KEYS = {
   highlightColor: 'socrates-highlight-color',
   notesTarget: 'socrates-notes-target',
   summaryStyle: 'socrates-summary-style',
+  activityView: 'socrates-activity-view',
 }
 
 function get(key: string): string | null {
@@ -80,6 +89,12 @@ export const reading = {
     return s === 'detailed' || s === 'keypoints' ? s : 'brief'
   },
   setSummaryStyle: (s: SummaryStyle) => set(KEYS.summaryStyle, s),
+
+  activityView: (): ActivityView => {
+    const v = get(KEYS.activityView)
+    return ACTIVITY_VIEWS.some((x) => x.id === v) ? (v as ActivityView) : 'chart'
+  },
+  setActivityView: (v: ActivityView) => set(KEYS.activityView, v),
 
   /** Back to how Socrates started out. */
   reset: () => {

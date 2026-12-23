@@ -23,6 +23,9 @@ What changed in each version of Socrates. Downloads are on the
   book's order and numbering, with the working and the final answer in bold. Pages with formulas or scans are
   read from a picture of the page too, so exponents and fractions aren't misread. Select a passage first to
   answer just the questions in it.
+- Reading activity can be shown as a calendar of the last year, a square a day with darker squares for longer
+  reading, as well as the bar chart and the table. Pick one in **Settings › Reading › Reading activity** or with
+  the tabs above it; the choice is remembered.
 
 ## 1.3.1 (12 December 2026)
 

@@ -40,5 +40,15 @@ def test_progress_dashboard(client, sample_pdf):
     assert p["streak"] == 3 and p["today"]["reviews"] == 1
     assert p["days"][-2]["minutes"] == 10 and p["days"][-1]["day"] == t.isoformat()
 
+    # The calendar: a year of days, a column a week, ending today, with older days than the chart shows.
+    with Session(engine) as s:
+        s.add(ReadingDay(book_id=bid, day=(t - timedelta(days=200)).isoformat(), seconds=1800, pages="[5, 6]"))
+        s.add(ReviewLog(book_id=bid, card_id=1, grade=2, at=time.time() - 300 * 86400))
+        s.commit()
+    year = client.get("/api/progress").json()["year"]
+    assert len(year) == pr.YEAR_DAYS == 53 * 7 and year[-1]["day"] == t.isoformat()
+    assert year[-1 - 200] == {"day": (t - timedelta(days=200)).isoformat(), "minutes": 30, "reviews": 0, "pages": 2}
+    assert year[-1 - 300]["reviews"] == 1 and year[-2]["minutes"] == 10
+
     client.delete(f"/api/books/{bid}")
     assert all(b["id"] != bid for b in client.get("/api/progress").json()["books"])

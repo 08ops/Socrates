@@ -366,7 +366,8 @@ export interface Progress {
   streak: number
   today: { minutes: number; reviews: number }
   week: { minutes: number; reviews: number; pages: number }
-  days: ProgressDay[]
+  days: ProgressDay[] // the last 14, for the chart and the table
+  year: ProgressDay[] // the last 53 weeks, for the calendar
   due: number
   totals: GroupTotals
   books: BookProgress[]

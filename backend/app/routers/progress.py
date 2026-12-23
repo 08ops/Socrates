@@ -21,6 +21,7 @@ router = APIRouter(tags=["progress"])
 MAX_HEARTBEAT = 60  # seconds one report can add (the reader reports every 30 s)
 STREAK_SECONDS = 60  # a day counts toward the streak after a minute of reading (or any review)
 CHART_DAYS = 14
+YEAR_DAYS = 371  # 53 weeks: the calendar of the last year, a column a week
 
 
 def today() -> date:
@@ -115,7 +116,7 @@ def progress(folder_id: int | None = None, session: Session = Depends(get_sessio
     ids = [b.id for b in books]
 
     reading = session.exec(select(ReadingDay).where(ReadingDay.book_id.in_(ids))).all()  # type: ignore[union-attr]
-    since = datetime.combine(t - timedelta(days=366), datetime.min.time()).timestamp()
+    since = datetime.combine(t - timedelta(days=YEAR_DAYS), datetime.min.time()).timestamp()
     reviews = session.exec(select(ReviewLog).where(ReviewLog.at >= since, ReviewLog.book_id.in_(ids))).all()  # type: ignore[union-attr]
 
     seconds_by_day: dict[str, int] = {}
@@ -137,6 +138,9 @@ def progress(folder_id: int | None = None, session: Session = Depends(get_sessio
         streak += 1
         d -= timedelta(days=1)
 
+    def day(x: str) -> dict:
+        return {"day": x, "minutes": round(seconds_by_day.get(x, 0) / 60, 1), "reviews": reviews_by_day.get(x, 0), "pages": pages_by_day.get(x, 0)}
+
     stats = book_stats(session, books, week)
     total = totals(books, stats)
     return {
@@ -147,10 +151,8 @@ def progress(folder_id: int | None = None, session: Session = Depends(get_sessio
             "reviews": sum(reviews_by_day.get(x, 0) for x in week),
             "pages": sum(pages_by_day.get(x, 0) for x in week),
         },
-        "days": [
-            {"day": x, "minutes": round(seconds_by_day.get(x, 0) / 60, 1), "reviews": reviews_by_day.get(x, 0), "pages": pages_by_day.get(x, 0)}
-            for x in days
-        ],
+        "days": [day(x) for x in days],
+        "year": [day((t - timedelta(days=i)).isoformat()) for i in range(YEAR_DAYS - 1, -1, -1)],
         "due": total["due"],
         "totals": total,
         "books": [stats[b.id] for b in books],

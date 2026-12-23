@@ -39,7 +39,7 @@ import {
   type Theme,
 } from '../lib/appearance'
 import { HIGHLIGHT_COLORS } from '../lib/highlights'
-import { PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
+import { ACTIVITY_VIEWS, PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
 import { openDoc } from '../lib/docs'
 import { openTour } from '../lib/tour'
@@ -344,6 +344,7 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
   const [width, setWidth] = useState(reading.panelWidth)
   const [color, setColor] = useState(reading.highlightColor)
   const [notes, setNotes] = useState(reading.notesTarget)
+  const [activity, setActivity] = useState(reading.activityView)
 
   return (
     <>
@@ -448,6 +449,17 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
               onChange={(t) => {
                 setNotes(t)
                 reading.setNotesTarget(t)
+              }}
+            />
+          </Row>
+          <Row label="Reading activity">
+            <Segmented
+              label="Reading activity"
+              value={activity}
+              options={ACTIVITY_VIEWS}
+              onChange={(v) => {
+                setActivity(v)
+                reading.setActivityView(v)
               }}
             />
           </Row>
