@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.4.0 (23 December 2026)
 
 - A new look. Titles are set in Newsreader and everything else in Instrument Sans, both built into the app so
   they work offline. **Settings › Text** offers them for answers and notes, along with Segoe UI.
