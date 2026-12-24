@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.5.0 (24 December 2026)
 
 - PowerPoint slides can be added like a PDF (.pptx, .ppsx, .pptm, and .ppt or .odp where PowerPoint or
   LibreOffice is installed). Everything works on them: the Socrates panel, `/summarize`, `/answers`,
