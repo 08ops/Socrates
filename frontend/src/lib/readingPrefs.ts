@@ -18,11 +18,10 @@ export const PAGE_STYLES: { id: PageStyle; label: string }[] = [
 ]
 
 /** How reading activity is shown on the library and folder pages. */
-export type ActivityView = 'chart' | 'calendar' | 'table'
+export type ActivityView = 'chart' | 'calendar'
 export const ACTIVITY_VIEWS: { id: ActivityView; label: string }[] = [
   { id: 'chart', label: 'Chart' },
   { id: 'calendar', label: 'Calendar' },
-  { id: 'table', label: 'Table' },
 ]
 
 const KEYS = {

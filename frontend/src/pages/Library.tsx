@@ -4,7 +4,7 @@ import { AddTile, BookCard, Cover, CoverFan } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import { Almanac, ReadingChart } from '../components/ProgressDashboard'
-import { InHeader, Ribbon, SectionHead } from '../components/Section'
+import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
@@ -212,7 +212,7 @@ function FolderCard({ folder: f, titles, onDropBook }: { folder: Folder; titles:
   )
 }
 
-/** The book last opened: its cover with the ribbon in it, its title, how far along it is and the way back in. */
+/** The book last opened: its cover, its title, the chapter, how far along it is and the way back in. */
 function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?: Folder }) {
   const pct = position(book)
   const started = book.last_page > 1
@@ -231,7 +231,6 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
         className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5"
         aria-label={`Open ${book.title}`}
       >
-        {started && <Ribbon className="absolute top-full left-[22%] h-7 w-3 -translate-y-2 drop-shadow-sm" />}
         <span className="relative block overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_8px_24px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
           <Cover book={book} className="aspect-[3/4] w-full" />
           <span className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/25 to-transparent" />

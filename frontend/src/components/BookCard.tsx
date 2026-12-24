@@ -5,7 +5,6 @@ import { BOOK_DRAG, position, type MoveTarget } from '../lib/library'
 import { openBook } from '../lib/route'
 import { lengthLabel } from '../lib/slides'
 import Menu, { MenuItem, MenuLabel, MenuSep } from './Menu'
-import { Ribbon } from './Section'
 
 const COVER_COLORS = ['#2f4b7c', '#6b3f5c', '#3f6b4f', '#7c4f2f', '#3f5f6b', '#5c4f7c', '#6b5a2f', '#2f6b6b']
 
@@ -70,10 +69,14 @@ export function BookCard({
     >
       <button onClick={() => openBook(b.id)} className="block w-full text-left">
         <div className="relative transition duration-200 group-hover:-translate-y-1">
-          {b.last_page > 1 && <Ribbon className="absolute top-full left-[20%] h-6 w-2.5 -translate-y-2 drop-shadow-sm" />}
           <div className="relative overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.18),0_6px_16px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-[0_1px_2px_rgb(0_0_0/0.18),0_14px_28px_-8px_rgb(0_0_0/0.35)]">
             <Cover book={b} className="aspect-[3/4] w-full" />
             <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
+            {pct > 0 && (
+              <div className="absolute inset-x-0 bottom-0 h-1 bg-black/10">
+                <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
+              </div>
+            )}
           </div>
         </div>
         <div className="mt-4 line-clamp-2 font-serif text-[1.05rem] leading-snug" title={b.title}>

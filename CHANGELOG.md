@@ -3,6 +3,12 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- Books you've started show how far you've read as a bar along the bottom of the cover again, instead of a
+  ribbon bookmark.
+- Reading activity is shown as the chart or the calendar; the table is gone.
+
 ## 1.5.0 (24 December 2026)
 
 - PowerPoint slides can be added like a PDF (.pptx, .ppsx, .pptm, and .ppt or .odp where PowerPoint or

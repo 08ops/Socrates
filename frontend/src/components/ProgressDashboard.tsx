@@ -77,7 +77,7 @@ export function Stat({ label, value, unit, sub, mark }: { label: string; value: 
   )
 }
 
-/** Reading per day, as the student chose in Settings > Reading (or here): bars, a year's calendar, or a table. */
+/** Reading per day, as the student chose in Settings > Reading (or here): bars or a year's calendar. */
 export function ReadingChart({ days, year }: { days: ProgressDay[]; year: ProgressDay[] }) {
   const [view, setView] = useState<ActivityView>(reading.activityView)
   const pick = (v: ActivityView) => {
@@ -97,34 +97,7 @@ export function ReadingChart({ days, year }: { days: ProgressDay[]; year: Progre
           ))}
         </div>
       </div>
-      {view === 'calendar' ? <ReadingCalendar year={year} /> : view === 'table' ? <ReadingTable days={days} /> : <ReadingBars days={days} />}
-    </div>
-  )
-}
-
-function ReadingTable({ days }: { days: ProgressDay[] }) {
-  return (
-    <div className="max-h-72 overflow-y-auto">
-      <table className="w-full text-sm">
-        <thead className="text-left text-xs text-muted">
-          <tr>
-            <th className="py-1 font-medium">Day</th>
-            <th className="py-1 text-right font-medium">Minutes</th>
-            <th className="py-1 text-right font-medium">Pages</th>
-            <th className="py-1 text-right font-medium">Cards reviewed</th>
-          </tr>
-        </thead>
-        <tbody className="tabular-nums">
-          {[...days].reverse().map((d) => (
-            <tr key={d.day} className="border-t border-line">
-              <td className="py-1">{fmtDay(d.day, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
-              <td className="py-1 text-right">{Math.round(d.minutes)}</td>
-              <td className="py-1 text-right">{d.pages}</td>
-              <td className="py-1 text-right">{d.reviews}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {view === 'calendar' ? <ReadingCalendar year={year} /> : <ReadingBars days={days} />}
     </div>
   )
 }

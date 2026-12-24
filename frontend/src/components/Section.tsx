@@ -19,12 +19,3 @@ export function InHeader({ children }: { children: ReactNode }) {
   const slot = useContext(HeaderSlot)
   return slot ? createPortal(children, slot) : null
 }
-
-/** The bookmark ribbon of the logo, in the ribbon red. */
-export function Ribbon({ className = '' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 10 28" preserveAspectRatio="none" className={className} aria-hidden>
-      <path d="M0 0H10V28L5 23L0 28Z" fill="var(--ribbon)" />
-    </svg>
-  )
-}
