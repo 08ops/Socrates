@@ -96,7 +96,7 @@ def key(latex: str) -> str:
 
 
 # --------------------------------------------------------------------------- the note
-def _top_chapters(session: Session, book_id: int) -> list[Chapter]:
+def top_chapters(session: Session, book_id: int) -> list[Chapter]:
     chapters = list(session.exec(select(Chapter).where(Chapter.book_id == book_id, Chapter.manual == False)))  # noqa: E712
     if not chapters:
         return []
@@ -128,28 +128,34 @@ def sheet_markdown(formulas: list[Formula], chapters: list[Chapter]) -> str:
     return "\n\n".join(out) + ("\n" if out else "")
 
 
-def _hash(text: str) -> str:
+def content_hash(text: str) -> str:
     """Ignores whitespace, so a note the editor re-saved without changing counts as unchanged."""
     return hashlib.sha256(re.sub(r"\s+", "", text).encode()).hexdigest()
 
 
-def write_note(session: Session, book: Book, scan: FormulaScan) -> Notebook | None:
-    """Put the sheet in its note. A note the student has changed (or deleted) is left alone and a new one made."""
-    formulas = list(session.exec(select(Formula).where(Formula.book_id == book.id)))
-    if not formulas:
-        return None
-    content = sheet_markdown(formulas, _top_chapters(session, book.id))
-    note = session.get(Notebook, scan.note_id) if scan.note_id else None
-    if note is None or note.book_id != book.id or _hash(note.content) != scan.note_hash:
-        note = Notebook(book_id=book.id, title=SHEET_TITLE)
+def keep_note(session: Session, book_id: int, title: str, content: str, record) -> Notebook:
+    """Write `content` into the note `record` (with note_id, note_hash, updated_at) made earlier.
+
+    A note the student has changed (or deleted) since is left alone, and a new one made."""
+    note = session.get(Notebook, record.note_id) if record.note_id else None
+    if note is None or note.book_id != book_id or content_hash(note.content) != record.note_hash:
+        note = Notebook(book_id=book_id, title=title)
     if note.content != content:
         note.content = content
         note.updated_at = now()
     session.add(note)
     session.flush()
-    scan.note_id, scan.note_hash, scan.updated_at = note.id, _hash(content), now()
-    session.add(scan)
+    record.note_id, record.note_hash, record.updated_at = note.id, content_hash(content), now()
+    session.add(record)
     return note
+
+
+def write_note(session: Session, book: Book, scan: FormulaScan) -> Notebook | None:
+    """Put the sheet in its note."""
+    formulas = list(session.exec(select(Formula).where(Formula.book_id == book.id)))
+    if not formulas:
+        return None
+    return keep_note(session, book.id, SHEET_TITLE, sheet_markdown(formulas, top_chapters(session, book.id)), scan)
 
 
 def done_pages(scan: FormulaScan) -> set[int]:

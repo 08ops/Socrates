@@ -14,7 +14,7 @@ from .. import config
 
 # Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
 ANSWER_TIMEOUT_MS = 60_000
-LONG_MODES = {"answers"}  # a long reply, after a long think: given the summary's time
+LONG_MODES = {"answers", "highlights"}  # a long reply, after a long think: given the summary's time
 SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).

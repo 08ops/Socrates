@@ -1,4 +1,4 @@
-import { NotebookPen } from 'lucide-react'
+import { NotebookPen, ScrollText } from 'lucide-react'
 import { useState } from 'react'
 import type { Highlight, HighlightColor } from '../lib/api'
 import { dragToNotes } from '../lib/drag'
@@ -10,11 +10,14 @@ export default function HighlightList({
   bookTitle,
   onJump,
   onAddToNotes,
+  onSummary,
 }: {
   highlights: Highlight[]
   bookTitle: string
   onJump: (h: Highlight) => void
   onAddToNotes: (hs: Highlight[]) => void
+  /** Write all the book's highlights up as a summary note. */
+  onSummary?: () => void
 }) {
   const [color, setColor] = useState<HighlightColor | null>(null)
   const shown = color ? highlights.filter((h) => h.color === color) : highlights
@@ -45,6 +48,11 @@ export default function HighlightList({
         <button className="btn-icon ml-auto h-7 w-7" onClick={() => onAddToNotes(shown)} title="Add these highlights to your notes">
           <NotebookPen size={14} />
         </button>
+        {onSummary && (
+          <button className="btn-icon h-7 w-7" onClick={onSummary} title="Summarize all highlights into a note">
+            <ScrollText size={14} />
+          </button>
+        )}
       </div>
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-4">
         {shown.map((h) => (

@@ -178,6 +178,16 @@ class Formula(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class HighlightRecap(SQLModel, table=True):
+    """A book's highlights summary: what the AI wrote for each group of highlights, and the note they make."""
+
+    book_id: int = Field(primary_key=True, foreign_key="book.id")
+    parts: str = "{}"  # JSON {key of a group of highlights (what they say): the Markdown written for them}
+    note_id: Optional[int] = None
+    note_hash: str = ""  # of the summary as last written, to tell whether the student has changed the note since
+    updated_at: datetime = Field(default_factory=now)
+
+
 class FormulaScan(SQLModel, table=True):
     """How far making a book's formula sheet got, and the note it was written into."""
 

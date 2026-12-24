@@ -105,6 +105,7 @@ export default function NoteEditor({
   compact,
   autoFocus,
   onFormulaSheet,
+  onHighlightSummary,
 }: {
   ref?: Ref<NoteEditorHandle>
   note: Note | null
@@ -120,6 +121,8 @@ export default function NoteEditor({
   autoFocus?: boolean
   /** Adds "Formula sheet" to the templates menu (in the reader). */
   onFormulaSheet?: () => void
+  /** Adds "Highlights summary" to the templates menu (in the reader). */
+  onHighlightSummary?: () => void
 }) {
   const toast = useToast()
   const [title, setTitle] = useState(note?.title ?? '')
@@ -418,6 +421,18 @@ export default function NoteEditor({
                   >
                     <span className="block text-sm">Formula sheet</span>
                     <span className="block text-xs text-muted">Every formula in this book, by chapter</span>
+                  </button>
+                )}
+                {onHighlightSummary && (
+                  <button
+                    className={`block w-full px-3 py-1.5 text-left hover:bg-sunken ${onFormulaSheet ? '' : 'border-t border-line'}`}
+                    onClick={() => {
+                      setTemplatesOpen(false)
+                      onHighlightSummary()
+                    }}
+                  >
+                    <span className="block text-sm">Highlights summary</span>
+                    <span className="block text-xs text-muted">Your highlights in this book, written up by chapter</span>
                   </button>
                 )}
               </div>

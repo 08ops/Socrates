@@ -3,6 +3,16 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- Highlights summary: the AI writes your highlights in a book up into a note, chapter by chapter, joining them
+  into paragraphs and lists in their own wording, with the page of each point. It uses only what you
+  highlighted (and your notes on highlights), with a little of the text around each for sense. Start it from
+  the button at the top of the **Highlights** tab, with `/highlights` in the Socrates panel, or from the
+  templates menu in Notes. Highlight more later and run it again: only the chapters you've changed are
+  rewritten. If the AI's free limit runs out partway, **Carry on** picks up where it stopped, and a summary
+  you've edited is never written over. Groq and local Qwen can write it when Gemini can't.
+
 ## 1.5.1 (24 December 2026)
 
 - Books you've started show how far you've read as a bar along the bottom of the cover again, instead of a

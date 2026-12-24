@@ -107,6 +107,14 @@ export interface NoteSummary {
 }
 
 /** A book's formula sheet so far. */
+export interface HighlightSummaryState {
+  highlights: number
+  parts: number // groups of highlights written up together (a chapter, or a piece of a long one)
+  written: number // of those, already written
+  note_id: number | null
+  running: boolean
+}
+
 export interface FormulaState {
   count: number
   note_id: number | null
@@ -479,6 +487,7 @@ export const api = {
   },
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
   formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
+  highlightSummaryState: (bookId: number) => request<HighlightSummaryState>(`/api/books/${bookId}/highlights/summary`),
   createNote: (body: Partial<NotePlace> & { title?: string; content?: string }) => request<Note>('/api/notebooks', json('POST', body)),
   /** content is Markdown. */
   saveNote: (id: number, body: { title?: string; content?: string }) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', body)),
