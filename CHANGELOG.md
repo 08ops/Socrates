@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.5.1 (24 December 2026)
 
 - Books you've started show how far you've read as a bar along the bottom of the cover again, instead of a
   ribbon bookmark.
