@@ -24,6 +24,9 @@ export const ACTIVITY_VIEWS: { id: ActivityView; label: string }[] = [
   { id: 'calendar', label: 'Calendar' },
 ]
 
+/** How a folder lists its books: in reading order, or most recently opened first. */
+export type FolderView = 'order' | 'recent'
+
 const KEYS = {
   zoom: 'socrates-zoom',
   outline: 'socrates-outline',
@@ -34,6 +37,7 @@ const KEYS = {
   notesTarget: 'socrates-notes-target',
   summaryStyle: 'socrates-summary-style',
   activityView: 'socrates-activity-view',
+  folderView: 'socrates-folder-view',
 }
 
 function get(key: string): string | null {
@@ -94,6 +98,9 @@ export const reading = {
     return ACTIVITY_VIEWS.some((x) => x.id === v) ? (v as ActivityView) : 'chart'
   },
   setActivityView: (v: ActivityView) => set(KEYS.activityView, v),
+  /** A folder's books in reading order, or most recently opened first. */
+  folderView: (): FolderView => (get(KEYS.folderView) === 'recent' ? 'recent' : 'order'),
+  setFolderView: (v: FolderView) => set(KEYS.folderView, v),
 
   /** Back to how Socrates started out. */
   reset: () => {

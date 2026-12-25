@@ -1,16 +1,18 @@
-import { ArrowUpRight, Folder as FolderIcon, Library as LibraryIcon, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Folder as FolderIcon, Library as LibraryIcon, ListOrdered, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddTile, BookCard } from '../components/BookCard'
 import { AddBooksDialog, FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import Menu, { MenuItem, MenuSep } from '../components/Menu'
 import NotesBrowser from '../components/NotesBrowser'
+import ReadingOrderList from '../components/ReadingOrderList'
 import { GroupTiles, ReadingChart } from '../components/ProgressDashboard'
 import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
-import { api, type Book, type Folder, type NoteSummary, type Progress } from '../lib/api'
+import { api, type Book, type Folder, type NoteSummary, type Progress, type ReadingOrder } from '../lib/api'
 import { formatMinutes, plural, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
+import { reading, type FolderView } from '../lib/readingPrefs'
 import { openBook, openLibrary, openNotes, openStudy } from '../lib/route'
 
 type Tab = 'books' | 'notes'
@@ -30,6 +32,10 @@ export default function FolderPage({ folderId }: { folderId: number }) {
   const [adding, setAdding] = useState(false)
   const [notes, setNotes] = useState<NoteSummary[]>([])
   const [noteId, setNoteId] = useState<number | null>(null)
+  const [order, setOrder] = useState<ReadingOrder | null>(null)
+  const [arranging, setArranging] = useState(false)
+  const [view, setView] = useState<FolderView>(reading.folderView)
+  const tried = useRef<string | null>(null) // what was last arranged automatically, so a failure isn't retried on every load
   const search = useLibrarySearch(q, folderId)
 
   const load = useCallback(() => {
@@ -44,6 +50,10 @@ export default function FolderPage({ folderId }: { folderId: number }) {
       .notes({ folder_id: folderId })
       .then(setNotes)
       .catch(() => setNotes([]))
+    api
+      .readingOrder(folderId)
+      .then(setOrder)
+      .catch(() => setOrder(null))
   }, [folderId, toast])
   const countNotes = useCallback(() => {
     api
@@ -59,6 +69,40 @@ export default function FolderPage({ folderId }: { folderId: number }) {
       document.title = 'Socrates'
     }
   }, [folder])
+
+  const arrange = useCallback(async () => {
+    setArranging(true)
+    try {
+      setOrder(await api.arrangeFolder(folderId))
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setArranging(false)
+    }
+  }, [folderId, toast])
+
+  // Books put in since the last arranging (or never arranged): arrange them, unless the student set the order.
+  useEffect(() => {
+    if (!order?.stale || order.manual || arranging) return
+    const key = JSON.stringify([order.order, order.new])
+    if (tried.current === key) return
+    tried.current = key
+    arrange()
+  }, [order, arranging, arrange])
+
+  const moveInOrder = async (ids: number[]) => {
+    setOrder((o) => (o ? { ...o, order: ids } : o))
+    try {
+      setOrder(await api.setReadingOrder(folderId, ids))
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+
+  const showView = (v: FolderView) => {
+    setView(v)
+    reading.setFolderView(v)
+  }
 
   const showTab = (t: Tab) => {
     setTab(t)
@@ -211,12 +255,39 @@ export default function FolderPage({ folderId }: { folderId: number }) {
             <EmptyFolder uploading={upload.uploading} canAdd={allBooks.length > 0} onAdd={() => setAdding(true)} onUpload={upload.pick} />
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                {books.map((b) => (
-                  <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
-                ))}
-                <AddTile uploading={upload.uploading} onPick={upload.pick} />
-              </div>
+              {books.length > 1 && (
+                <div className="mb-6 flex flex-wrap items-center gap-2">
+                  <button className={`chip ${view === 'order' ? 'active' : ''}`} onClick={() => showView('order')}>
+                    Reading order
+                  </button>
+                  <button className={`chip ${view === 'recent' ? 'active' : ''}`} onClick={() => showView('recent')}>
+                    Recently opened
+                  </button>
+                  {view === 'order' && (
+                    <span className="ml-auto flex items-center gap-2 text-sm text-muted">
+                      {arranging ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" /> Arranging…
+                        </>
+                      ) : (
+                        <button className="btn" onClick={arrange} title={order?.provider ? `Arranged by ${order.provider}` : undefined}>
+                          <ListOrdered size={15} /> {order?.order ? 'Arrange again' : 'Arrange'}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+              {books.length > 1 && view === 'order' ? (
+                <ReadingOrderList books={books} order={order} current={latest && latest.last_page > 1 ? latest.id : null} busy={arranging} onMove={moveInOrder} />
+              ) : (
+                <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {books.map((b) => (
+                    <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
+                  ))}
+                  <AddTile uploading={upload.uploading} onPick={upload.pick} />
+                </div>
+              )}
               {progress && (
                 <section className="mt-16">
                   <SectionHead title="Reading activity" />

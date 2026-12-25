@@ -389,6 +389,17 @@ export interface Snip {
   page: number
 }
 
+/** The order to read a folder's books in: the AI's, from what each covers, or the student's own. */
+export interface ReadingOrder {
+  order: number[] | null // book ids, the one to read first first; null until arranged
+  why: Record<string, string> // book id → why it sits there
+  builds_on: Record<string, number[]> // book id → earlier books it uses
+  new: number[] // put in the folder since it was arranged (at the end of order)
+  stale: boolean // has new books, so it wants arranging again
+  manual: boolean // the student has moved books since
+  provider: string | null
+}
+
 /** A reading session on the weekly timetable (start in minutes after midnight; weekday 0 is Monday). */
 export interface PlanSession {
   id: number
@@ -520,6 +531,9 @@ export const api = {
   createFolder: (name: string) => request<Folder>('/api/folders', json('POST', { name })),
   renameFolder: (id: number, name: string) => request<Folder>(`/api/folders/${id}`, json('PATCH', { name })),
   deleteFolder: (id: number) => request<{ ok: boolean }>(`/api/folders/${id}`, { method: 'DELETE' }),
+  readingOrder: (folderId: number) => request<ReadingOrder>(`/api/folders/${folderId}/order`),
+  arrangeFolder: (folderId: number) => request<ReadingOrder>(`/api/folders/${folderId}/order`, { method: 'POST' }),
+  setReadingOrder: (folderId: number, ids: number[]) => request<ReadingOrder>(`/api/folders/${folderId}/order`, json('PUT', { book_ids: ids })),
   moveBook: (id: number, folderId: number | null) => request<Book>(`/api/books/${id}`, json('PATCH', { folder_id: folderId })),
   searchLibrary: (q: string, folderId?: number | null, signal?: AbortSignal) =>
     request<LibrarySearch>(`/api/search?q=${encodeURIComponent(q)}${folderId ? `&folder_id=${folderId}` : ''}`, { signal }),

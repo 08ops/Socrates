@@ -19,6 +19,18 @@ class Folder(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class ReadingOrder(SQLModel, table=True):
+    """The order to read a folder's books in, worked out by the AI from what each covers, or moved by the student."""
+
+    folder_id: int = Field(primary_key=True, foreign_key="folder.id")
+    book_ids: str = "[]"  # JSON list of book ids, the one to read first first
+    why: str = "{}"  # JSON {book id: one sentence on why it sits there}
+    builds_on: str = "{}"  # JSON {book id: [ids of earlier books it uses]}
+    manual: bool = False  # the student has moved books since the AI arranged them
+    provider: str = ""
+    updated_at: datetime = Field(default_factory=now)
+
+
 class Book(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str

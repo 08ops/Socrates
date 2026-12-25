@@ -16,6 +16,11 @@ What changed in each version of Socrates. Downloads are on the
   miss one and its pages move to the ones left. Each session is ticked once you've read that book for most
   of it that day (or reached its last page), and the goal says how many pages a session it needs and
   whether that fits the time you've given it. Today's sessions show at the top of the library.
+- Reading order for folders: put two or more books in a folder and Socrates reads what each covers (its
+  outline and how it begins) and lists them in the order to learn them, foundations first, each with a line
+  on why it comes there and which earlier books it builds on. Books added later are fitted in. Drag a book to
+  change the order yourself (your order is kept until you press **Arrange again**), or switch to
+  **Recently opened** for the covers as before.
 
 ## 1.6.0 (25 December 2026)
 

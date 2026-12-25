@@ -1,12 +1,16 @@
 """Folders: groups of related books with their combined progress and one set of shared notes."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from ..db import get_session
-from ..models import Book, Folder, Notebook
+from ..models import Book, Folder, Notebook, ReadingOrder
+from ..services import gemini_service as gem
+from ..services import reading_order
 from .progress import book_stats, totals
 
 router = APIRouter(prefix="/api/folders", tags=["folders"])
@@ -93,6 +97,46 @@ def delete_folder(folder_id: int, session: Session = Depends(get_session)) -> di
         nb.folder_id = None
         nb.title = nb.title or f"{folder.name} notes"
         session.add(nb)
+    if order := session.get(ReadingOrder, folder_id):
+        session.delete(order)
     session.delete(folder)
     session.commit()
     return {"ok": True}
+
+
+@router.get("/{folder_id}/order")
+def get_order(folder_id: int, session: Session = Depends(get_session)) -> dict:
+    """The order to read the folder's books in (null until it has been arranged)."""
+    get_folder(folder_id, session)
+    return reading_order.state(session.get(ReadingOrder, folder_id), folder_books(session, folder_id))
+
+
+@router.post("/{folder_id}/order")
+def arrange(folder_id: int, session: Session = Depends(get_session)) -> dict:
+    """Have the AI put the folder's books in the order to learn them."""
+    get_folder(folder_id, session)
+    books = folder_books(session, folder_id)
+    try:
+        row = reading_order.arrange(session, folder_id, books)
+    except gem.GeminiError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return reading_order.state(row, books)
+
+
+class OrderIn(BaseModel):
+    book_ids: list[int]
+
+
+@router.put("/{folder_id}/order")
+def set_order(folder_id: int, body: OrderIn, session: Session = Depends(get_session)) -> dict:
+    """The student's own order (after moving a book)."""
+    get_folder(folder_id, session)
+    books = folder_books(session, folder_id)
+    if sorted(body.book_ids) != sorted(b.id for b in books):
+        raise HTTPException(400, "That isn't this folder's books.")
+    row = session.get(ReadingOrder, folder_id) or ReadingOrder(folder_id=folder_id)
+    row.book_ids, row.manual = json.dumps(body.book_ids), True
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return reading_order.state(row, books)
