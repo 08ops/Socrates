@@ -2,7 +2,7 @@ import type { CourseRef } from './api'
 
 /**
  * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/study,
- * #/study/folder/3, #/notes, #/notes/folder/3?note=12 (also /book/5 and /unfiled), #/settings/appearance
+ * #/study/folder/3, #/notes, #/notes/folder/3?note=12 (also /book/5 and /unfiled), #/plan, #/settings/appearance
  */
 
 export const SETTINGS_SECTIONS = ['appearance', 'text', 'reading', 'socrates', 'ai', 'study', 'updates', 'feedback', 'about'] as const
@@ -24,6 +24,7 @@ export type Route =
   | { view: 'folder'; id: number }
   | ({ view: 'book'; id: number } & BookOptions)
   | { view: 'study'; course: CourseRef | null } // null: every course
+  | { view: 'plan' }
   | { view: 'settings'; section: SettingsSection }
 
 export function parseRoute(hash = window.location.hash): Route {
@@ -41,6 +42,7 @@ export function parseRoute(hash = window.location.hash): Route {
       kind === 'unfiled' ? { kind } : (kind === 'folder' || kind === 'book') && notes[2] ? { kind, id: Number(notes[2]) } : { kind: 'all' }
     return { view: 'notes', place, note }
   }
+  if (/^\/plan\b/.test(path)) return { view: 'plan' }
   const folder = path.match(/^\/folder\/(\d+)/)
   if (folder) return { view: 'folder', id: Number(folder[1]) }
   const study = path.match(/^\/study(?:\/(folder|book)\/(\d+))?/)
@@ -93,6 +95,10 @@ export const openNotes = (place?: NotesPlace, note?: number | null) => {
 export const showNote = (place: NotesPlace, note: number | null) => {
   window.history.replaceState(window.history.state, '', notesHash(place, note))
   window.dispatchEvent(new HashChangeEvent('hashchange'))
+}
+/** The reading timetable. */
+export const openPlan = () => {
+  window.location.hash = '#/plan'
 }
 export const openLibrary = () => {
   window.location.hash = ''

@@ -7,12 +7,13 @@ import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
 import { HeaderSlot } from './lib/headerSlot'
-import { bookHash, openLibrary, openNotes, openSettings, openStudy, parseRoute } from './lib/route'
+import { bookHash, openLibrary, openNotes, openPlan, openSettings, openStudy, parseRoute } from './lib/route'
 import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
 import NotesPage from './pages/Notes'
+import PlanPage from './pages/Plan'
 import Reader from './pages/Reader'
 import SettingsPage from './pages/Settings'
 import StudyPage from './pages/Study'
@@ -83,6 +84,9 @@ export default function App() {
             <button className={`tab ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
               Notes
             </button>
+            <button className={`tab ${route.view === 'plan' ? 'active' : ''}`} onClick={openPlan}>
+              Plan
+            </button>
           </nav>
           <div ref={setSlot} className="ml-auto flex min-w-0 justify-end" />
           <div className="flex items-center gap-1">
@@ -109,6 +113,8 @@ export default function App() {
             <NotesPage place={route.place} note={route.note} />
           ) : route.view === 'study' ? (
             <StudyPage course={route.course} />
+          ) : route.view === 'plan' ? (
+            <PlanPage />
           ) : route.view === 'settings' ? (
             <SettingsPage section={route.section} shared={settings} onSaved={setSettings} />
           ) : (

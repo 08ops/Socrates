@@ -182,6 +182,30 @@ class Formula(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class PlanSession(SQLModel, table=True):
+    """A reading session on the weekly timetable: a book, on a weekday, from a time, for so long. Every week."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    weekday: int  # 0 Monday … 6 Sunday
+    start: int  # minutes after midnight
+    minutes: int = 60
+    created_at: datetime = Field(default_factory=now)
+
+
+class PlanGoal(SQLModel, table=True):
+    """How far into a book the student wants to be by a date. Its sessions on the timetable share the pages."""
+
+    book_id: int = Field(primary_key=True, foreign_key="book.id")
+    end_page: int
+    label: str = ""  # what end_page is, e.g. 'the end of "Eigenvalues"'
+    deadline: str  # YYYY-MM-DD
+    from_page: int = 1  # where the student was when the goal was set (for its progress bar)
+    day: str = ""  # the last day the student read this book…
+    day_start_page: int = 1  # …and where they started that day, so a day's targets hold while they read
+    created_at: datetime = Field(default_factory=now)
+
+
 class HighlightRecap(SQLModel, table=True):
     """A book's highlights summary: what the AI wrote for each group of highlights, and the note they make."""
 

@@ -389,6 +389,53 @@ export interface Snip {
   page: number
 }
 
+/** A reading session on the weekly timetable (start in minutes after midnight; weekday 0 is Monday). */
+export interface PlanSession {
+  id: number
+  book_id: number
+  weekday: number
+  start: number
+  minutes: number
+}
+
+export type PlanStatus = 'done' | 'missed' | 'upcoming' | 'none' // none: a past day before the session was added
+
+/** One session on one day of the week shown, with the pages it should cover if its book has a goal. */
+export interface PlanItem {
+  session_id: number
+  book_id: number
+  start: number
+  minutes: number
+  status: PlanStatus
+  read_minutes: number
+  target: { first: number; last: number } | null
+}
+
+export interface PlanGoal {
+  book_id: number
+  title: string
+  end_page: number
+  label: string
+  deadline: string
+  position: number
+  progress: number // 0…1 from where the goal was set to its last page
+  pages_left: number
+  sessions_left: number
+  pages_per_session: number
+  minutes_needed: number
+  session_minutes: number
+  status: 'done' | 'overdue' | 'no_sessions' | 'tight' | 'on_track'
+}
+
+export interface Plan {
+  today: string
+  days: string[] // the week shown, Monday first
+  sessions: PlanSession[]
+  plan: Record<string, PlanItem[]>
+  goals: PlanGoal[]
+  books: Record<string, { id: number; title: string; page_count: number; last_page: number; original_name: string }>
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
@@ -492,6 +539,12 @@ export const api = {
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
   formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
   highlightSummaryState: (bookId: number) => request<HighlightSummaryState>(`/api/books/${bookId}/highlights/summary`),
+  plan: (week?: string) => request<Plan>(`/api/plan${week ? `?week=${week}` : ''}`),
+  addPlanSession: (s: Omit<PlanSession, 'id'>) => request<PlanSession>('/api/plan/sessions', json('POST', s)),
+  updatePlanSession: (id: number, s: Omit<PlanSession, 'id'>) => request<PlanSession>(`/api/plan/sessions/${id}`, json('PATCH', s)),
+  deletePlanSession: (id: number) => request<{ ok: boolean }>(`/api/plan/sessions/${id}`, { method: 'DELETE' }),
+  setPlanGoal: (bookId: number, g: { end_page: number; label: string; deadline: string }) => request<unknown>(`/api/plan/goals/${bookId}`, json('PUT', g)),
+  deletePlanGoal: (bookId: number) => request<{ ok: boolean }>(`/api/plan/goals/${bookId}`, { method: 'DELETE' }),
   createNote: (body: Partial<NotePlace> & { title?: string; content?: string }) => request<Note>('/api/notebooks', json('POST', body)),
   /** content is Markdown. */
   saveNote: (id: number, body: { title?: string; content?: string }) => request<NoteSummary>(`/api/notebooks/${id}`, json('PUT', body)),

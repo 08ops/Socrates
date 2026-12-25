@@ -11,8 +11,8 @@ from sqlmodel import Session, delete, select
 
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
-from ..models import Book, Card, Chapter, ChatMessage, Folder, Formula, FormulaScan, Highlight, HighlightRecap, Notebook, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
-from ..services import pdf_service, search_service, slides, transport
+from ..models import Book, Card, Chapter, ChatMessage, Folder, Formula, FormulaScan, Highlight, HighlightRecap, Notebook, PlanGoal, PlanSession, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
+from ..services import pdf_service, plan, search_service, slides, transport
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -104,6 +104,7 @@ class BookPatch(BaseModel):
 def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_session)) -> Book:
     book = get_book(book_id, session)
     if patch.last_page is not None:
+        plan.mark_day(session, book, plan.today().isoformat())  # before it moves
         book.last_page = max(1, min(book.page_count, patch.last_page))
     if patch.title:
         book.title = patch.title.strip()[:200]
@@ -120,7 +121,7 @@ def update_book(book_id: int, patch: BookPatch, session: Session = Depends(get_s
 @router.delete("/{book_id}")
 def delete_book(book_id: int, session: Session = Depends(get_session)) -> dict:
     book = get_book(book_id, session)
-    for model in (Chapter, ChatMessage, Highlight, HighlightRecap, Summary, Card, QuizQuestion, QuizAttempt, ReviewLog, ReadingDay, Formula, FormulaScan):
+    for model in (Chapter, ChatMessage, Highlight, HighlightRecap, Summary, Card, QuizQuestion, QuizAttempt, ReviewLog, ReadingDay, Formula, FormulaScan, PlanSession, PlanGoal):
         session.exec(delete(model).where(model.book_id == book_id))  # type: ignore[attr-defined]
     # Notes outlive the PDF: they stay in Notes, in the book's folder if it had one.
     for nb in session.exec(select(Notebook).where(Notebook.book_id == book_id)).all():

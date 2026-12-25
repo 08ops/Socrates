@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from ..db import get_session
 from ..models import Book, Card, QuizAttempt, ReadingDay, ReviewLog
+from ..services import plan
 from .books import get_book
 
 router = APIRouter(tags=["progress"])
@@ -44,6 +45,7 @@ def add_activity(book_id: int, body: ActivityIn, session: Session = Depends(get_
     pages = set(json.loads(row.pages or "[]")) | {p for p in body.pages if 1 <= p <= book.page_count}
     row.pages = json.dumps(sorted(pages))
     session.add(row)
+    plan.mark_day(session, book, day)
     session.commit()
     return {"ok": True}
 

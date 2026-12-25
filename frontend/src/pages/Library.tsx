@@ -4,6 +4,7 @@ import { AddTile, BookCard, Cover, CoverFan } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import { Almanac, ReadingChart } from '../components/ProgressDashboard'
+import PlanToday from '../components/PlanToday'
 import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
@@ -100,6 +101,8 @@ export default function Library({ settings }: { settings: Settings | null }) {
                     {progress && <Almanac progress={progress} />}
                   </div>
                 )}
+
+                <PlanToday />
 
                 {folders.length > 0 && (
                   <section className="mt-16">

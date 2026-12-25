@@ -10,6 +10,12 @@ What changed in each version of Socrates. Downloads are on the
   the **Highlights** tab, goes into your notes as a picture, and **Explain** on it sends it to Socrates. The
   highlights summary puts highlighted pictures into the note where they belong, described from their
   caption and your note on them.
+- Plan: a weekly reading timetable. Click a time on the week to add a session for a book; it repeats every
+  week. Give a book a goal (the end of a chapter, or a page, by a date) and its pages are shared out over
+  its sessions before then, so each session shows the pages to read. Read ahead and the rest get lighter;
+  miss one and its pages move to the ones left. Each session is ticked once you've read that book for most
+  of it that day (or reached its last page), and the goal says how many pages a session it needs and
+  whether that fits the time you've given it. Today's sessions show at the top of the library.
 
 ## 1.6.0 (25 December 2026)
 
