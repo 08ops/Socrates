@@ -96,13 +96,14 @@ def run_summary(book_id: int, path: Path, title: str, fresh: bool) -> Iterator[s
         count = sum(len(p.highlights) for p in current)
         yield sse({"plan": {"highlights": count, "parts": len(current), "todo": len(todo)}})
 
-        texts = hs.page_texts(path, {h.page for p in todo for h in p.highlights}) if todo else {}
+        texts = hs.page_texts(path, {h.page for p in todo for h in p.highlights if not hs.is_picture(h)}) if todo else {}
+        under = hs.captions(path, [h for p in todo for h in p.highlights])
         for i, part in enumerate(todo, 1):
             if _running.get(book_id) is not me:
                 return  # a newer run has taken over
             yield sse({"part": i, "of": len(todo), "heading": part.heading, "from": part.first, "to": part.last})
             try:
-                markdown, provider, note = hs.write_part(title, part, texts)
+                markdown, provider, note = hs.write_part(title, part, texts, under)
             except gem.GeminiError as exc:
                 with Session(engine) as s:
                     note_id = _write(s, book_id, current, me)

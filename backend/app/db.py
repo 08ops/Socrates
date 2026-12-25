@@ -29,6 +29,7 @@ _NEW_COLUMNS = {
     "chatmessage": {"provider": "VARCHAR", "sources": "VARCHAR", "quote": "VARCHAR"},
     "notebook": {"folder_id": "INTEGER", "created_at": "DATETIME"},
     "summary": {"provider": "VARCHAR"},
+    "highlight": {"kind": "VARCHAR NOT NULL DEFAULT 'text'", "image": "VARCHAR NOT NULL DEFAULT ''"},
 }
 
 

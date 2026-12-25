@@ -1,15 +1,19 @@
-"""Highlights: passages the student marked, with an optional note."""
+"""Highlights: passages the student marked (or boxes around pictures), with an optional note."""
 from __future__ import annotations
 
 import json
+import re
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from ..config import IMAGES_DIR
 from ..db import get_session
 from ..models import Highlight
-from .books import get_book
+from ..services import pdf_service
+from .books import book_path, get_book
 
 router = APIRouter(prefix="/api/books/{book_id}/highlights", tags=["highlights"])
 
@@ -50,10 +54,28 @@ def list_highlights(book_id: int, session: Session = Depends(get_session)) -> li
 
 class HighlightIn(BaseModel):
     page: int
-    text: str
+    text: str = ""
     color: str = "yellow"
     rects: list[list[float]]
     note: str = ""
+    kind: str = "text"  # or "area": one box around a picture
+    image: str = ""  # an area's picture as the snip tool captured it (/api/images/…); made here if missing
+
+
+_SNIP_URL = re.compile(r"/api/images/(snip-[0-9a-f]{12}\.png)")
+
+
+def _area_picture(book, page: int, box: list[float], given: str) -> str:
+    m = _SNIP_URL.fullmatch(given)
+    if m and (IMAGES_DIR / m.group(1)).is_file():
+        return given
+    try:
+        png = pdf_service.render_clip_png(book_path(book), page, *box)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    name = f"highlight-{uuid.uuid4().hex[:12]}.png"
+    (IMAGES_DIR / name).write_bytes(png)
+    return f"/api/images/{name}"
 
 
 @router.post("")
@@ -61,13 +83,23 @@ def add_highlight(book_id: int, body: HighlightIn, session: Session = Depends(ge
     book = get_book(book_id, session)
     if not 1 <= body.page <= book.page_count:
         raise HTTPException(400, "That page isn't in this book.")
+    rects = _clean_rects(body.rects)
+    text, image, kind = body.text.strip(), "", "text"
+    if body.kind == "area":
+        kind = "area"
+        box = json.loads(rects)[0]
+        rects = json.dumps([box])
+        image = _area_picture(book, body.page, box, body.image)
+        text = pdf_service.clip_text(book_path(book), body.page, *box)  # the picture's labels, if any
     h = Highlight(
         book_id=book_id,
         page=body.page,
-        text=body.text.strip()[:5000],
+        text=text[:5000],
         color=body.color if body.color in COLORS else "yellow",
-        rects=_clean_rects(body.rects),
+        rects=rects,
         note=body.note.strip()[:2000],
+        kind=kind,
+        image=image,
     )
     session.add(h)
     session.commit()

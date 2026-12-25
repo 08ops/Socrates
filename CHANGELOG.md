@@ -3,6 +3,14 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- Pictures can be highlighted. Press the scissors (or S), then click a picture to take all of it, or drag
+  over part of the page, and pick a colour under **Highlight**. The picture gets a coloured frame, shows in
+  the **Highlights** tab, goes into your notes as a picture, and **Explain** on it sends it to Socrates. The
+  highlights summary puts highlighted pictures into the note where they belong, described from their
+  caption and your note on them.
+
 ## 1.6.0 (25 December 2026)
 
 - Highlights summary: the AI writes your highlights in a book up into a note, chapter by chapter, joining them

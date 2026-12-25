@@ -3,7 +3,8 @@
 The highlights go to the AI a chapter at a time (a long chapter in parts), each with a little of the text
 around it, and come back as study notes: the highlighted points joined up into paragraphs and lists, in the
 book's order and in the highlights' own words as far as possible. A reply that leaves out much of the
-highlighted wording is asked for once more.
+highlighted wording is asked for once more. Highlighted pictures go in as numbered items (with their caption
+and any words in them); the AI marks where each belongs, and the picture itself is put there in the note.
 
 What the AI wrote for each part is kept, keyed by what was highlighted in it, so running it again after
 highlighting more only rewrites the parts that changed. The note is rewritten each time unless the student
@@ -25,6 +26,7 @@ from . import gemini_service as gem
 from . import tutor
 from .formula_sheet import keep_note
 from .note_format import clean_reply, drop_added_title, separate_lines
+from . import pdf_service
 from .pdf_service import clean
 
 TITLE = "Highlights summary"
@@ -32,10 +34,14 @@ PART_CHARS = 16_000  # highlights and the text around them per request (about 4k
 CONTEXT_CHARS = 220  # of the page's text on each side of a highlight
 MIN_COVERAGE = 0.6  # share of the highlights' words a reply must use, or it is asked for again
 TEMPERATURE = 0.3
+CAPTION_BAND = 0.07  # of the page's height under a picture, where its caption usually is
+PICTURE_WIDTH = 360  # pixels, in the note
 
 SYSTEM = """You turn a student's highlights from a book into their study notes: a complete, readable summary of what they highlighted.
 
 You are given the highlights in the book's order. Each one comes with its page, a little of the text just before and after it so you can see what it refers to, and sometimes the student's own note on it.
+
+Some highlights are PICTURES: a figure, diagram, chart or photo the student marked. You can't see them, only their caption and any words in them. Put each one in the notes as a line holding just its marker, like [[PICTURE 3]], where it belongs, and say what it shows only from its caption, its words and the student's note. Never leave a picture out.
 
 Write the notes:
 - Build them from the highlights. Keep the highlights' own wording wherever you can: their terms, definitions, figures, names and examples, as they are.
@@ -79,8 +85,12 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def is_picture(h: Highlight) -> bool:
+    return h.kind == "area"
+
+
 def _key(highlights: list[Highlight]) -> str:
-    data = json.dumps([[h.page, _flat(h.text), _flat(h.note)] for h in highlights], ensure_ascii=False)
+    data = json.dumps([[h.page, _flat(h.text), _flat(h.note), h.image if is_picture(h) else ""] for h in highlights], ensure_ascii=False)
     return hashlib.sha256(data.encode()).hexdigest()[:32]
 
 
@@ -90,7 +100,7 @@ def _size(h: Highlight) -> int:
 
 def parts(highlights: list[Highlight], chapters: list[Chapter]) -> list[Part]:
     """The highlights in page order, a part per chapter (the top-level ones), split where a chapter is long."""
-    marked = sorted((h for h in highlights if h.text.strip()), key=lambda h: (h.page, h.id or 0))
+    marked = sorted((h for h in highlights if h.text.strip() or (is_picture(h) and h.image)), key=lambda h: (h.page, h.id or 0))
 
     def chapter_of(page: int) -> Chapter | None:
         return next((c for c in chapters if c.start_page <= page <= c.end_page), None)
@@ -122,6 +132,20 @@ def page_texts(path: Path, pages: set[int]) -> dict[int, str]:
     return out
 
 
+def captions(path: Path, highlights: list[Highlight]) -> dict[int, str]:
+    """The words just under each highlighted picture (where a caption usually is), by highlight id."""
+    out: dict[int, str] = {}
+    for h in highlights:
+        if not is_picture(h) or h.id is None:
+            continue
+        try:
+            x0, _y0, x1, y1 = json.loads(h.rects)[0]
+            out[h.id] = pdf_service.clip_text(path, h.page, x0, y1, x1, min(1.0, y1 + CAPTION_BAND))[:300]
+        except (ValueError, IndexError, TypeError):
+            continue
+    return out
+
+
 _SENTENCE_END = re.compile(r"[.!?][\"'”’)\]]?\s")
 
 
@@ -148,7 +172,7 @@ def around(page_text: str, text: str) -> tuple[str, str]:
     return before.strip(), after.strip()
 
 
-def request(book_title: str, part: Part, texts: dict[int, str]) -> str:
+def request(book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None) -> str:
     lines = [f'Book: "{book_title}"']
     if part.heading:
         lines.append(f'Chapter: "{part.heading}"')
@@ -156,6 +180,15 @@ def request(book_title: str, part: Part, texts: dict[int, str]) -> str:
         lines.append(f"These are part {part.piece} of {part.pieces} of the chapter's highlights, so start straight in.")
     lines.append("\nThe student's highlights, in the book's order:")
     for n, h in enumerate(part.highlights, 1):
+        if is_picture(h):
+            lines.append(f"\n[{n}] Page {h.page}: a PICTURE, marker [[PICTURE {n}]]")
+            if caption := _flat((under or {}).get(h.id or 0, "")):
+                lines.append(f"Under it: {caption}")
+            if h.text.strip():
+                lines.append(f"Words in it: {_flat(h.text)}")
+            if h.note.strip():
+                lines.append(f"Student's note: {_flat(h.note)}")
+            continue
         before, after = around(texts.get(h.page, ""), h.text)
         lines.append(f"\n[{n}] Page {h.page}")
         if before:
@@ -177,19 +210,49 @@ def coverage(highlights: list[Highlight], notes: str) -> float:
     used = {w.lower() for w in _WORD.findall(notes)}
     shares = []
     for h in highlights:
+        if is_picture(h):
+            continue
         words = {w.lower() for w in _WORD.findall(h.text)}
         if words:
             shares.append(len(words & used) / len(words))
     return sum(shares) / len(shares) if shares else 1.0
 
 
-def tidy(reply: str, heading: str) -> str:
-    """The reply as notes under the chapter's ## heading: no repeat of that heading, topics at ###."""
+def tidy(reply: str, heading: str, part: Part | None = None) -> str:
+    """The reply as notes under the chapter's ## heading: no repeat of that heading, topics at ###, and the
+    highlighted pictures where the AI marked them."""
     md = clean_reply(reply)
     if heading:
         md = drop_added_title(md, "", heading)
     md = re.sub(r"^#{1,2}(?=\s)", "###", md, flags=re.MULTILINE)
+    if part is not None:
+        md = place_pictures(md, part)
     return _space_headings(separate_lines(md)).strip()
+
+
+_MARKER = re.compile(r"\[\[\s*picture\s*(\d+)\s*\]\]", re.IGNORECASE)
+
+
+def _picture_md(h: Highlight) -> str:
+    return f"![p. {h.page}|{PICTURE_WIDTH}]({h.image})"
+
+
+def place_pictures(md: str, part: Part) -> str:
+    """Each [[PICTURE n]] becomes that picture, on a line of its own; pictures the AI left out go at the end."""
+    pictures = {n: h for n, h in enumerate(part.highlights, 1) if is_picture(h)}
+    placed: set[int] = set()
+
+    def swap(m: re.Match) -> str:
+        n = int(m.group(1))
+        if n not in pictures or n in placed:
+            return ""
+        placed.add(n)
+        return f"\n\n{_picture_md(pictures[n])}\n\n"
+
+    md = _MARKER.sub(swap, md)
+    missing = [_picture_md(h) for n, h in pictures.items() if n not in placed]
+    md = "\n\n".join([md.strip(), *missing]) if missing else md
+    return re.sub(r"\n{3,}", "\n\n", md).strip()
 
 
 def _space_headings(md: str) -> str:
@@ -219,13 +282,13 @@ def _ask(question: str) -> tuple[str, str | None, str | None]:
     return "".join(pieces), provider, note
 
 
-def write_part(book_title: str, part: Part, texts: dict[int, str]) -> tuple[str, str | None, str | None]:
+def write_part(book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None) -> tuple[str, str | None, str | None]:
     """The notes for one part: (Markdown, provider, note). Raises GeminiError if no AI could write them."""
-    question = request(book_title, part, texts)
+    question = request(book_title, part, texts, under)
     best: tuple[float, str, str | None, str | None] | None = None
     for attempt in range(2):
         reply, provider, note = _ask(question if attempt == 0 else question + REMINDER)
-        md = tidy(reply, part.heading)
+        md = tidy(reply, part.heading, part)
         score = coverage(part.highlights, md) if md else -1.0
         if best is None or score > best[0]:
             best = (score, md, provider, note)

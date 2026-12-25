@@ -34,13 +34,13 @@ export function toPageRects(list: DOMRectList | DOMRect[], page: DOMRect): numbe
   return out.map((r) => r.map((v) => Math.min(1, Math.max(0, v))))
 }
 
-/** Highlights as notebook HTML: each one a quote with its page and note. */
+/** Highlights as notebook HTML: each one a quote (or its picture) with its page and note. */
 export function highlightsToHtml(hs: Highlight[], bookTitle: string): string {
   return hs
-    .map(
-      (h) =>
-        `<blockquote><p>${escapeHtml(h.text)}</p></blockquote>` +
-        `<p><em>${escapeHtml(bookTitle)}, p. ${h.page}</em>${h.note ? ` · ${escapeHtml(h.note)}` : ''}</p>`,
-    )
+    .map((h) => {
+      const source = `${escapeHtml(bookTitle)}, p. ${h.page}`
+      const body = h.kind === 'area' ? `<p><img src="${escapeHtml(h.image)}" alt="${source}"></p>` : `<blockquote><p>${escapeHtml(h.text)}</p></blockquote>`
+      return body + `<p><em>${source}</em>${h.note ? ` · ${escapeHtml(h.note)}` : ''}</p>`
+    })
     .join('')
 }

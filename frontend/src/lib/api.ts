@@ -161,6 +161,8 @@ export interface Highlight {
   color: HighlightColor
   rects: number[][] // [x0, y0, x1, y1] as fractions of the page
   note: string
+  kind: 'text' | 'area' // area: a box around a picture (text holds any words inside it)
+  image: string // an area's picture
   created_at: string
 }
 
@@ -438,8 +440,10 @@ export const api = {
     request<Snip>(`/api/books/${id}/snip`, json('POST', s)),
 
   highlights: (id: number) => request<Highlight[]>(`/api/books/${id}/highlights`),
-  addHighlight: (id: number, h: Pick<Highlight, 'page' | 'text' | 'color' | 'rects'> & { note?: string }) =>
+  addHighlight: (id: number, h: Pick<Highlight, 'page' | 'color' | 'rects'> & Partial<Pick<Highlight, 'text' | 'note' | 'kind' | 'image'>>) =>
     request<Highlight>(`/api/books/${id}/highlights`, json('POST', h)),
+  /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
+  pagePictures: (id: number, page: number) => request<number[][]>(`/api/books/${id}/pages/${page}/pictures`),
   updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
     request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),

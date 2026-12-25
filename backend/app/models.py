@@ -78,7 +78,9 @@ class ChatMessage(SQLModel, table=True):
 
 
 class Highlight(SQLModel, table=True):
-    """A passage the student highlighted, drawn back onto the page every time the book opens."""
+    """A passage the student highlighted, drawn back onto the page every time the book opens.
+
+    kind "area" is a box around a picture instead: `image` is the picture, `text` any words inside the box."""
 
     id: Optional[int] = Field(default=None, primary_key=True)
     book_id: int = Field(index=True, foreign_key="book.id")
@@ -87,6 +89,8 @@ class Highlight(SQLModel, table=True):
     color: str = "yellow"
     rects: str = "[]"  # JSON [[x0, y0, x1, y1], ...] as fractions (0..1) of the page's width and height
     note: str = ""
+    kind: str = "text"  # "text" | "area"
+    image: str = ""  # an area's picture: /api/images/<name>
     created_at: datetime = Field(default_factory=now)
 
 

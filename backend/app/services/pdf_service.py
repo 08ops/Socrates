@@ -118,26 +118,72 @@ def render_page_width_png(path: Path, page: int, width: int) -> bytes:
         return pg.get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")
 
 
+def _clip(pg: pymupdf.Page, x0: float, y0: float, x1: float, y1: float) -> pymupdf.Rect:
+    """A box given as fractions (0..1) of the page as displayed, in the page's own (unrotated) coordinates."""
+    shown = pg.rect  # displayed (rotated) page rectangle
+    fx0, fx1 = sorted((max(0.0, min(1.0, x0)), max(0.0, min(1.0, x1))))
+    fy0, fy1 = sorted((max(0.0, min(1.0, y0)), max(0.0, min(1.0, y1))))
+    rect = pymupdf.Rect(
+        shown.x0 + fx0 * shown.width,
+        shown.y0 + fy0 * shown.height,
+        shown.x0 + fx1 * shown.width,
+        shown.y0 + fy1 * shown.height,
+    )
+    clip = rect * pg.derotation_matrix
+    clip.normalize()
+    return clip
+
+
+def _page(doc: pymupdf.Document, page: int) -> pymupdf.Page:
+    if page < 1 or page > doc.page_count:
+        raise ValueError("Page out of range")
+    return doc[page - 1]
+
+
 def render_clip_png(path: Path, page: int, x0: float, y0: float, x1: float, y1: float, zoom: float = 3.0) -> bytes:
     """Render part of a page. Coordinates are fractions (0..1) of the page as displayed."""
     with pymupdf.open(path) as doc:
-        if page < 1 or page > doc.page_count:
-            raise ValueError("Page out of range")
-        pg = doc[page - 1]
-        shown = pg.rect  # displayed (rotated) page rectangle
-        fx0, fx1 = sorted((max(0.0, min(1.0, x0)), max(0.0, min(1.0, x1))))
-        fy0, fy1 = sorted((max(0.0, min(1.0, y0)), max(0.0, min(1.0, y1))))
-        rect = pymupdf.Rect(
-            shown.x0 + fx0 * shown.width,
-            shown.y0 + fy0 * shown.height,
-            shown.x0 + fx1 * shown.width,
-            shown.y0 + fy1 * shown.height,
-        )
-        clip = rect * pg.derotation_matrix
-        clip.normalize()
+        pg = _page(doc, page)
+        clip = _clip(pg, x0, y0, x1, y1)
         if clip.is_empty or clip.width < 2 or clip.height < 2:
             raise ValueError("Selected area is too small")
         return pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip).tobytes("png")
+
+
+def clip_text(path: Path, page: int, x0: float, y0: float, x1: float, y1: float) -> str:
+    """The words inside part of a page (a picture's labels, say), in reading order."""
+    with pymupdf.open(path) as doc:
+        pg = _page(doc, page)
+        clip = _clip(pg, x0, y0, x1, y1)
+        words = [w for w in pg.get_text("words") if clip.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2))]
+    return clean(" ".join(w[4] for w in words))
+
+
+MIN_PICTURE_PT = 24  # smaller marks (bullets, rules, icons) aren't pictures
+
+
+def pictures(path: Path, page: int) -> list[list[float]]:
+    """Where the pictures and drawn figures are on a page, as fractions of the page as displayed.
+
+    Not a scanned page's picture of the whole page, nor anything tiny."""
+    with pymupdf.open(path) as doc:
+        pg = _page(doc, page)
+        shown = pg.rect
+        boxes = [pymupdf.Rect(info["bbox"]) for info in pg.get_image_info()]
+        try:
+            boxes += [pymupdf.Rect(r) for r in pg.cluster_drawings()]  # charts and diagrams drawn as lines
+        except Exception:  # noqa: BLE001 - only an extra
+            pass
+        out: list[list[float]] = []
+        for box in boxes:
+            r = (box * pg.rotation_matrix) & shown
+            if r.is_empty or r.width < MIN_PICTURE_PT or r.height < MIN_PICTURE_PT or r.get_area() > 0.85 * shown.get_area():
+                continue
+            frac = [round((r.x0 - shown.x0) / shown.width, 5), round((r.y0 - shown.y0) / shown.height, 5),
+                    round((r.x1 - shown.x0) / shown.width, 5), round((r.y1 - shown.y0) / shown.height, 5)]
+            if frac not in out:
+                out.append(frac)
+    return out
 
 
 def image_size(path: Path) -> tuple[int, int]:

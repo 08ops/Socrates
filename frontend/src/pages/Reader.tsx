@@ -321,6 +321,34 @@ export default function Reader({
     setSnipState(null)
     setSnipMode(false)
   }
+  const highlightSnip = async (color: HighlightColor) => {
+    const state = snipState
+    if (!state?.snip) return
+    const { page, x0, y0, x1, y1 } = state.region
+    reading.setHighlightColor(color)
+    try {
+      const h = await api.addHighlight(bookId, { page, color, rects: [[x0, y0, x1, y1]], kind: 'area', image: state.snip.url })
+      setHighlights((hs) => [...hs, h].sort((a, b) => a.page - b.page || a.id - b.id))
+      endSnip()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  // Clicking a picture in snip mode takes all of it: the smallest picture box around the point.
+  const pictureBoxes = useRef(new Map<number, Promise<number[][]>>())
+  const findPicture = useCallback(
+    async (page: number, x: number, y: number) => {
+      let boxes = pictureBoxes.current.get(page)
+      if (!boxes) {
+        boxes = api.pagePictures(bookId, page).catch(() => [])
+        pictureBoxes.current.set(page, boxes)
+      }
+      const pad = 0.004
+      const around = (await boxes).filter(([x0, y0, x1, y1]) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad)
+      return around.sort((a, b) => (a[2] - a[0]) * (a[3] - a[1]) - (b[2] - b[0]) * (b[3] - b[1]))[0] ?? null
+    },
+    [bookId],
+  )
   const onSnipAction = (action: Mode | 'notes') => {
     const snip = snipState?.snip
     if (!snip || !book) return
@@ -475,7 +503,7 @@ export default function Reader({
             setSnipState(null)
             setSnipMode((m) => !m)
           }}
-          title="Snip a region of the page (S)"
+          title="Snip or highlight a picture (S)"
         >
           <Scissors size={16} />
         </button>
@@ -566,7 +594,7 @@ export default function Reader({
         <main className="relative min-w-0 flex-1">
           {snipMode && !snipState && (
             <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-ink px-3.5 py-1.5 text-xs text-paper shadow-lg">
-              Drag over a figure, table or equation · Esc to cancel
+              Click a picture, or drag over a figure, table or equation · Esc to cancel
             </div>
           )}
           <PdfViewer
@@ -578,6 +606,7 @@ export default function Reader({
             onPageChange={onPageChange}
             onSelection={setSelection}
             onSnip={onSnip}
+            findPicture={findPicture}
             highlights={highlights}
             onHighlightClick={setHlHit}
           >
@@ -607,7 +636,9 @@ export default function Reader({
                 {speechSupported && <BarButton icon={<Volume2 size={15} />} title="Read aloud" onClick={() => onSelectionAction('listen')} />}
               </FloatingBar>
             )}
-            {snipState && <SnipPopover state={snipState} bookTitle={book.title} onAction={onSnipAction} onCancel={endSnip} onDropped={endSnip} />}
+            {snipState && (
+              <SnipPopover state={snipState} bookTitle={book.title} onAction={onSnipAction} onHighlight={highlightSnip} onCancel={endSnip} onDropped={endSnip} />
+            )}
             {hlHit && !selection && !snipMode && (
               <HighlightPopover
                 key={hlHit.highlight.id}
@@ -615,7 +646,9 @@ export default function Reader({
                 onColor={(c) => updateHighlight(hlHit.highlight, { color: c })}
                 onNote={(note) => updateHighlight(hlHit.highlight, { note })}
                 onExplain={() => {
-                  ask('explain', hlHit.highlight.page, { selection: hlHit.highlight.text })
+                  const h = hlHit.highlight
+                  if (h.kind === 'area') ask('explain', h.page, { snip: { name: h.image.split('/').pop() ?? '', url: h.image, page: h.page } })
+                  else ask('explain', h.page, { selection: h.text })
                   setHlHit(null)
                 }}
                 onNotes={() => {
@@ -861,12 +894,14 @@ function SnipPopover({
   state,
   bookTitle,
   onAction,
+  onHighlight,
   onCancel,
   onDropped,
 }: {
   state: SnipState
   bookTitle: string
   onAction: (a: Mode | 'notes') => void
+  onHighlight: (c: HighlightColor) => void
   onCancel: () => void
   onDropped: () => void
 }) {
@@ -910,6 +945,21 @@ function SnipPopover({
               onDragEnd={(e) => e.dataTransfer.dropEffect !== 'none' && onDropped()}
               className="mb-2.5 max-h-40 w-full cursor-grab rounded border border-line bg-white object-contain active:cursor-grabbing"
             />
+            <div className="mb-2.5 flex items-center gap-1.5">
+              <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
+                <Highlighter size={13} /> Highlight
+              </span>
+              {HIGHLIGHT_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  className="h-5 w-5 rounded-full ring-1 ring-black/10 transition hover:scale-110"
+                  style={{ background: c.css }}
+                  onClick={() => onHighlight(c.id)}
+                  title={`Highlight in ${c.label.toLowerCase()}`}
+                  aria-label={`Highlight in ${c.label.toLowerCase()}`}
+                />
+              ))}
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               <button className="btn justify-center" onClick={() => onAction('explain')}>
                 <Lightbulb size={14} /> Explain

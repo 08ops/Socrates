@@ -74,6 +74,7 @@ export default function PdfViewer({
   onLoaded,
   onSelection,
   onSnip,
+  findPicture,
   highlights = [],
   onHighlightClick,
   children,
@@ -87,6 +88,8 @@ export default function PdfViewer({
   onLoaded?: (numPages: number) => void
   onSelection: (sel: SelectionInfo | null) => void
   onSnip: (region: SnipRegion) => void
+  /** In snip mode, the picture at a clicked point of a page (fractions of it), to snip it whole. */
+  findPicture?: (page: number, x: number, y: number) => Promise<number[] | null>
   highlights?: Highlight[]
   onHighlightClick?: (hit: HighlightHit | null) => void
   children?: ReactNode
@@ -294,11 +297,24 @@ export default function PdfViewer({
     const top = Math.min(draft.sy, draft.ey)
     const w = Math.abs(draft.ex - draft.sx)
     const h = Math.abs(draft.ey - draft.sy)
+    const slot = slots.current[page - 1]!
     if (w < 8 || h < 8) {
       setDraft(null)
+      // A click: the picture there, whole.
+      findPicture?.(page, draft.ex / r.width, draft.ey / r.height).then((b) => {
+        if (!b) return
+        const [x0, y0, x1, y1] = b
+        onSnip({
+          page,
+          x0,
+          y0,
+          x1,
+          y1,
+          box: { left: slot.offsetLeft + x0 * r.width, top: slot.offsetTop + y0 * r.height, width: (x1 - x0) * r.width, height: (y1 - y0) * r.height },
+        })
+      })
       return
     }
-    const slot = slots.current[page - 1]!
     onSnip({
       page,
       x0: left / r.width,
@@ -382,7 +398,10 @@ export default function PdfViewer({
                             top: `${y0 * 100}%`,
                             width: `${(x1 - x0) * 100}%`,
                             height: `${(y1 - y0) * 100}%`,
-                            background: colorCss(h.color),
+                            // A picture gets a frame and a light wash, so it can still be seen.
+                            ...(h.kind === 'area'
+                              ? { boxShadow: `inset 0 0 0 3px ${colorCss(h.color)}`, background: `${colorCss(h.color)}26` }
+                              : { background: colorCss(h.color) }),
                           }}
                         />
                       )),

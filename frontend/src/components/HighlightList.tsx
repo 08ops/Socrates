@@ -60,7 +60,11 @@ export default function HighlightList({
             <button onClick={() => onJump(h)} className="flex w-full cursor-grab gap-2 rounded-md p-2 text-left hover:bg-sunken active:cursor-grabbing">
               <span className="w-1 shrink-0 self-stretch rounded-full" style={{ background: colorCss(h.color) }} />
               <span className="min-w-0 flex-1">
-                <span className="line-clamp-3 font-serif text-[0.8125rem] leading-snug">{h.text}</span>
+                {h.kind === 'area' ? (
+                  <img src={h.image} alt="" draggable={false} className="max-h-28 max-w-full rounded-[3px] border border-line bg-white object-contain" />
+                ) : (
+                  <span className="line-clamp-3 font-serif text-[0.8125rem] leading-snug">{h.text}</span>
+                )}
                 {h.note && <span className="mt-1 block text-xs text-accent">{h.note}</span>}
                 <span className="mt-0.5 block text-[0.6875rem] text-muted">p. {h.page}</span>
               </span>

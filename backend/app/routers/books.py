@@ -182,6 +182,16 @@ def page_text(book_id: int, page: int, session: Session = Depends(get_session)) 
     return {"page": page, "text": pdf_service.page_text(book_path(book), page)}
 
 
+@router.get("/{book_id}/pages/{page}/pictures")
+def page_pictures(book_id: int, page: int, session: Session = Depends(get_session)) -> list[list[float]]:
+    """Where the pictures are on a page (as fractions of it), so clicking one can select it whole."""
+    book = get_book(book_id, session)
+    try:
+        return pdf_service.pictures(book_path(book), page)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/{book_id}/search")
 def search_book(book_id: int, q: str = "", session: Session = Depends(get_session)) -> dict:
     """Find words anywhere in the book. Matches are marked [[like this]] in the snippets."""
