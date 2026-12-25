@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
 import ConnectDialog from './components/GeminiConnect'
 import ErrorBoundary from './components/ErrorBoundary'
-import Mark from './components/Mark'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
@@ -70,8 +69,8 @@ export default function App() {
     <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
         <div className={`mx-auto flex h-14 items-center gap-3 px-6 ${route.view === 'notes' ? 'max-w-7xl' : 'max-w-6xl'}`}>
-          <button onClick={openLibrary} className="flex items-center gap-2 text-accent" title="Your library">
-            <Mark className="h-[1.35rem] w-auto" />
+          <button onClick={openLibrary} className="flex items-center gap-2.5" title="Your library">
+            <img src="/favicon.svg" alt="" className="h-7 w-7" />
             <span className="font-serif text-[1.45rem] tracking-tight text-ink">Socrates</span>
           </button>
           <nav className="ml-7 flex h-full items-stretch gap-6 text-sm">

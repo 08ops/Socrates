@@ -12,6 +12,7 @@ What changed in each version of Socrates. Downloads are on the
   templates menu in Notes. Highlight more later and run it again: only the chapters you've changed are
   rewritten. If the AI's free limit runs out partway, **Carry on** picks up where it stopped, and a summary
   you've edited is never written over. Groq and local Qwen can write it when Gemini can't.
+- The top bar shows the Socrates logo again (the S on the indigo square) instead of a plain S.
 
 ## 1.5.1 (24 December 2026)
 
