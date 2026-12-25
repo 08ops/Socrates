@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.7.0 (25 December 2026)
 
 - Pictures can be highlighted. Press the scissors (or S), then click a picture to take all of it, or drag
   over part of the page, and pick a colour under **Highlight**. The picture gets a coloured frame, shows in
