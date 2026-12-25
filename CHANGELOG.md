@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.6.0 (25 December 2026)
 
 - Highlights summary: the AI writes your highlights in a book up into a note, chapter by chapter, joining them
   into paragraphs and lists in their own wording, with the page of each point. It uses only what you
