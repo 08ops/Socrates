@@ -219,12 +219,13 @@ class PlanGoal(SQLModel, table=True):
 
 
 class HighlightRecap(SQLModel, table=True):
-    """A book's highlights summary: what the AI wrote for each group of highlights, and the note they make."""
+    """A book's notes from highlights: which highlights have been written into which notes."""
 
     book_id: int = Field(primary_key=True, foreign_key="book.id")
-    parts: str = "{}"  # JSON {key of a group of highlights (what they say): the Markdown written for them}
-    note_id: Optional[int] = None
-    note_hash: str = ""  # of the summary as last written, to tell whether the student has changed the note since
+    added: str = "{}"  # JSON {note id: {highlight id: what the highlight said then (a key)}}
+    note_id: Optional[int] = None  # the note last added to
+    parts: str = "{}"  # before 1.8: the summary written for each group of highlights (no longer used)
+    note_hash: str = ""  # before 1.8 (no longer used)
     updated_at: datetime = Field(default_factory=now)
 
 

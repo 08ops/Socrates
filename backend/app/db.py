@@ -30,6 +30,7 @@ _NEW_COLUMNS = {
     "notebook": {"folder_id": "INTEGER", "created_at": "DATETIME"},
     "summary": {"provider": "VARCHAR"},
     "highlight": {"kind": "VARCHAR NOT NULL DEFAULT 'text'", "image": "VARCHAR NOT NULL DEFAULT ''"},
+    "highlightrecap": {"added": "VARCHAR NOT NULL DEFAULT '{}'"},
 }
 
 
@@ -40,6 +41,8 @@ def _columns(conn: Connection, table: str) -> dict[str, tuple]:
 def add_missing_columns(conn: Connection) -> None:
     for table, columns in _NEW_COLUMNS.items():
         existing = _columns(conn, table)
+        if not existing:  # no such table: create_all() makes it whole
+            continue
         for name, sql_type in columns.items():
             if name not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")

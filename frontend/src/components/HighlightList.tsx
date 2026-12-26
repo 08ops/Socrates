@@ -49,7 +49,7 @@ export default function HighlightList({
           <NotebookPen size={14} />
         </button>
         {onSummary && (
-          <button className="btn-icon h-7 w-7" onClick={onSummary} title="Summarize all highlights into a note">
+          <button className="btn-icon h-7 w-7" onClick={onSummary} title="Add highlights to notes">
             <ScrollText size={14} />
           </button>
         )}

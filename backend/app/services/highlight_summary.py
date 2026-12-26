@@ -1,14 +1,15 @@
-"""A summary note made from a book's highlights.
+"""Study notes from a book's highlights, added to a note the student already has (or a new one).
 
-The highlights go to the AI a chapter at a time (a long chapter in parts), each with a little of the text
-around it, and come back as study notes: the highlighted points joined up into paragraphs and lists, in the
-book's order and in the highlights' own words as far as possible. A reply that leaves out much of the
-highlighted wording is asked for once more. Highlighted pictures go in as numbered items (with their caption
-and any words in them); the AI marks where each belongs, and the picture itself is put there in the note.
+The highlights not yet in the chosen note go to the AI a chapter at a time (a long chapter in parts), each with
+the book's text around it, together with what that note already says about the chapter. The AI writes full
+study notes on what was highlighted, explaining it from the book's own text, without repeating the note. What
+it writes goes at the end of the note's section for that chapter (found by its heading), or into a new section
+for the chapter in the book's order. The student's own writing is never changed.
 
-What the AI wrote for each part is kept, keyed by what was highlighted in it, so running it again after
-highlighting more only rewrites the parts that changed. The note is rewritten each time unless the student
-has changed it, in which case a new one is made. Text only, so Groq and local Qwen can stand in for Gemini.
+Which highlights are in which note is kept, so running it again only adds what was highlighted since. A reply
+that leaves out much of the highlighted wording is asked for once more. Highlighted pictures go in as numbered
+items (with their caption and any words in them); the AI marks where each belongs, and the picture is put there.
+Text only, so Groq and local Qwen can stand in for Gemini.
 """
 from __future__ import annotations
 
@@ -19,45 +20,41 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
-from sqlmodel import Session
 
-from ..models import Chapter, Highlight, HighlightRecap, Notebook
+from ..models import Chapter, Highlight, HighlightRecap
 from . import gemini_service as gem
 from . import tutor
-from .formula_sheet import keep_note
 from .note_format import clean_reply, drop_added_title, separate_lines
 from . import pdf_service
 from .pdf_service import clean
 
-TITLE = "Highlights summary"
-PART_CHARS = 16_000  # highlights and the text around them per request (about 4k tokens: Groq can take it too)
-CONTEXT_CHARS = 220  # of the page's text on each side of a highlight
-MIN_COVERAGE = 0.6  # share of the highlights' words a reply must use, or it is asked for again
-TEMPERATURE = 0.3
+TITLE = "Notes from highlights"  # a new note's title
+PART_CHARS = 18_000  # highlights and the text around them per request
+CONTEXT_CHARS = 450  # of the page's text on each side of a highlight: enough to explain it from
+NOTE_CHARS = 6_000  # of the student's note shown with each request
+MIN_COVERAGE = 0.5  # share of the highlights' words a reply must use, or it is asked for again
+TEMPERATURE = 0.4
 CAPTION_BAND = 0.07  # of the page's height under a picture, where its caption usually is
 PICTURE_WIDTH = 360  # pixels, in the note
 
-SYSTEM = """You turn a student's highlights from a book into their study notes: a complete, readable summary of what they highlighted.
+SYSTEM = """You write a student's study notes from the passages they highlighted in a book, to add to the notes they already have.
 
-You are given the highlights in the book's order. Each one comes with its page, a little of the text just before and after it so you can see what it refers to, and sometimes the student's own note on it.
+You are given what the student's notes already say (about this chapter, or the whole note) when there is anything, then the new highlights in the book's order. Each highlight comes with its page, the book's text just before and after it, and sometimes the student's own note on it.
 
-Some highlights are PICTURES: a figure, diagram, chart or photo the student marked. You can't see them, only their caption and any words in them. Put each one in the notes as a line holding just its marker, like [[PICTURE 3]], where it belongs, and say what it shows only from its caption, its words and the student's note. Never leave a picture out.
+Write full study notes on what was highlighted, the kind a good student writes to revise from, not a list of quotes or references:
+- Explain each highlighted idea properly: what it is, how it works or why it is so, and how it links to the ideas around it. Explain it from the book's text around the highlight, with the book's examples, steps and definitions, and keep the highlights' key terms, definitions, figures and names as the book gives them.
+- Stay on what was highlighted. Use the text around the highlights only to explain them; don't bring in other topics from the book, and add nothing from outside it.
+- Don't repeat what the student's notes already say. Build on them: add what is new, and where a highlight adds to a point they already have, write it so it reads on from that point.
+- Organise the notes under ### headings for the topics, in the book's order. Use short paragraphs, numbered lists for steps, bulleted lists for parts and features, and a table where things are compared. Make key terms **bold** where they first appear. Write formulas in LaTeX between $ signs, like $E = mc^2$.
+- Work the student's notes on highlights in where they belong.
+- Don't put page numbers in the notes.
 
-Write the notes:
-- Build them from the highlights. Keep the highlights' own wording wherever you can: their terms, definitions, figures, names and examples, as they are.
-- Join the highlighted points into flowing notes: short paragraphs and bulleted or numbered lists, under ### headings for the topics they cover. Add only the few words needed to link the points and to make each one make sense on its own, taken from the text around the highlights.
-- Don't go beyond what was highlighted. Never add points, facts, examples, explanations or opinions that aren't in the highlights or the text around them. Leave out anything the student didn't highlight.
-- Keep the book's order. Leave out highlights that repeat one another.
-- Work in the student's notes where they belong.
-- Make key terms **bold** where they first appear.
-- After each paragraph or list item, put the page it comes from, as (p. 12).
-- Write formulas in LaTeX between $ signs, like $E = mc^2$.
+Some highlights are PICTURES: a figure, diagram, chart or photo the student marked. You can't see them, only their caption and any words in them. Put each one in the notes as a line holding just its marker, like [[PICTURE 3]], where it belongs, and explain what it shows from its caption, its words and the student's note. Never leave a picture out.
 
-Reply with the notes in Markdown only: no title, no introduction ("Here are your notes…"), no closing remarks, and no code fences around them."""
+Reply with only the new notes, in Markdown: no title, no introduction ("Here are your notes…"), no closing remarks, no code fences, and don't copy out the notes the student already has."""
 
 REMINDER = (
-    "\n\nYour notes must keep the highlights' own wording: use their terms, phrases and figures as they are, "
-    "and cover every highlight."
+    "\n\nYour notes must cover every highlight and keep their key terms, phrases and figures as the book gives them."
 )
 
 
@@ -172,13 +169,17 @@ def around(page_text: str, text: str) -> tuple[str, str]:
     return before.strip(), after.strip()
 
 
-def request(book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None) -> str:
+def request(book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None, existing: str = "") -> str:
     lines = [f'Book: "{book_title}"']
     if part.heading:
         lines.append(f'Chapter: "{part.heading}"')
+    if existing.strip():
+        lines.append(f'\nWhat the student\'s notes already say:\n"""\n{existing.strip()}\n"""')
+    else:
+        lines.append("\nThe student has no notes on this yet.")
     if part.pieces > 1:
-        lines.append(f"These are part {part.piece} of {part.pieces} of the chapter's highlights, so start straight in.")
-    lines.append("\nThe student's highlights, in the book's order:")
+        lines.append(f"\nThese are part {part.piece} of {part.pieces} of the chapter's new highlights.")
+    lines.append("\nThe new highlights, in the book's order:")
     for n, h in enumerate(part.highlights, 1):
         if is_picture(h):
             lines.append(f"\n[{n}] Page {h.page}: a PICTURE, marker [[PICTURE {n}]]")
@@ -198,7 +199,7 @@ def request(book_title: str, part: Part, texts: dict[int, str], under: dict[int,
             lines.append(f"After it: {after}")
         if h.note.strip():
             lines.append(f"Student's note: {_flat(h.note)}")
-    lines.append("\nWrite the notes for these highlights.")
+    lines.append("\nWrite the notes for these highlights, to add to the student's notes.")
     return "\n".join(lines)
 
 
@@ -218,13 +219,25 @@ def coverage(highlights: list[Highlight], notes: str) -> float:
     return sum(shares) / len(shares) if shares else 1.0
 
 
+_PAGE_REF = re.compile(r"\s*\((?:pp?\.|pages?)\s*\d+(?:\s*[-–]\s*\d+)?\)")
+
+
+def shift_headings(md: str, top: int) -> str:
+    """The headings moved up or down together so the biggest is at level `top`."""
+    levels = [len(m.group(1)) for m in re.finditer(r"^(#{1,6})\s", md, re.MULTILINE)]
+    if not levels:
+        return md
+    delta = top - min(levels)
+    return re.sub(r"^(#{1,6})(?=\s)", lambda m: "#" * max(1, min(6, len(m.group(1)) + delta)), md, flags=re.MULTILINE)
+
+
 def tidy(reply: str, heading: str, part: Part | None = None) -> str:
-    """The reply as notes under the chapter's ## heading: no repeat of that heading, topics at ###, and the
-    highlighted pictures where the AI marked them."""
+    """The reply as notes for under the chapter's heading: no repeat of that heading, topics at ###, no page
+    references, and the highlighted pictures where the AI marked them."""
     md = clean_reply(reply)
     if heading:
         md = drop_added_title(md, "", heading)
-    md = re.sub(r"^#{1,2}(?=\s)", "###", md, flags=re.MULTILINE)
+    md = _PAGE_REF.sub("", shift_headings(md, 3))
     if part is not None:
         md = place_pictures(md, part)
     return _space_headings(separate_lines(md)).strip()
@@ -282,9 +295,11 @@ def _ask(question: str) -> tuple[str, str | None, str | None]:
     return "".join(pieces), provider, note
 
 
-def write_part(book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None) -> tuple[str, str | None, str | None]:
+def write_part(
+    book_title: str, part: Part, texts: dict[int, str], under: dict[int, str] | None = None, existing: str = ""
+) -> tuple[str, str | None, str | None]:
     """The notes for one part: (Markdown, provider, note). Raises GeminiError if no AI could write them."""
-    question = request(book_title, part, texts, under)
+    question = request(book_title, part, texts, under, existing)
     best: tuple[float, str, str | None, str | None] | None = None
     for attempt in range(2):
         reply, provider, note = _ask(question if attempt == 0 else question + REMINDER)
@@ -300,43 +315,120 @@ def write_part(book_title: str, part: Part, texts: dict[int, str], under: dict[i
     return best[1], best[2], best[3]
 
 
-# --------------------------------------------------------------------------- what's kept, and the note
-def written(recap: HighlightRecap | None) -> dict[str, str]:
-    if recap is None:
-        return {}
+# --------------------------------------------------------------------------- which highlights are in which note
+def is_marked(h: Highlight) -> bool:
+    """Something to write up: highlighted words, or a highlighted picture."""
+    return bool(h.text.strip()) or (is_picture(h) and bool(h.image))
+
+
+def highlight_key(h: Highlight) -> str:
+    """What a highlight says: when it changes (a note added to it, say), it's written up again."""
+    return _key([h])[:16]
+
+
+def added(recap: HighlightRecap | None) -> dict[str, dict[str, str]]:
+    """{note id: {highlight id: its key when it was added}}"""
     try:
-        data = json.loads(recap.parts)
+        data = json.loads(recap.added) if recap else {}
     except (ValueError, TypeError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def store(recap: HighlightRecap, key: str, markdown: str) -> None:
-    recap.parts = json.dumps({**written(recap), key: markdown}, ensure_ascii=False)
+def not_in(recap: HighlightRecap | None, note_id: int | None, highlights: list[Highlight]) -> list[Highlight]:
+    """The highlights still to add to this note (all of them for a new note)."""
+    done = added(recap).get(str(note_id), {}) if note_id else {}
+    return [h for h in highlights if is_marked(h) and done.get(str(h.id)) != highlight_key(h)]
 
 
-def prune(recap: HighlightRecap, current: list[Part]) -> None:
-    """Forget what was written for highlights since changed or removed."""
-    keep = {p.key for p in current}
-    recap.parts = json.dumps({k: v for k, v in written(recap).items() if k in keep}, ensure_ascii=False)
+def mark_added(recap: HighlightRecap, note_id: int, highlights: list[Highlight]) -> None:
+    data = added(recap)
+    data.setdefault(str(note_id), {}).update({str(h.id): highlight_key(h) for h in highlights})
+    recap.added = json.dumps(data)
 
 
-def note_markdown(current: list[Part], done: dict[str, str]) -> str:
-    out: list[str] = []
-    last: int | None = None
-    for p in current:
-        md = done.get(p.key)
-        if not md:
-            continue
-        if p.heading and p.group != last:
-            out.append(f"## {p.heading}")
-        last = p.group
-        out.append(md)
-    return "\n\n".join(out) + ("\n" if out else "")
+# --------------------------------------------------------------------------- the student's note
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_NUMBERING = re.compile(r"^\s*(?:(?:chapter|unit|part|section|lecture|topic|week)\s+[\divxlc]+|\d+(?:\.\d+)*)\s*[.:)\-–—]?\s*", re.IGNORECASE)
 
 
-def write_note(session: Session, book_id: int, recap: HighlightRecap, current: list[Part]) -> Notebook | None:
-    content = note_markdown(current, written(recap))
-    if not content:
-        return None
-    return keep_note(session, book_id, TITLE, content, recap)
+def is_markdown(content: str) -> bool:
+    """Notes from before Markdown are TipTap JSON documents: they can't be added to here."""
+    return not (content or "").lstrip().startswith("{")
+
+
+def _headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    """(line, level, text) of each heading outside code blocks."""
+    out: list[tuple[int, int, str]] = []
+    code = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            code = not code
+        elif not code and (m := _HEADING.match(line)):
+            out.append((i, len(m.group(1)), m.group(2)))
+    return out
+
+
+def _norm(title: str) -> str:
+    t = re.sub(r"[*_`]", "", title)
+    return " ".join(re.findall(r"\w+", _NUMBERING.sub("", t).lower()))
+
+
+def same_title(heading: str, chapter: str) -> bool:
+    """A note heading for this chapter: the same words (numbering aside), or the chapter's within it."""
+    a, b = _norm(heading), _norm(chapter)
+    if not a or not b:
+        return False
+    return a == b or (len(b) >= 5 and f" {b} " in f" {a} ") or (len(a) >= 5 and f" {a} " in f" {b} ")
+
+
+def find_section(md: str, chapter: str) -> tuple[int, int, int] | None:
+    """(heading line, end line (exclusive), level) of the note's section for this chapter."""
+    lines = md.split("\n")
+    heads = _headings(lines)
+    for n, (i, level, text) in enumerate(heads):
+        if same_title(text, chapter):
+            end = next((j for j, lv, _t in heads[n + 1 :] if lv <= level), len(lines))
+            return i, end, level
+    return None
+
+
+def existing_notes(md: str, chapter: str) -> str:
+    """What the note says about the chapter (its section), or the whole note when no section is headed for it."""
+    md = _IMAGE.sub("[picture]", md or "")
+    sec = find_section(md, chapter) if chapter else None
+    text = ("\n".join(md.split("\n")[sec[0] : sec[1]]) if sec else md).strip()
+    return text if len(text) <= NOTE_CHARS else text[:NOTE_CHARS].rstrip() + "\n…"
+
+
+def _join(before: str, block: str, after: str) -> str:
+    parts = [p for p in (before.rstrip("\n"), block.strip("\n"), after.lstrip("\n")) if p.strip()]
+    return "\n\n".join(parts).rstrip("\n") + "\n"
+
+
+def add_to_note(md: str, chapter: str, addition: str, chapters: list[str]) -> str:
+    """The note with `addition` put at the end of the chapter's section, or in a new section for the chapter,
+    before the section of the first later chapter the note has. What was already there isn't changed."""
+    md = md or ""
+    if not chapter:
+        return _join(md, addition, "")
+    lines = md.split("\n")
+    sec = find_section(md, chapter)
+    if sec:
+        start, end, level = sec
+        while end > start + 1 and not lines[end - 1].strip():
+            end -= 1
+        return _join("\n".join(lines[:end]), shift_headings(addition, min(6, level + 1)), "\n".join(lines[end:]))
+    order = next((n for n, c in enumerate(chapters) if c == chapter), len(chapters))
+    later = None
+    for i, level, text in _headings(lines):
+        n = next((k for k, c in enumerate(chapters) if same_title(text, c)), None)
+        if n is not None and n > order:
+            later = (i, level)
+            break
+    level = later[1] if later else 2
+    block = f"{'#' * level} {chapter}\n\n{shift_headings(addition, min(6, level + 1))}"
+    if later:
+        return _join("\n".join(lines[: later[0]]), block, "\n".join(lines[later[0] :]))
+    return _join(md, block, "")

@@ -107,11 +107,11 @@ export interface NoteSummary {
 }
 
 /** A book's formula sheet so far. */
+/** The notes highlights can be written into, and how many highlights each doesn't have yet. */
 export interface HighlightSummaryState {
   highlights: number
-  parts: number // groups of highlights written up together (a chapter, or a piece of a long one)
-  written: number // of those, already written
-  note_id: number | null
+  notes: { id: number; title: string; updated_at: string; folder: boolean; new: number }[] // most recently changed first
+  last_note_id: number | null // the note last added to
   running: boolean
 }
 

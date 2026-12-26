@@ -3,6 +3,15 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- `/highlights` now writes proper study notes into your own notes instead of a separate summary. Pick the note
+  to add to (the one you have open is offered first, or start a new one). For each chapter it reads what that
+  note already says, then writes notes on your highlights that explain them from the book's own text around
+  them, without repeating what you've written, and puts them under that chapter's heading in your note (or a
+  new heading for the chapter, in the book's order). Your own writing is never changed. Run it again later and
+  only what you've highlighted since is added. No more page numbers after every line.
+
 ## 1.7.0 (25 December 2026)
 
 - Pictures can be highlighted. Press the scissors (or S), then click a picture to take all of it, or drag

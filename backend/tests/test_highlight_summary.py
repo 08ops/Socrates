@@ -1,5 +1,6 @@
-"""Highlights summary: grouping highlights by chapter, the text around each, the checks on the AI's reply, and
-the endpoint (with a stand-in AI) that writes them into a note and only rewrites what changed."""
+"""Notes from highlights: grouping highlights by chapter, the text around each, the checks on the AI's reply,
+finding a chapter's place in the student's note, and the endpoint (with a stand-in AI) that adds notes for the
+highlights not yet in a note, without changing what the student wrote."""
 import json
 import re
 
@@ -101,56 +102,139 @@ def test_the_text_around_a_highlight_is_found():
 
 
 def test_the_reply_is_tidied_and_checked():
-    md = hs.tidy("```markdown\n## Cells\n\n# The membrane\nIt controls what enters.\n### Detail\n```", "Cells")
-    assert md == "### The membrane\n\nIt controls what enters.\n\n### Detail"
+    md = hs.tidy("```markdown\n## Cells\n\n# The membrane\nIt controls what enters (p. 1).\n### Detail\n```", "Cells")
+    assert md == "### The membrane\n\nIt controls what enters.\n\n##### Detail"  # levels kept relative, no page refs
     hl = [_hl(1, 1, "The cell membrane controls what enters and leaves")]
-    assert hs.coverage(hl, "The **cell membrane** controls what enters and leaves the cell (p. 1)") == 1.0
+    assert hs.coverage(hl, "The **cell membrane** controls what enters and leaves the cell") == 1.0
     assert hs.coverage(hl, "Cells have a boundary.") < hs.MIN_COVERAGE
 
 
-def test_a_summary_is_written_into_a_note(client, book, monkeypatch):
+def test_a_chapter_is_found_in_the_students_note():
+    assert hs.same_title("Chapter 3: Cells", "Cells") and hs.same_title("3.1 **Cells** and tissues", "Cells")
+    assert not hs.same_title("Plants", "Cells") and not hs.same_title("Cellsius", "Cells")
+    note = "# My biology\n\nIntro.\n\n## Chapter 1: Cells\n\nMine about cells. ![x](/a.png)\n\n### Membranes\n\nMore.\n\n## Plants\n\nPlants make food.\n"
+    assert hs.find_section(note, "Cells")[2] == 2
+    seen = hs.existing_notes(note, "Cells")
+    assert seen.startswith("## Chapter 1: Cells") and "### Membranes" in seen and "Plants make food" not in seen and "[picture]" in seen
+    assert hs.existing_notes(note, "Genetics") == note.strip().replace("![x](/a.png)", "[picture]")  # no section: the whole note
+
+
+def test_notes_go_into_the_chapters_section_or_a_new_one_in_order():
+    note = "# My biology\n\n## Cells\n\nMine about cells.\n\n\n## Plants\n\nPlants make food.\n"
+    out = hs.add_to_note(note, "Cells", "### Membranes\n\nThey control entry.", ["Cells", "Plants", "Genetics"])
+    assert out == "# My biology\n\n## Cells\n\nMine about cells.\n\n### Membranes\n\nThey control entry.\n\n## Plants\n\nPlants make food.\n"
+
+    only_plants = "## Plants\n\nPlants make food.\n"
+    out = hs.add_to_note(only_plants, "Cells", "### Membranes\n\nThey control entry.", ["Cells", "Plants"])
+    assert out == "## Cells\n\n### Membranes\n\nThey control entry.\n\n## Plants\n\nPlants make food.\n"
+    out = hs.add_to_note(only_plants, "Genetics", "### Genes\n\nUnits.", ["Cells", "Plants", "Genetics"])
+    assert out.endswith("Plants make food.\n\n## Genetics\n\n### Genes\n\nUnits.\n")
+
+    in_h1 = "# Cells\n\nMine.\n\n# Plants\n\nTheirs.\n"  # chapters at level 1: topics go in at level 2
+    assert "Mine.\n\n## Membranes\n\nThey control entry.\n\n# Plants" in hs.add_to_note(in_h1, "Cells", "### Membranes\n\nThey control entry.", ["Cells", "Plants"])
+    assert hs.add_to_note("", "Cells", "### A\n\nB.", ["Cells"]) == "## Cells\n\n### A\n\nB.\n"
+    assert hs.add_to_note("Loose notes.", "", "### A\n\nB.", []) == "Loose notes.\n\n### A\n\nB.\n"
+
+
+def new_note(client, book_id, content, title="Biology notes"):
+    r = client.post("/api/notebooks", json={"book_id": book_id, "title": title, "content": content})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_notes_are_added_to_the_students_note(client, book, monkeypatch):
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
+    mine = "# Cells\n\nMy own line about cells.\n\n# Plants\n\nPlants make food.\n"
+    nid = new_note(client, book["id"], mine)
     highlight(client, book["id"], 3, "Light energy is converted into chemical energy", note="exam!")
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
     highlight(client, book["id"], 2, "Mitochondria release energy from glucose in respiration.")
 
-    ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
-    assert ev[0]["plan"] == {"highlights": 3, "parts": 2, "todo": 2}
+    state = client.get(f"/api/books/{book['id']}/highlights/summary").json()
+    assert state["highlights"] == 3 and state["last_note_id"] is None and state["running"] is False
+    assert {"id": nid, "title": "Biology notes", "folder": False, "new": 3}.items() <= next(n for n in state["notes"] if n["id"] == nid).items()
+
+    ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
+    assert ev[0]["plan"] == {"highlights": 3, "new": 3, "parts": 2}
     assert ev[1] == {"part": 1, "of": 2, "heading": "Cells", "from": 1, "to": 2}
-    done = ev[-1]
-    assert done["done"] and done["highlights"] == 3 and done["note_id"]
+    assert ev[-1] == {"done": True, "highlights": 3, "added": 3, "note_id": nid}
 
     first = calls[0]
     assert first.mode == "highlights" and first.system == hs.SYSTEM and tutor.is_deep(first)
     assert 'Book: "Biology"' in first.question and 'Chapter: "Cells"' in first.question
-    assert "After it: It is made of a phospholipid bilayer." in first.question  # the text around the highlight
-    assert "Student's note: exam!" in calls[1].question
+    assert "My own line about cells." in first.question and "Plants make food." not in first.question  # the chapter's section
+    assert "After it: It is made of a phospholipid bilayer." in first.question
+    assert "Plants make food." in calls[1].question and "Student's note: exam!" in calls[1].question
 
-    note = client.get(f"/api/notebooks/{done['note_id']}").json()
-    assert note["title"] == "Highlights summary" and note["book_id"] == book["id"]
-    content = note["content"]
-    assert content.count("## Cells") == 1  # the repeated heading was dropped
-    assert content.index("## Cells") < content.index("The cell membrane") < content.index("Mitochondria") < content.index("## Plants") < content.index("Light energy")
+    content = client.get(f"/api/notebooks/{nid}").json()["content"]
+    assert content.startswith(mine.split("# Plants")[0].rstrip())  # the student's writing is as it was
+    order = ["# Cells", "My own line about cells.", "## Key points", "The cell membrane", "Mitochondria", "# Plants", "Plants make food.", "Light energy"]
+    assert [content.index(x) for x in order] == sorted(content.index(x) for x in order)
+    assert content.count("# Cells") == 1 and "(p. " not in content
     state = client.get(f"/api/books/{book['id']}/highlights/summary").json()
-    assert state == {"highlights": 3, "parts": 2, "written": 2, "note_id": done["note_id"], "running": False}
+    assert state["last_note_id"] == nid and next(n for n in state["notes"] if n["id"] == nid)["new"] == 0
 
-    # Nothing new: nothing is asked, and the note stays the same.
+    # Nothing new for this note: nothing is asked.
     calls.clear()
-    again = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
-    assert calls == [] and again[0]["plan"]["todo"] == 0 and again[-1]["note_id"] == done["note_id"]
+    again = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
+    assert calls == [] and again[0]["plan"]["new"] == 0 and client.get(f"/api/notebooks/{nid}").json()["content"] == content
 
-    # One more highlight in Plants: only that chapter is written again.
+    # One more highlight: only it is written, into its chapter.
     highlight(client, book["id"], 4, "The rate of photosynthesis is limited by light intensity")
-    more = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
-    assert more[0]["plan"] == {"highlights": 4, "parts": 2, "todo": 1} and len(calls) == 1 and 'Chapter: "Plants"' in calls[0].question
-    content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
-    assert "The cell membrane" in content and "limited by light intensity" in content
+    more = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
+    assert more[0]["plan"] == {"highlights": 4, "new": 1, "parts": 1} and len(calls) == 1
+    assert "limited by light intensity" in calls[0].question and "Mitochondria release" not in calls[0].question
+    assert client.get(f"/api/notebooks/{nid}").json()["content"].rstrip().endswith("limited by light intensity")
 
-    # Make it again: every part.
-    calls.clear()
-    _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"fresh": True}))
-    assert len(calls) == 2
+
+def test_a_new_note_gets_every_highlight(client, book, monkeypatch):
+    monkeypatch.setattr(tutor, "stream_answer", fake_ai([]))
+    highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
+    highlight(client, book["id"], 3, "Light energy is converted into chemical energy")
+    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
+    note = client.get(f"/api/notebooks/{done['note_id']}").json()
+    assert note["title"] == hs.TITLE and note["book_id"] == book["id"]
+    assert note["content"].index("## Cells") < note["content"].index("The cell membrane") < note["content"].index("## Plants")
+    second = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": None}))[-1]
+    assert second["note_id"] != done["note_id"] and second["added"] == 2  # another new note: all of them again
+
+
+def test_what_the_student_saves_meanwhile_is_kept(client, book, monkeypatch):
+    nid = new_note(client, book["id"], "## Cells\n\nFirst thought.\n")
+    inner = fake_ai([])
+
+    def typing_meanwhile(inp):
+        client.put(f"/api/notebooks/{nid}", json={"content": "## Cells\n\nFirst thought.\n\nTyped while it wrote.\n"})
+        yield from inner(inp)
+
+    monkeypatch.setattr(tutor, "stream_answer", typing_meanwhile)
+    highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
+    _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
+    content = client.get(f"/api/notebooks/{nid}").json()["content"]
+    assert "Typed while it wrote." in content and content.index("Typed while it wrote.") < content.index("The cell membrane")
+
+
+def test_only_the_books_and_its_folders_notes(client, book, monkeypatch, tmp_path):
+    monkeypatch.setattr(tutor, "stream_answer", fake_ai([]))
+    highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
+    with open(make_book(tmp_path / "other.pdf"), "rb") as f:
+        other = client.post("/api/books", files={"file": ("other.pdf", f, "application/pdf")}).json()
+    theirs = new_note(client, other["id"], "Other book.")
+    old = new_note(client, book["id"], '{"type": "doc", "content": []}')  # from before Markdown
+    ids = {n["id"] for n in client.get(f"/api/books/{book['id']}/highlights/summary").json()["notes"]}
+    assert theirs not in ids and old not in ids
+    ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": theirs}))
+    assert ev[-1]["kind"] == "note" and client.get(f"/api/notebooks/{theirs}").json()["content"] == "Other book."
+
+    folder = client.post("/api/folders", json={"name": f"Bio {tmp_path.name}"}).json()
+    client.patch(f"/api/books/{book['id']}", json={"folder_id": folder["id"]})
+    shared = client.post("/api/notebooks", json={"folder_id": folder["id"], "title": "Folder notes", "content": ""}).json()["id"]
+    assert shared in {n["id"] for n in client.get(f"/api/books/{book['id']}/highlights/summary").json()["notes"]}
+    assert _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": shared}))[-1]["done"]
+    client.delete(f"/api/books/{other['id']}")
+    client.patch(f"/api/books/{book['id']}", json={"folder_id": None})
+    client.delete(f"/api/folders/{folder['id']}")
 
 
 def test_a_reply_that_strays_from_the_highlights_is_asked_for_again(client, book, monkeypatch):
@@ -175,27 +259,17 @@ def test_a_run_cut_short_carries_on_next_time(client, book, monkeypatch):
 
     calls.clear()
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
-    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
+    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": err["note_id"]}))[-1]
     assert len(calls) == 1 and 'Chapter: "Plants"' in calls[0].question
-    assert done["note_id"] == err["note_id"] and "Light energy" in client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
-
-
-def test_a_note_the_student_changed_is_left_alone(client, book, monkeypatch):
-    monkeypatch.setattr(tutor, "stream_answer", fake_ai([]))
-    highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
-    first = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]["note_id"]
-    client.put(f"/api/notebooks/{first}", json={"content": "My own version."})
-    highlight(client, book["id"], 2, "Mitochondria release energy from glucose in respiration.")
-    second = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]["note_id"]
-    assert second != first and client.get(f"/api/notebooks/{first}").json()["content"] == "My own version."
-    assert "Mitochondria" in client.get(f"/api/notebooks/{second}").json()["content"]
+    content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
+    assert done["note_id"] == err["note_id"] and content.count("The cell membrane") == 1 and "Light energy" in content
 
 
 def test_no_highlights_means_no_note(client, book, monkeypatch):
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
     ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
-    assert ev == [{"plan": {"highlights": 0, "parts": 0, "todo": 0}}, {"done": True, "highlights": 0, "parts": 0, "note_id": None}]
+    assert ev == [{"plan": {"highlights": 0, "new": 0, "parts": 0}}, {"done": True, "highlights": 0, "added": 0, "note_id": None}]
     assert calls == []
 
 
@@ -220,17 +294,18 @@ def test_a_new_run_takes_over(client, book, monkeypatch):
 
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
+    nid = new_note(client, book["id"], "")
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
     highlight(client, book["id"], 3, "Light energy is converted into chemical energy")
-    old = route.run_summary(book["id"], route.book_path(_book(book["id"])), "Biology", False)
+    old = route.run_summary(book["id"], route.book_path(_book(book["id"])), "Biology", nid)
     next(old), next(old)  # the plan, then part 1 of 2 is about to be written
     assert client.get(f"/api/books/{book['id']}/highlights/summary").json()["running"] is True
 
-    new = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
+    new = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
     assert new[-1]["done"]
-    rest = [json.loads(e[6:]) for e in old]  # the old run finishes the part it was on, then stops
-    assert [sorted(e) for e in rest] == [["note_id", "provider", "written"]]
-    assert len(client.get("/api/notebooks", params={"book_id": book["id"]}).json()) == 1
+    assert list(old) == []  # the old run drops what it was writing: the new one has added it
+    content = client.get(f"/api/notebooks/{nid}").json()["content"]
+    assert content.count("The cell membrane") == 1 and content.count("Light energy") == 1
     assert client.get(f"/api/books/{book['id']}/highlights/summary").json()["running"] is False
 
 

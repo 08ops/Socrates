@@ -19,6 +19,10 @@ export interface NotesPanelHandle {
   openNote: (id: number) => Promise<void>
   /** Load this note again if it's the one showing (it was rewritten elsewhere). */
   refresh: (id: number) => Promise<void>
+  /** The note showing, once it has been saved (null for a new one not written in yet). */
+  currentNoteId: () => number | null
+  /** Save what's been typed and not saved yet. */
+  flush: () => Promise<void>
 }
 
 type Scope = 'book' | 'folder' | 'all'
@@ -127,6 +131,10 @@ export default function NotesPanel({
     openNote: show,
     refresh: async (id) => {
       if (open?.note?.id === id) await show(id)
+    },
+    currentNoteId: () => open?.note?.id ?? null,
+    flush: async () => {
+      await editor.current?.flush()
     },
   }))
 

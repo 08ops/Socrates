@@ -431,8 +431,8 @@ export default function NoteEditor({
                       onHighlightSummary()
                     }}
                   >
-                    <span className="block text-sm">Highlights summary</span>
-                    <span className="block text-xs text-muted">Your highlights in this book, written up by chapter</span>
+                    <span className="block text-sm">Notes from highlights</span>
+                    <span className="block text-xs text-muted">Your highlights in this book, written into this note</span>
                   </button>
                 )}
               </div>

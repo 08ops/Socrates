@@ -25,7 +25,7 @@ export function commandsFor(folder: Folder | null, canStudy: boolean, canFormula
       : []),
     { name: 'all', mode: 'library', does: 'Answer from all your books', arg: { label: 'question', required: true } },
     ...(canFormulas ? [{ name: 'formulas', action: 'formulas' as const, does: 'Make a formula sheet' }] : []),
-    ...(canHighlights ? [{ name: 'highlights', action: 'highlights' as const, does: 'Summarize my highlights into a note' }] : []),
+    ...(canHighlights ? [{ name: 'highlights', action: 'highlights' as const, does: 'Write my highlights into my notes' }] : []),
     ...(canStudy ? [{ name: 'study', action: 'study' as const, does: 'Open the study page' }] : []),
     { name: 'clear', action: 'clear', does: 'Start a new conversation' },
   ]

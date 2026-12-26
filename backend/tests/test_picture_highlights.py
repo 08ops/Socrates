@@ -115,7 +115,7 @@ def test_highlighted_pictures_go_into_the_summary(client, book, monkeypatch):
     assert "[3] Page 1: a PICTURE, marker [[PICTURE 3]]" in asked
     content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
     photo_md, chart_md = f"![p. 1|{hs.PICTURE_WIDTH}]({photo['image']})", f"![p. 1|{hs.PICTURE_WIDTH}]({chart['image']})"
-    assert f"(p. 1).\n\n{photo_md}\n\nA nerve cell" in content  # where the AI put it, on a line of its own
+    assert f"many shapes.\n\n{photo_md}\n\nA nerve cell" in content  # where the AI put it, on a line of its own
     assert content.rstrip().endswith(chart_md)  # left out by the AI: added at the end
     assert "[[PICTURE" not in content  # a marker for no picture is dropped
 

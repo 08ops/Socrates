@@ -99,7 +99,7 @@ export default function Reader({
   const lightPages = useRef<PageStyle>(pages === 'dark' ? 'original' : pages) // what "Dark pages" switches back to
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
   const [formulaSheet, setFormulaSheet] = useState(false)
-  const [highlightSummary, setHighlightSummary] = useState(false)
+  const [highlightSummary, setHighlightSummary] = useState<{ noteId: number | null } | null>(null) // the note open when it was asked for
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
@@ -259,6 +259,10 @@ export default function Reader({
   /** The formula sheet's note was rewritten: show the new version if it's the note open. */
   const refreshNote = useCallback((id: number) => {
     notes.current?.refresh(id)
+  }, [])
+  const openHighlightNotes = () => setHighlightSummary({ noteId: notes.current?.currentNoteId() ?? null })
+  const flushNotes = useCallback(async () => {
+    await notes.current?.flush()
   }, [])
   const noteTitle = currentChapter?.title ?? ''
 
@@ -582,7 +586,7 @@ export default function Reader({
                   bookTitle={book.title}
                   onJump={(h) => viewer.current?.scrollToPage(h.page, true)}
                   onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
-                  onSummary={() => setHighlightSummary(true)}
+                  onSummary={openHighlightNotes}
                 />
               ) : (
                 <SearchPanel bookId={bookId} folder={folder} initialQuery={options.q} onJump={jump} onAsk={(scope, q) => ask(scope, page, { question: q })} />
@@ -683,7 +687,7 @@ export default function Reader({
               onAddToNotes={addToNotes}
               onStudy={study}
               onFormulaSheet={() => setFormulaSheet(true)}
-              onHighlightSummary={() => setHighlightSummary(true)}
+              onHighlightSummary={openHighlightNotes}
             />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
@@ -694,7 +698,7 @@ export default function Reader({
               place={notePlace}
               suggestedTitle={noteTitle}
               onFormulaSheet={() => setFormulaSheet(true)}
-              onHighlightSummary={() => setHighlightSummary(true)}
+              onHighlightSummary={openHighlightNotes}
             />
           </div>
         </aside>
@@ -727,10 +731,12 @@ export default function Reader({
       {highlightSummary && (
         <HighlightSummaryDialog
           book={book}
-          onClose={() => setHighlightSummary(false)}
+          defaultNoteId={highlightSummary.noteId}
+          beforeWrite={flushNotes}
+          onClose={() => setHighlightSummary(null)}
           onWritten={refreshNote}
           onOpen={(id) => {
-            setHighlightSummary(false)
+            setHighlightSummary(null)
             setShowPanel(true)
             setTab('notes')
             notes.current?.openNote(id)
