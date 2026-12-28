@@ -3,6 +3,7 @@ import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
+import { TableKit } from '@tiptap/extension-table'
 import {
   Bold,
   Check,
@@ -106,6 +107,7 @@ export default function NoteEditor({
   autoFocus,
   onFormulaSheet,
   onHighlightSummary,
+  onProcesses,
 }: {
   ref?: Ref<NoteEditorHandle>
   note: Note | null
@@ -121,8 +123,10 @@ export default function NoteEditor({
   autoFocus?: boolean
   /** Adds "Formula sheet" to the templates menu (in the reader). */
   onFormulaSheet?: () => void
-  /** Adds "Highlights summary" to the templates menu (in the reader). */
+  /** Adds "Notes from highlights" to the templates menu (in the reader). */
   onHighlightSummary?: () => void
+  /** Adds "Processes" to the templates menu (in the reader). */
+  onProcesses?: () => void
 }) {
   const toast = useToast()
   const [title, setTitle] = useState(note?.title ?? '')
@@ -224,6 +228,7 @@ export default function NoteEditor({
       NoteHighlight,
       InlineMath,
       BlockMath,
+      TableKit.configure({ table: { resizable: false } }),
       Markdown,
       Placeholder.configure({
         placeholder: 'Start writing…',
@@ -433,6 +438,18 @@ export default function NoteEditor({
                   >
                     <span className="block text-sm">Notes from highlights</span>
                     <span className="block text-xs text-muted">Your highlights in this book, written into this note</span>
+                  </button>
+                )}
+                {onProcesses && (
+                  <button
+                    className={`block w-full px-3 py-1.5 text-left hover:bg-sunken ${onFormulaSheet || onHighlightSummary ? '' : 'border-t border-line'}`}
+                    onClick={() => {
+                      setTemplatesOpen(false)
+                      onProcesses()
+                    }}
+                  >
+                    <span className="block text-sm">Processes</span>
+                    <span className="block text-xs text-muted">Steps and a worked example for each process, written into this note</span>
                   </button>
                 )}
               </div>

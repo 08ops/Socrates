@@ -54,6 +54,7 @@ export default function SocratesPanel({
   onStudy,
   onFormulaSheet,
   onHighlightSummary,
+  onProcesses,
 }: {
   book: Book
   folder: Folder | null // the folder the book is in, if any
@@ -64,6 +65,7 @@ export default function SocratesPanel({
   onStudy?: () => void
   onFormulaSheet?: () => void
   onHighlightSummary?: () => void
+  onProcesses?: () => void
 }) {
   const toast = useToast()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -83,7 +85,7 @@ export default function SocratesPanel({
   const lastRequest = useRef<number>(-1)
   // Questions from the reader wait for the history, or it would load over the question just sent.
   const [loaded, setLoaded] = useState(false)
-  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary)
+  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses)
 
   useEffect(() => {
     api
@@ -261,6 +263,11 @@ export default function SocratesPanel({
     if (c.action === 'highlights') {
       setInput('')
       onHighlightSummary?.()
+      return
+    }
+    if (c.action === 'processes') {
+      setInput('')
+      onProcesses?.()
       return
     }
     if (c.arg?.required && !rest && !attachment) return focusInput(`/${c.name} `)

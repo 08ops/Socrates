@@ -3,6 +3,18 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- `/processes` (or **Processes** in a note's templates menu) goes through the chapter you're in, or the whole
+  book or slide deck, for processes: methods you carry out, like converting a decimal number to binary, and
+  sequences of stages, like a cycle. Each one is written into the note you pick (or a new one), under its
+  chapter's heading: what it's for, numbered steps, and a worked example worked through in full (the
+  material's own, or a new one), with tables for the working and formulas. Where a step needs a diagram, the
+  figure is cut out of the material and put in. It reads what the note already has, so nothing is repeated, and
+  pages it has gone through are skipped next time.
+- Notes have tables. Tables from Socrates' answers come in as tables instead of "a | b | c" lines, and they're
+  kept in PDF and Word exports.
+
 ## 1.8.0 (28 December 2026)
 
 - `/highlights` now writes proper study notes into your own notes instead of a separate summary. Pick the note

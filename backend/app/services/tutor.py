@@ -26,7 +26,7 @@ from . import local_service as local
 from . import model_download
 
 EASY_MODES = {"define", "simplify"}
-DEEP_MODES = {"socratic", "summarize", "answers", "highlights", "order"}
+DEEP_MODES = {"socratic", "summarize", "answers", "highlights", "order", "processes"}
 # Problems the next step in the chain can cover for. Anything else (a bad key, a bug) is shown as is.
 MOVE_ON_KINDS = {"no_key", "rate_limit", "not_found", "denied", "unavailable", "offline", "too_large", "local"}
 # Problems that last a while, so the model is skipped for that long.
@@ -183,7 +183,7 @@ def _run(steps: list[Step]) -> Iterator[dict]:
 
 def stream_answer(inp: gem.AskInput) -> Iterator[dict]:
     """Yields {"provider": name, "note"?: str} once, then {"t": text} pieces."""
-    text_only = not inp.snip_png and not inp.context_images
+    text_only = not inp.snip_png and not inp.context_images and not inp.pictures
     gemini = _gemini_steps(gemini_models(is_deep(inp)), lambda model: gem.stream_answer(inp, model))
     if not text_only:
         yield from _run(gemini)

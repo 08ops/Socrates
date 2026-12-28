@@ -141,3 +141,44 @@ def test_math_render():
     flat = math_render.render("x", 10.5)
     assert flat and flat.descent < 0.5 and flat.width < pic.width * 2
     assert math_render.render(r"\frac{a}{", 10.5) is None and math_render.render("  ", 10.5) is None
+
+
+TABLE_DOC = {
+    "type": "doc",
+    "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Convert 13 to binary."}]},
+        {"type": "table", "content": [
+            {"type": "tableRow", "content": [
+                {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Division"}]}]},
+                {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Remainder"}]}]},
+            ]},
+            {"type": "tableRow", "content": [
+                {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "13 / 2"}]}]},
+                {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "1", "marks": [{"type": "bold"}]}]}]},
+            ]},
+            {"type": "tableRow", "content": [  # a short row
+                {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "6 / 2"}]}]},
+            ]},
+        ]},
+    ],
+}
+
+
+def test_tables_in_word():
+    import io
+
+    from docx import Document
+
+    d = Document(io.BytesIO(to_docx(TABLE_DOC, "Binary")))
+    assert len(d.tables) == 1
+    t = d.tables[0]
+    assert [[c.text for c in row.cells] for row in t.rows] == [["Division", "Remainder"], ["13 / 2", "1"], ["6 / 2", ""]]
+    assert t.rows[0].cells[0].paragraphs[0].runs[0].bold
+
+
+def test_tables_in_pdf():
+    text = pymupdf.open(stream=to_pdf(TABLE_DOC, "Binary"), filetype="pdf")[0].get_text()
+    for word in ("Division", "Remainder", "13 / 2", "6 / 2"):
+        assert word in text
+    page = pymupdf.open(stream=to_pdf(TABLE_DOC, "Binary"), filetype="pdf")[0]
+    assert len(page.get_drawings()) >= 1  # the grid

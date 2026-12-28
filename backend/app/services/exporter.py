@@ -1,7 +1,7 @@
 """Export a TipTap (ProseMirror) JSON notebook to DOCX or PDF.
 
 Supported nodes: paragraph, heading, bulletList, orderedList, listItem, taskList/taskItem,
-blockquote, codeBlock, horizontalRule, hardBreak, image, text (marks: bold, italic,
+blockquote, codeBlock, horizontalRule, hardBreak, image, table (tableRow, tableHeader, tableCell), text (marks: bold, italic,
 underline, strike, code, link, highlight). Unknown nodes fall back to their children.
 """
 from __future__ import annotations
@@ -245,6 +245,8 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
         run.font.size = Pt(9.5)
     elif t == "horizontalRule":
         _docx_hr(doc)
+    elif t == "table":
+        _docx_table(doc, node)
     elif t == "blockMath":
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -275,6 +277,42 @@ def _docx_block(doc, node: Node, depth: int = 0, style: str | None = None) -> No
     else:
         for c in _children(node):
             _docx_block(doc, c, depth)
+
+
+def _table_rows(node: Node) -> list[list[Node]]:
+    """A table's rows as lists of cells, every row as wide as the widest."""
+    rows = [[c for c in _children(r) if c.get("type") in ("tableCell", "tableHeader")] for r in _children(node) if r.get("type") == "tableRow"]
+    return [r for r in rows if r]
+
+
+def _cell_header(cell: Node) -> bool:
+    return cell.get("type") == "tableHeader"
+
+
+def _docx_table(doc, node: Node) -> None:
+    rows = _table_rows(node)
+    if not rows:
+        return
+    width = max(len(r) for r in rows)
+    table = doc.add_table(rows=len(rows), cols=width)
+    table.style = "Table Grid"
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            target = table.cell(r, c)
+            blocks = [b for b in _children(cell)] or [{"type": "paragraph"}]
+            first = True
+            for b in blocks:
+                if b.get("type") == "paragraph":
+                    p = target.paragraphs[0] if first else target.add_paragraph()
+                    _docx_runs(p, _children(b))
+                    if _cell_header(cell):
+                        for run in p.runs:
+                            run.bold = True
+                else:
+                    p = target.paragraphs[0] if first else target.add_paragraph()
+                    p.add_run(plain_text(b))
+                first = False
+    doc.add_paragraph()
 
 
 def _docx_float(inline, side: str, description: str) -> None:
@@ -549,6 +587,8 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
             flow.append(Spacer(1, 6))
         elif t == "codeBlock":
             flow.append(XPreformatted(escape(plain_text(node)), st["code"]))
+        elif t == "table":
+            flow.extend(_rl_table(node, st))
         elif t == "blockMath":
             flow.extend(_rl_display_math(_latex(node), st))
         elif t == "horizontalRule":
@@ -568,6 +608,41 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
         else:
             flow.extend(_rl_blocks(_children(node), st, quote))
     return flow
+
+
+def _rl_table(node: Node, st: dict[str, ParagraphStyle]) -> list:
+    rows = _table_rows(node)
+    if not rows:
+        return []
+    width = max(len(r) for r in rows)
+    cell_style = ParagraphStyle("cell", parent=st["body"], spaceBefore=0, spaceAfter=0)
+    head_style = ParagraphStyle("cellHead", parent=cell_style, fontName=f"{BODY}-Bold")
+    data, header = [], False
+    for r, row in enumerate(rows):
+        line = []
+        for cell in row:
+            style = head_style if _cell_header(cell) else cell_style
+            inner = []
+            for b in _children(cell):
+                markup = _rl_inline(_children(b)) if b.get("type") == "paragraph" else escape(plain_text(b))
+                inner.append(Paragraph(markup or "&nbsp;", style))
+            line.append(inner or [Paragraph("&nbsp;", style)])
+        line += [[Paragraph("&nbsp;", cell_style)]] * (width - len(line))
+        data.append(line)
+        header = header or (r == 0 and all(_cell_header(c) for c in row))
+    table = Table(data, colWidths=[f"{100 / width:.4f}%"] * width, repeatRows=1 if header else 0, hAlign="LEFT")
+    style = [
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#bbbbbb")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]
+    if header:
+        style.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f1f4")))
+    table.setStyle(TableStyle(style))
+    return [Spacer(1, 4), table, Spacer(1, 8)]
 
 
 def to_pdf(doc_json: Node, title: str) -> bytes:

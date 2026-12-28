@@ -44,6 +44,7 @@ export default function NotesPanel({
   suggestedTitle,
   onFormulaSheet,
   onHighlightSummary,
+  onProcesses,
 }: {
   ref?: Ref<NotesPanelHandle>
   book: Book
@@ -52,6 +53,7 @@ export default function NotesPanel({
   suggestedTitle: string
   onFormulaSheet?: () => void
   onHighlightSummary?: () => void
+  onProcesses?: () => void
 }) {
   const toast = useToast()
   const [open, setOpen] = useState<Open | null>(null)
@@ -195,6 +197,7 @@ export default function NotesPanel({
           autoFocus={open.key.startsWith('new') && open.key !== 'new'}
           onFormulaSheet={onFormulaSheet}
           onHighlightSummary={onHighlightSummary}
+          onProcesses={onProcesses}
           leading={
             <button className="btn-icon relative" onClick={() => setView('list')} title="All notes">
               <List size={16} />

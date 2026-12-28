@@ -14,7 +14,7 @@ from .. import config
 
 # Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
 ANSWER_TIMEOUT_MS = 60_000
-LONG_MODES = {"answers", "highlights", "order"}  # a long reply, after a long think: given the summary's time
+LONG_MODES = {"answers", "highlights", "order", "processes"}  # a long reply, after a long think: given the summary's time
 SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).
@@ -173,6 +173,7 @@ class AskInput:
     chapter_title: str | None = None
     context_pages: list[tuple[int, str]] = field(default_factory=list)
     context_images: list[tuple[int, bytes]] = field(default_factory=list)  # scanned pages
+    pictures: list[tuple[str, bytes]] = field(default_factory=list)  # (label, PNG or JPEG), shown before the question
     snip_png: bytes | None = None
     history: list[tuple[str, str]] = field(default_factory=list)  # (role, text)
     # Folder / library questions: the books searched, as (tag, title), and the pages found, as (tag, page, text).
@@ -325,6 +326,9 @@ def _build_contents(inp: AskInput) -> list[types.Content]:
     for p, img in inp.context_images:
         # A scanned page, or a page whose text above loses its formulas and figures.
         label = f"[Picture of page {p}, whose text is above]" if p in with_text else f"[Scanned image of page {p}]"
+        parts.append(types.Part.from_text(text=label))
+        parts.append(types.Part.from_bytes(data=img, mime_type="image/jpeg" if img[:2] == b"\xff\xd8" else "image/png"))
+    for label, img in inp.pictures:
         parts.append(types.Part.from_text(text=label))
         parts.append(types.Part.from_bytes(data=img, mime_type="image/jpeg" if img[:2] == b"\xff\xd8" else "image/png"))
     if inp.snip_png:

@@ -24,11 +24,5 @@ export function markdownToHtml(md: string): string {
     html
       .replace(/<p>\s*@@MATH(\d+)@@\s*<\/p>/g, (m, i: string) => (math[Number(i)].display ? mathHtml(math[Number(i)].tex, true) : m))
       .replace(/@@MATH(\d+)@@/g, (_m, i: string) => mathHtml(math[Number(i)].tex, false))
-      // The editor has no tables yet: keep table rows readable as "a | b | c" paragraphs.
-      .replace(/<\/?(table|thead|tbody)>/g, '')
-      .replace(/<tr>([\s\S]*?)<\/tr>/g, (_m, row: string) => {
-        const cells = [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].trim())
-        return `<p>${cells.join(' | ')}</p>`
-      })
   )
 }

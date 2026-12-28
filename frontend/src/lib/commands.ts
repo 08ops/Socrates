@@ -7,10 +7,10 @@ export interface Command {
   mode?: Mode // what it asks Socrates to do
   arg?: { label: string; required: boolean } // what can follow it, e.g. "/define <term>"
   session?: 'socratic' | 'quiz' // plain replies keep going in this mode until it's ended
-  action?: 'clear' | 'study' | 'formulas' | 'highlights' // done here rather than asked
+  action?: 'clear' | 'study' | 'formulas' | 'highlights' | 'processes' // done here rather than asked
 }
 
-export function commandsFor(folder: Folder | null, canStudy: boolean, canFormulas = false, canHighlights = false): Command[] {
+export function commandsFor(folder: Folder | null, canStudy: boolean, canFormulas = false, canHighlights = false, canProcesses = false): Command[] {
   return [
     { name: 'explain', mode: 'explain', does: 'Explain this page or selection' },
     { name: 'simplify', mode: 'simplify', does: 'Explain it simply' },
@@ -26,6 +26,7 @@ export function commandsFor(folder: Folder | null, canStudy: boolean, canFormula
     { name: 'all', mode: 'library', does: 'Answer from all your books', arg: { label: 'question', required: true } },
     ...(canFormulas ? [{ name: 'formulas', action: 'formulas' as const, does: 'Make a formula sheet' }] : []),
     ...(canHighlights ? [{ name: 'highlights', action: 'highlights' as const, does: 'Write my highlights into my notes' }] : []),
+    ...(canProcesses ? [{ name: 'processes', action: 'processes' as const, does: 'Steps and worked examples into my notes' }] : []),
     ...(canStudy ? [{ name: 'study', action: 'study' as const, does: 'Open the study page' }] : []),
     { name: 'clear', action: 'clear', does: 'Start a new conversation' },
   ]

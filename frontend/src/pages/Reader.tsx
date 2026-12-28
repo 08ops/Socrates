@@ -32,6 +32,7 @@ import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import FormulaSheetDialog from '../components/FormulaSheetDialog'
 import HighlightSummaryDialog from '../components/HighlightSummaryDialog'
+import ProcessesDialog from '../components/ProcessesDialog'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
@@ -100,6 +101,7 @@ export default function Reader({
   const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
   const [formulaSheet, setFormulaSheet] = useState(false)
   const [highlightSummary, setHighlightSummary] = useState<{ noteId: number | null } | null>(null) // the note open when it was asked for
+  const [processes, setProcesses] = useState<{ noteId: number | null; page: number } | null>(null)
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
@@ -261,6 +263,7 @@ export default function Reader({
     notes.current?.refresh(id)
   }, [])
   const openHighlightNotes = () => setHighlightSummary({ noteId: notes.current?.currentNoteId() ?? null })
+  const openProcesses = () => setProcesses({ noteId: notes.current?.currentNoteId() ?? null, page })
   const flushNotes = useCallback(async () => {
     await notes.current?.flush()
   }, [])
@@ -688,6 +691,7 @@ export default function Reader({
               onStudy={study}
               onFormulaSheet={() => setFormulaSheet(true)}
               onHighlightSummary={openHighlightNotes}
+              onProcesses={openProcesses}
             />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
@@ -699,6 +703,7 @@ export default function Reader({
               suggestedTitle={noteTitle}
               onFormulaSheet={() => setFormulaSheet(true)}
               onHighlightSummary={openHighlightNotes}
+              onProcesses={openProcesses}
             />
           </div>
         </aside>
@@ -737,6 +742,23 @@ export default function Reader({
           onWritten={refreshNote}
           onOpen={(id) => {
             setHighlightSummary(null)
+            setShowPanel(true)
+            setTab('notes')
+            notes.current?.openNote(id)
+          }}
+        />
+      )}
+
+      {processes && (
+        <ProcessesDialog
+          book={book}
+          page={processes.page}
+          defaultNoteId={processes.noteId}
+          beforeWrite={flushNotes}
+          onClose={() => setProcesses(null)}
+          onWritten={refreshNote}
+          onOpen={(id) => {
+            setProcesses(null)
             setShowPanel(true)
             setTab('notes')
             notes.current?.openNote(id)

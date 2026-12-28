@@ -229,6 +229,15 @@ class HighlightRecap(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=now)
 
 
+class ProcessScan(SQLModel, table=True):
+    """A book's processes written into notes: which pages have been gone through for which note."""
+
+    book_id: int = Field(primary_key=True, foreign_key="book.id")
+    done: str = "{}"  # JSON {note id: [pages gone through for it]}
+    note_id: Optional[int] = None  # the note last added to
+    updated_at: datetime = Field(default_factory=now)
+
+
 class FormulaScan(SQLModel, table=True):
     """How far making a book's formula sheet got, and the note it was written into."""
 

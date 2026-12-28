@@ -115,6 +115,14 @@ export interface HighlightSummaryState {
   running: boolean
 }
 
+export interface ProcessesState {
+  pages: number // in the whole book
+  chapter: { title: string; from: number; to: number } | null // the one the page asked about is in
+  notes: { id: number; title: string; folder: boolean; left: { chapter: number; book: number } }[] // pages still to go through
+  last_note_id: number | null // the note last added to
+  running: boolean
+}
+
 export interface FormulaState {
   count: number
   note_id: number | null
@@ -553,6 +561,7 @@ export const api = {
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
   formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
   highlightSummaryState: (bookId: number) => request<HighlightSummaryState>(`/api/books/${bookId}/highlights/summary`),
+  processesState: (bookId: number, page: number) => request<ProcessesState>(`/api/books/${bookId}/processes?page=${page}`),
   plan: (week?: string) => request<Plan>(`/api/plan${week ? `?week=${week}` : ''}`),
   addPlanSession: (s: Omit<PlanSession, 'id'>) => request<PlanSession>('/api/plan/sessions', json('POST', s)),
   updatePlanSession: (id: number, s: Omit<PlanSession, 'id'>) => request<PlanSession>(`/api/plan/sessions/${id}`, json('PATCH', s)),
