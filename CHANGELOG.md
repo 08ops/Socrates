@@ -14,6 +14,16 @@ What changed in each version of Socrates. Downloads are on the
   pages it has gone through are skipped next time.
 - Notes have tables. Tables from Socrates' answers come in as tables instead of "a | b | c" lines, and they're
   kept in PDF and Word exports.
+- Highlighting:
+  - Pick a highlight's colour straight from the bar over the selected text, or press 1–4 (H still uses the last
+    colour).
+  - Highlighting over a highlight, or carrying one on, joins them into one highlight (with their notes) instead
+    of stacking a second on top.
+  - A passage that runs over a page break is marked on both pages. Before, only the first page was marked,
+    though all of it was saved.
+  - A word broken over a line end ("photo-" "synthesis") is saved whole.
+- The Highlights list is grouped by chapter, with a search box and a count for each colour. Clicking a highlight
+  goes to it, marks it for a moment and opens it, so you can change its colour or note or remove it from there.
 
 ## 1.8.0 (28 December 2026)
 

@@ -507,7 +507,8 @@ export const api = {
 
   highlights: (id: number) => request<Highlight[]>(`/api/books/${id}/highlights`),
   addHighlight: (id: number, h: Pick<Highlight, 'page' | 'color' | 'rects'> & Partial<Pick<Highlight, 'text' | 'note' | 'kind' | 'image'>>) =>
-    request<Highlight>(`/api/books/${id}/highlights`, json('POST', h)),
+    // One over highlights already there joins them: `merged` are the ones it took in (now gone).
+    request<Highlight & { merged: number[] }>(`/api/books/${id}/highlights`, json('POST', h)),
   /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
   pagePictures: (id: number, page: number) => request<number[][]>(`/api/books/${id}/pages/${page}/pictures`),
   updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>

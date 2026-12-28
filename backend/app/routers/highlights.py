@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api/books/{book_id}/highlights", tags=["highlights"]
 
 COLORS = ("yellow", "green", "blue", "pink")
 MAX_RECTS = 300
+TOUCH = 0.006  # of the page's width: boxes this close on a line meet
 
 
 def _out(h: Highlight) -> dict:
@@ -78,12 +79,74 @@ def _area_picture(book, page: int, box: list[float], given: str) -> str:
     return f"/api/images/{name}"
 
 
+def _same_line(a: list[float], b: list[float]) -> bool:
+    """Two boxes on one line of text: their middles within half a line of each other."""
+    height = min(a[3] - a[1], b[3] - b[1])
+    return abs((a[1] + a[3]) / 2 - (b[1] + b[3]) / 2) < 0.5 * height
+
+
+def _touch(a: list[float], b: list[float]) -> bool:
+    """Boxes on one line that overlap or meet (a highlight carried on from where another ends)."""
+    return _same_line(a, b) and a[0] <= b[2] + TOUCH and b[0] <= a[2] + TOUCH
+
+
+def overlaps(a: list[list[float]], b: list[list[float]]) -> bool:
+    return any(_touch(x, y) for x in a for y in b)
+
+
+def join_rects(rects: list[list[float]]) -> list[list[float]]:
+    """Boxes that touch on a line become one box; lines in reading order."""
+    out: list[list[float]] = []
+    for r in sorted(rects, key=lambda r: ((r[1] + r[3]) / 2, r[0])):
+        for o in out:
+            if _touch(o, r):
+                o[:] = [min(o[0], r[0]), min(o[1], r[1]), max(o[2], r[2]), max(o[3], r[3])]
+                break
+        else:
+            out.append(list(r))
+    return sorted(out, key=lambda r: ((r[1] + r[3]) / 2, r[0]))
+
+
+def _merge(session: Session, book, page: int, rects: list[list[float]], text: str, color: str, note: str) -> tuple[Highlight, list[int]] | None:
+    """A text highlight over (or carrying on from) highlights already on the page becomes one highlight with
+    them: their boxes joined, the words under them, the new colour, their notes kept. None if it touches none."""
+    old = [h for h in session.exec(select(Highlight).where(Highlight.book_id == book.id, Highlight.page == page, Highlight.kind == "text"))
+           if overlaps(rects, json.loads(h.rects or "[]"))]
+    if not old:
+        return None
+    old.sort(key=lambda h: h.id or 0)
+    keep, gone = old[0], old[1:]
+    joined = join_rects([r for h in old for r in json.loads(h.rects or "[]")] + rects)
+    try:
+        words = pdf_service.rects_text(book_path(book), page, joined)
+    except ValueError:
+        words = ""
+    notes = list(dict.fromkeys(n for n in [*(h.note.strip() for h in old), note] if n))
+    keep.rects = json.dumps([[round(v, 5) for v in r] for r in joined])
+    keep.text = (words or max([text, *(h.text for h in old)], key=len))[:5000]
+    keep.color = color
+    keep.note = " · ".join(notes)[:2000]
+    session.add(keep)
+    for h in gone:
+        session.delete(h)
+    session.commit()
+    session.refresh(keep)
+    return keep, [h.id for h in gone if h.id is not None]
+
+
 @router.post("")
 def add_highlight(book_id: int, body: HighlightIn, session: Session = Depends(get_session)) -> dict:
+    """A new highlight. One over highlights already there joins them instead: the reply is that highlight,
+    with `merged` listing the ids of the ones it took in (removed)."""
     book = get_book(book_id, session)
     if not 1 <= body.page <= book.page_count:
         raise HTTPException(400, "That page isn't in this book.")
     rects = _clean_rects(body.rects)
+    color = body.color if body.color in COLORS else "yellow"
+    if body.kind != "area":
+        merged = _merge(session, book, body.page, json.loads(rects), body.text.strip(), color, body.note.strip())
+        if merged:
+            return {**_out(merged[0]), "merged": merged[1]}
     text, image, kind = body.text.strip(), "", "text"
     if body.kind == "area":
         kind = "area"
@@ -95,7 +158,7 @@ def add_highlight(book_id: int, body: HighlightIn, session: Session = Depends(ge
         book_id=book_id,
         page=body.page,
         text=text[:5000],
-        color=body.color if body.color in COLORS else "yellow",
+        color=color,
         rects=rects,
         note=body.note.strip()[:2000],
         kind=kind,
@@ -104,7 +167,7 @@ def add_highlight(book_id: int, body: HighlightIn, session: Session = Depends(ge
     session.add(h)
     session.commit()
     session.refresh(h)
-    return _out(h)
+    return {**_out(h), "merged": []}
 
 
 class HighlightPatch(BaseModel):

@@ -450,6 +450,18 @@ body {
 .pdf-highlight-layer {
   mix-blend-mode: multiply;
 }
+.pdf-highlight-flash {
+  animation: pdf-highlight-flash 1.5s ease-out;
+}
+@keyframes pdf-highlight-flash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 3px var(--ribbon);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
 .pages-dark .pdf-highlight-layer {
   mix-blend-mode: normal;
   opacity: 0.35;

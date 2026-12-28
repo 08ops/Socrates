@@ -36,7 +36,7 @@ import ProcessesDialog from '../components/ProcessesDialog'
 import SummaryDialog from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
-import { colorCss, HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
+import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { escapeHtml } from '../lib/markdown'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
@@ -271,10 +271,14 @@ export default function Reader({
 
   // ---- highlights
   const highlight = async (sel: SelectionInfo, color?: HighlightColor) => {
+    if (color) reading.setHighlightColor(color)
     const c = color ?? reading.highlightColor()
     try {
-      const h = await api.addHighlight(bookId, { page: sel.page, text: sel.text, color: c, rects: sel.rects })
-      setHighlights((hs) => [...hs, h].sort((a, b) => a.page - b.page || a.id - b.id))
+      for (const part of sel.parts) {
+        // One over highlights already there comes back joined with them; those are gone.
+        const { merged, ...h } = await api.addHighlight(bookId, { page: part.page, text: part.text, color: c, rects: part.rects })
+        setHighlights((hs) => [...hs.filter((x) => x.id !== h.id && !merged.includes(x.id)), h].sort((a, b) => a.page - b.page || a.id - b.id))
+      }
     } catch (e) {
       toast((e as Error).message, 'error')
     }
@@ -298,10 +302,10 @@ export default function Reader({
   }
 
   // ---- selection toolbar
-  const onSelectionAction = (mode: Mode | 'quote' | 'listen' | 'highlight') => {
+  const onSelectionAction = (mode: Mode | 'quote' | 'listen' | 'highlight', color?: HighlightColor) => {
     if (!selection || !book) return
     if (mode === 'highlight') {
-      highlight(selection)
+      highlight(selection, color)
     } else if (mode === 'listen') {
       readToken.current++
       speak('selection', selection.text)
@@ -386,6 +390,9 @@ export default function Reader({
       if ((e.key === 'h' || e.key === 'H') && selection) {
         e.preventDefault()
         onSelectionAction('highlight')
+      } else if (/^[1-4]$/.test(e.key) && selection) {
+        e.preventDefault()
+        onSelectionAction('highlight', HIGHLIGHT_COLORS[Number(e.key) - 1].id)
       } else if (e.key === '/') {
         e.preventDefault()
         setShowOutline(true)
@@ -587,7 +594,8 @@ export default function Reader({
                 <HighlightList
                   highlights={highlights}
                   bookTitle={book.title}
-                  onJump={(h) => viewer.current?.scrollToPage(h.page, true)}
+                  chapters={chapters}
+                  onJump={(h) => viewer.current?.showHighlight(h)}
                   onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
                   onSummary={openHighlightNotes}
                 />
@@ -619,19 +627,20 @@ export default function Reader({
           >
             {selection && !snipMode && (
               <FloatingBar x={selection.x} y={selection.y < 56 ? selection.bottom + 8 : selection.y - 48}>
-                <BarButton
-                  icon={
-                    <span className="relative">
-                      <Highlighter size={15} />
-                      <span
-                        className="absolute -right-1 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[#1f1b16]"
-                        style={{ background: colorCss(reading.highlightColor()) }}
-                      />
-                    </span>
-                  }
-                  title="Highlight (H)"
-                  onClick={() => onSelectionAction('highlight')}
-                />
+                {HIGHLIGHT_COLORS.map((c, i) => (
+                  <button
+                    key={c.id}
+                    className="grid h-8 w-6 place-items-center rounded-md hover:bg-white/15"
+                    onClick={() => onSelectionAction('highlight', c.id)}
+                    title={`Highlight ${c.label.toLowerCase()} (${c.id === reading.highlightColor() ? 'H or ' : ''}${i + 1})`}
+                    aria-label={`Highlight ${c.label.toLowerCase()}`}
+                  >
+                    <span
+                      className={`h-3.5 w-3.5 rounded-full ${c.id === reading.highlightColor() ? 'ring-2 ring-white/85 ring-offset-2 ring-offset-[#1f1b16]' : ''}`}
+                      style={{ background: c.css }}
+                    />
+                  </button>
+                ))}
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
                 <BarButton icon={<Lightbulb size={14} />} label="Explain" onClick={() => onSelectionAction('explain')} />
                 <BarButton icon={<Smile size={14} />} label="Simplify" onClick={() => onSelectionAction('simplify')} />

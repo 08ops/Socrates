@@ -19,6 +19,7 @@ export function toPageRects(list: DOMRectList | DOMRect[], page: DOMRect): numbe
     .filter((r) => r.width > 1 && r.height > 1)
     .map((r) => [(r.left - page.left) / page.width, (r.top - page.top) / page.height, (r.right - page.left) / page.width, (r.bottom - page.top) / page.height])
     .filter(([x0, y0, x1, y1]) => x1 > 0 && y1 > 0 && x0 < 1 && y0 < 1) // only boxes on this page
+    .filter(([, y0, , y1]) => y1 - y0 < 0.2) // not a whole block (pdf.js's end-of-text box): lines only
     .sort((a, b) => a[1] - b[1] || a[0] - b[0])
   const out: number[][] = []
   for (const r of boxes) {

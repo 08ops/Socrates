@@ -24,6 +24,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worke
 
 export interface PdfViewerHandle {
   scrollToPage: (page: number, smooth?: boolean) => void
+  /** Scroll to a highlight, mark it for a moment, and open it (as a click on it would). */
+  showHighlight: (h: Highlight) => void
 }
 
 /** Positions are in "content coordinates": relative to the scrolling content, so overlays scroll with the page. */
@@ -34,6 +36,29 @@ export interface SelectionInfo {
   y: number
   bottom: number
   rects: number[][] // the selection on its page, as fractions (for highlighting)
+  parts: { page: number; text: string; rects: number[][] }[] // a page each, when it runs over to the next page
+}
+
+/** Selected text as words: a word broken over a line end ("photo-" "synthesis") joined again. */
+const cleanSelected = (s: string) =>
+  s
+    .replace(/(\p{Ll})-[ \t]*\n\s*(\p{Ll})/gu, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** The text of part of a page's text layer, a line break where the layer has one (Range.toString() has none). */
+function rangeText(r: Range, root: Node): string {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let out = ''
+  for (let n: Node | null = walker.currentNode; n; n = walker.nextNode()) {
+    if (!r.intersectsNode(n)) continue
+    if (n.nodeName === 'BR') out += '\n'
+    else if (n.nodeType === Node.TEXT_NODE) {
+      const data = (n as Text).data
+      out += data.slice(n === r.startContainer ? r.startOffset : 0, n === r.endContainer ? r.endOffset : data.length)
+    }
+  }
+  return out
 }
 
 /** Where a clicked highlight sits, in content coordinates. */
@@ -143,7 +168,35 @@ export default function PdfViewer({
     sc.scrollTo({ top: (content.current?.offsetTop ?? 0) + el.offsetTop - 12, behavior: smooth ? 'smooth' : 'auto' })
   }, [])
 
-  useImperativeHandle(ref, () => ({ scrollToPage }), [scrollToPage])
+  const [flash, setFlash] = useState<number | null>(null) // a highlight shown from the list, marked for a moment
+  const flashTimer = useRef(0)
+  const showHighlight = useCallback(
+    (h: Highlight) => {
+      const el = slots.current[h.page - 1]
+      const sc = scroller.current
+      const box = content.current
+      if (!el || !sc || !box) return
+      const first = h.rects[0] ?? [0, 0, 1, 0]
+      const last = h.rects[h.rects.length - 1] ?? first
+      sc.scrollTo({ top: box.offsetTop + el.offsetTop + first[1] * el.offsetHeight - sc.clientHeight / 3, behavior: 'smooth' })
+      window.clearTimeout(flashTimer.current)
+      setFlash(h.id)
+      flashTimer.current = window.setTimeout(() => setFlash(null), 1600)
+      // Content coordinates don't change as it scrolls, so the popover can be placed now.
+      const r = el.getBoundingClientRect()
+      const base = box.getBoundingClientRect()
+      onHighlightClick?.({
+        highlight: h,
+        x: r.left + ((first[0] + first[2]) / 2) * r.width - base.left,
+        y: r.top + first[1] * r.height - base.top,
+        bottom: r.top + last[3] * r.height - base.top,
+      })
+    },
+    [onHighlightClick],
+  )
+  useEffect(() => () => window.clearTimeout(flashTimer.current), [])
+
+  useImperativeHandle(ref, () => ({ scrollToPage, showHighlight }), [scrollToPage, showHighlight])
 
   // Render only pages close to the viewport.
   useEffect(() => {
@@ -232,26 +285,52 @@ export default function PdfViewer({
     (pt?: { x: number; y: number }) => {
       if (snipMode) return
       const sel = window.getSelection()
-      const text = sel?.toString().replace(/\s+/g, ' ').trim() ?? ''
+      const text = cleanSelected(sel?.toString() ?? '')
       if (!sel || !text || sel.rangeCount === 0 || !content.current) {
         onSelection(null)
         if (pt) hitHighlight(pt)
         return
       }
-      const anchor = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement
-      const pageEl = anchor?.closest<HTMLElement>('[data-page]')
+      const range = sel.getRangeAt(0)
+      const pageOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>('[data-page]')
+      const pageEl = pageOf(range.startContainer)
       if (!pageEl || !content.current.contains(pageEl)) return
       onHighlightClick?.(null)
-      const range = sel.getRangeAt(0)
+      const endEl = pageOf(range.endContainer)
+      const first = Number(pageEl.dataset.page)
+      const last = endEl && content.current.contains(endEl) ? Math.max(first, Number(endEl.dataset.page)) : first
+      let parts: SelectionInfo['parts'] = [{ page: first, text, rects: toPageRects(range.getClientRects(), pageEl.getBoundingClientRect()) }]
+      if (last > first) {
+        // Over a page break: each page's share of it, from its own text layer, so each is marked on its own page.
+        parts = []
+        for (let p = first; p <= last; p++) {
+          const el = slots.current[p - 1]
+          const layer = el?.querySelector('.textLayer')
+          if (!el || !layer) continue
+          const r = document.createRange()
+          r.selectNodeContents(layer)
+          if (p === first) r.setStart(range.startContainer, range.startOffset)
+          if (p === last) r.setEnd(range.endContainer, range.endOffset)
+          else {
+            const end = layer.querySelector('.endOfContent')
+            if (end) r.setEndBefore(end)
+          }
+          const words = cleanSelected(rangeText(r, layer))
+          const rects = toPageRects(r.getClientRects(), el.getBoundingClientRect())
+          if (words && rects.length) parts.push({ page: p, text: words, rects })
+        }
+        if (!parts.length) return
+      }
       const rect = range.getBoundingClientRect()
       const base = content.current.getBoundingClientRect()
       onSelection({
         text,
-        page: Number(pageEl.dataset.page),
+        page: first,
         x: rect.left + rect.width / 2 - base.left,
         y: rect.top - base.top,
         bottom: rect.bottom - base.top,
-        rects: toPageRects(range.getClientRects(), pageEl.getBoundingClientRect()),
+        rects: parts[0].rects,
+        parts,
       })
     },
     [onSelection, snipMode, hitHighlight, onHighlightClick],
@@ -392,7 +471,7 @@ export default function PdfViewer({
                       h.rects.map(([x0, y0, x1, y1], i) => (
                         <div
                           key={`${h.id}-${i}`}
-                          className="pdf-highlight absolute rounded-[2px]"
+                          className={`pdf-highlight absolute rounded-[2px] ${flash === h.id ? 'pdf-highlight-flash' : ''}`}
                           style={{
                             left: `${x0 * 100}%`,
                             top: `${y0 * 100}%`,

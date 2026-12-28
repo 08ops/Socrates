@@ -159,6 +159,25 @@ def clip_text(path: Path, page: int, x0: float, y0: float, x1: float, y1: float)
     return clean(" ".join(w[4] for w in words))
 
 
+def rects_text(path: Path, page: int, rects: list[list[float]]) -> str:
+    """The words under a highlight's boxes (fractions of the page as displayed), in reading order, with words
+    broken over a line end ("photo-" "synthesis") joined again."""
+    with pymupdf.open(path) as doc:
+        pg = _page(doc, page)
+        clips = [_clip(pg, *r) for r in rects]
+        words = [w for w in pg.get_text("words") if any(c.contains(pymupdf.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)) for c in clips)]
+    words.sort(key=lambda w: (w[5], w[6], w[7]))
+    out = ""
+    for i, w in enumerate(words):
+        text = clean(w[4])
+        prev = words[i - 1] if i else None
+        if prev and out.endswith("-") and (prev[5], prev[6]) != (w[5], w[6]) and text[:1].islower() and out[-2:-1].isalpha():
+            out = out[:-1] + text  # a word broken over the line end
+        else:
+            out = f"{out} {text}" if out else text
+    return out
+
+
 MIN_PICTURE_PT = 24  # smaller marks (bullets, rules, icons) aren't pictures
 
 
