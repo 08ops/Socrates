@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.9.0 (28 December 2026)
 
 - `/processes` (or **Processes** in a note's templates menu) goes through the chapter you're in, or the whole
   book or slide deck, for processes: methods you carry out, like converting a decimal number to binary, and
