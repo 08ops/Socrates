@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.8.0 (28 December 2026)
 
 - `/highlights` now writes proper study notes into your own notes instead of a separate summary. Pick the note
   to add to (the one you have open is offered first, or start a new one). For each chapter it reads what that
