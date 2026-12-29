@@ -15,7 +15,7 @@ class Folder(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str
-    course_type: Optional[str] = None  # see gemini_service.COURSE_TYPES; None until the student picks one
+    course_type: Optional[str] = None  # picked by the student in older versions; labels sets made then
     created_at: datetime = Field(default_factory=now)
 
 
@@ -35,7 +35,7 @@ class Book(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str
     folder_id: Optional[int] = None  # the Folder it is in, if any
-    course_type: Optional[str] = None  # for a book studied on its own (a book in a folder uses the folder's)
+    course_type: Optional[str] = None  # picked in older versions, for a book on its own (one in a folder used the folder's)
     filename: str  # stored file name inside data/books
     original_name: str
     page_count: int
@@ -108,7 +108,9 @@ class Highlight(SQLModel, table=True):
 
 class Card(SQLModel, table=True):
     """A flashcard (kind "card"), a glossary term (kind "term": front = term, back = definition), or a
-    practice task (kind "practice": front = the task, back = a model answer) tailored to the course type.
+    practice task (kind "practice": front = the task, back = a model answer). `style` is the kind of material
+    it was made for (gemini_service.COURSE_TYPES): the chapter's for cards and terms, the task's own for
+    practice; "" for sets made before Socrates decided it.
 
     Both are reviewed with spaced repetition. Times are Unix timestamps (seconds).
     """
@@ -117,6 +119,7 @@ class Card(SQLModel, table=True):
     book_id: int = Field(index=True, foreign_key="book.id")
     chapter_id: Optional[int] = Field(default=None, index=True)
     kind: str = "card"
+    style: str = ""
     front: str
     back: str
     page: Optional[int] = None

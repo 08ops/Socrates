@@ -204,12 +204,14 @@ def study_set(
     title: str,
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
-    course: str | None = None,
+    slides: bool = False,
+    marked: list[tuple[int, str]] | None = None,
 ) -> tuple[gem.StudySet, str | None, str | None]:
-    """A chapter's flashcards, quiz, glossary and practice from the Gemini chain. Returns (set, provider, note)."""
+    """A chapter's flashcards, quiz, glossary and practice from the Gemini chain, made for the kind of material the
+    pages are. Returns (set, provider, note)."""
 
     def make(model: str) -> Iterator[str]:
-        yield gem.generate_study_set(book_title, title, pages, page_images, model=model, course=course).model_dump_json()
+        yield gem.generate_study_set(book_title, title, pages, page_images, model=model, slides=slides, marked=marked).model_dump_json()
 
     provider = note = None
     parts: list[str] = []

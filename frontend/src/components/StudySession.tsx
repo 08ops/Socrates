@@ -133,7 +133,7 @@ export default function StudySession({
           ) : item!.type === 'quiz' ? (
             <QuizStep key={`${at}-q${item!.question.id}`} q={item!.question} source={item!.book_title} onAnswer={answered} onNext={next} />
           ) : item!.type === 'practice' ? (
-            <PracticeStep key={`${at}-p${item!.card.id}`} card={item!.card} label={practiceLabel} source={item!.book_title} onGrade={(g) => reviewed(item!.card, g, true)} />
+            <PracticeStep key={`${at}-p${item!.card.id}`} card={item!.card} label={item!.label || practiceLabel} source={item!.book_title} onGrade={(g) => reviewed(item!.card, g, true)} />
           ) : (
             <CardStep key={`${at}-c${item!.card.id}`} card={item!.card} source={item!.book_title} onGrade={(g) => reviewed(item!.card, g, false)} />
           )}

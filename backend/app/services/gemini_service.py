@@ -471,59 +471,88 @@ Base everything strictly on the pages provided; never add facts that are not in 
 Write maths in LaTeX ($...$). Keep answers short and precise."""
 STUDY_MAX_CHARS = 120_000  # ~30k tokens of chapter text per request
 
-# What a course's study sets lean toward, and what "practice" means for it.
-COURSE_TYPES: dict[str, dict[str, str]] = {
+# The kinds of material a study set can be made for: what it leans toward, and what "practice" means for it.
+# Socrates decides which one a chapter is from its pages. "doing": learned mostly by carrying out tasks, so a
+# session spreads practice through it instead of leaving it to the end.
+COURSE_TYPES: dict[str, dict] = {
     "general": {
         "label": "General",
         "practice": "Short answers",
+        "one": "Short answer",
+        "doing": False,
+        "mark": "whether the main points are there and correct",
         "focus": "the main ideas, how they connect and why they matter",
         "task": "short-answer questions that need a few sentences; the answer is a model answer",
     },
     "math": {
         "label": "Maths & physics",
         "practice": "Problems",
+        "one": "Problem",
+        "doing": True,
+        "mark": "the working step by step, not just the final answer, naming the first step that goes wrong",
         "focus": "formulas, what each symbol means, when each method applies, and worked reasoning",
         "task": "problems to solve, with numbers, like the examples in these pages; the answer is a worked solution, step by step",
     },
     "science": {
         "label": "Sciences",
         "practice": "Explain-it questions",
+        "one": "Explain-it question",
+        "doing": True,
+        "mark": "whether the mechanism is explained in the right order, with cause and effect",
         "focus": "processes, mechanisms, cause and effect, and experiments",
         "task": "questions asking to explain a process or predict what happens in a situation; the answer explains the mechanism step by step",
     },
     "medicine": {
         "label": "Medicine & health",
         "practice": "Cases",
+        "one": "Case",
+        "doing": True,
+        "mark": "whether the reasoning goes from the facts of the case to the conclusion",
         "focus": "mechanisms, signs and symptoms, causes, and treatments and how they work",
         "task": "short cases (a few lines of facts) with a question; the answer reasons from the facts to a conclusion",
     },
     "humanities": {
         "label": "Humanities & social sciences",
         "practice": "Essay questions",
+        "one": "Essay question",
+        "doing": False,
+        "mark": "the thesis, whether each point is backed by evidence, and the structure",
         "focus": "arguments, key thinkers or events, dates, causes and consequences, and competing views",
         "task": "essay or discussion questions; the answer is an outline: a thesis, three or four points with evidence from these pages, and a conclusion",
     },
     "law": {
         "label": "Law",
         "practice": "Problem scenarios",
+        "one": "Problem scenario",
+        "doing": True,
+        "mark": "issue, rule, application and conclusion, and whether the right rules and cases are used",
         "focus": "rules, legal tests and their elements, and key cases and what they decided",
         "task": "short fact patterns asking for the legal outcome; the answer applies the rules to the facts (issue, rule, application, conclusion)",
     },
     "business": {
         "label": "Business & economics",
         "practice": "Applied questions",
+        "one": "Applied question",
+        "doing": True,
+        "mark": "whether the right concepts or models are applied and the numbers worked correctly",
         "focus": "concepts, models and formulas, and how they are used in real decisions",
         "task": "short business or economic scenarios to analyse with this chapter's ideas, with numbers where the chapter has them; the answer is a worked analysis",
     },
     "computing": {
         "label": "Computing",
         "practice": "Coding tasks",
+        "one": "Coding task",
+        "doing": True,
+        "mark": "whether the code would run and give the right result, edge cases included, and its efficiency where it matters",
         "focus": "concepts, algorithms and their trade-offs and complexity, and syntax",
         "task": "tasks to write or trace a short piece of code, or to design a solution; the answer is a model solution with a brief explanation",
     },
     "languages": {
         "label": "Languages",
         "practice": "Translation & usage",
+        "one": "Translation",
+        "doing": True,
+        "mark": "grammar, vocabulary and spelling, naming each mistake and the rule it breaks",
         "focus": "vocabulary in both directions, grammar rules, and usage in context",
         "task": "sentences to translate or complete using this chapter's vocabulary and grammar; the answer is a correct version and the rule it uses",
     },
@@ -557,12 +586,14 @@ class StudyTerm(BaseModel):
 
 
 class StudyPractice(BaseModel):
+    kind: str = ""  # which of COURSE_TYPES the task is
     prompt: str
     answer: str
     page: int | None = None
 
 
 class StudySet(BaseModel):
+    subject: str = ""  # which of COURSE_TYPES the pages are most like (first, so it's decided before the rest)
     cards: list[StudyCard] = []
     quiz: list[StudyQuestion] = []
     glossary: list[StudyTerm] = []
@@ -617,7 +648,61 @@ def parse_study_set(raw: str) -> StudySet:
     data.practice = [p for p in data.practice if p.answer.strip() and fresh("practice " + p.prompt)]
     if not (data.cards or data.quiz or data.glossary or data.practice):
         raise GeminiError("The AI didn't make any study material from these pages. Please try again.")
+    data.subject = course_type(data.subject.strip().lower())
+    for p in data.practice:
+        p.kind = p.kind.strip().lower() if p.kind.strip().lower() in COURSE_TYPES else data.subject
     return data
+
+
+def practice_label(kinds: list[str]) -> str:
+    """What some practice tasks are called: their kind's name when most are one kind, else "Practice"."""
+    if not kinds:
+        return "Practice"
+    top = max(set(kinds), key=kinds.count)
+    return COURSE_TYPES[course_type(top)]["practice"] if kinds.count(top) * 4 >= len(kinds) * 3 else "Practice"
+
+
+def _kinds() -> str:
+    return "\n".join(f"- {k} ({v['label']}): study {v['focus']}. Practice: {v['task']}." for k, v in COURSE_TYPES.items())
+
+
+SLIDES_NOTE = (
+    "These pages are lecture slides: short points, often without the explanation that went with them. Test what "
+    "the slides state, and keep every answer to what they support."
+)
+MARKED_MAX = 25  # highlights listed in a study set's request
+
+
+def study_task(title: str, counts: tuple[int, int, int, int], slides: bool = False, marked: list[tuple[int, str]] | None = None) -> str:
+    """What a study set's request asks for, after the pages: decide the kind of material, then make the set for it."""
+    n_cards, n_quiz, n_terms, n_practice = counts
+    lines = [
+        f'From the pages of "{title}" above, make study material.',
+        "First, subject: which of these kinds of material the pages are most like, judged from what is in them (the "
+        "formulas, worked methods, code, cases, vocabulary or arguments), not from the title:",
+        _kinds(),
+    ]
+    if slides:
+        lines.append(SLIDES_NOTE)
+    lines += [
+        "Then make the set the way that kind of material is studied, focused on what it says to study:",
+        f"- cards: about {n_cards} flashcards. front = a question or prompt that tests ONE idea; back = a short answer "
+        "(under 40 words). Make more when the material is mostly facts, terms or vocabulary to remember, fewer when it "
+        "is mostly methods to carry out.",
+        f"- quiz: {n_quiz} multiple-choice questions with 4 options each, exactly one correct (answer = its index, "
+        "starting at 0), plausible wrong options, and a one-sentence explanation.",
+        f"- glossary: up to {n_terms} key terms with their meaning as used in this book.",
+        f"- practice: about {n_practice} tasks, up to {n_practice * 2} when the material is mostly methods to carry out "
+        "(working, code, legal tests). kind = the kind of task (an id from the list above; material that mixes kinds "
+        "gets tasks of each, such as problems as well as coding tasks for a computing chapter that works through a "
+        "conversion method); prompt = the task; answer = the model answer (Markdown). Where the pages work through an "
+        "example, set tasks like it with different numbers or facts.",
+    ]
+    if marked:
+        lines.append("The student highlighted these as they read, so make sure the set covers them:")
+        lines += [f"- (page {p}) {' '.join(text.split())[:300]}" for p, text in marked[:MARKED_MAX]]
+    lines.append("Set page to the page number (from the page markers) where each item comes from.")
+    return "\n".join(lines)
 
 
 def generate_study_set(
@@ -626,16 +711,17 @@ def generate_study_set(
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
     model: str | None = None,
-    course: str | None = None,
+    slides: bool = False,
+    marked: list[tuple[int, str]] | None = None,
 ) -> StudySet:
     """Flashcards, multiple-choice questions, key terms and practice for one chapter, in a single request.
 
-    The course type steers what the set focuses on and what kind of practice it has.
+    The AI first decides what kind of material the pages are (see COURSE_TYPES) and makes the set the way that
+    kind is studied. `slides`: the pages are lecture slides. `marked`: what the student highlighted, (page, text).
     """
     client = _client()
     model = model or config.get_model()
-    ct = COURSE_TYPES[course_type(course)]
-    n_cards, n_quiz, n_terms, n_practice = study_counts(len(page_images or pages), config.get_study()["set_size"])
+    counts = study_counts(len(page_images or pages), config.get_study()["set_size"])
     if page_images:
         material: list[types.Part] = []
         for p, png in page_images[:MAX_SCANNED_PAGES]:
@@ -644,18 +730,7 @@ def generate_study_set(
         if not any(t.strip() for _p, t in pages):
             raise GeminiError("These pages have no extractable text.")
         material = [types.Part.from_text(text=_pages_block(_fit_pages(pages)))]
-    task = (
-        f'From the pages of "{title}" above, make study material for a {ct["label"].lower()} course. '
-        f"Focus on {ct['focus']}.\n"
-        f"- cards: {n_cards} flashcards. front = a question or prompt that tests ONE idea; back = a short answer "
-        "(under 40 words).\n"
-        f"- quiz: {n_quiz} multiple-choice questions with 4 options each, exactly one correct (answer = its index, "
-        "starting at 0), plausible wrong options, and a one-sentence explanation.\n"
-        f"- glossary: up to {n_terms} key terms with their meaning as used in this book.\n"
-        f"- practice: {n_practice} {ct['practice'].lower()}: {ct['task']}. prompt = the task; answer = the model answer "
-        "(Markdown).\n"
-        "Set page to the page number (from the page markers) where each item comes from."
-    )
+    task = study_task(title, counts, slides, marked)
     try:
         resp = client.models.generate_content(
             model=model,

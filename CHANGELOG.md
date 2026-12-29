@@ -14,6 +14,14 @@ What changed in each version of Socrates. Downloads are on the
   like, undo a change, pick the note it goes into, then add it. A preview from `/highlights` or `/processes`
   is kept until you add it or throw it away, so closing the window or stopping loses nothing.
 - Formula sheets still go straight into their note: the sheet is rebuilt from your saved formulas each time.
+- Study no longer asks what kind of course it is. Socrates works it out from each chapter's pages when it makes
+  the study set, and makes the set the way that material is studied: more problems and fewer flashcards for
+  maths or code, more flashcards and terms for material to remember, and practice of each kind where a chapter
+  mixes them (problems as well as coding tasks, say). It allows for lecture slides and makes sure what you
+  highlighted in the chapter is covered. Each practice task is labelled by its kind and marked the way that kind
+  is (the working in a problem, whether code would run, issue-rule-application-conclusion for law). Sessions in
+  subjects learned by doing spread practice tasks between the flashcards instead of leaving them to the end.
+  Sets made before keep the course type picked then.
 
 ## 1.9.1 (29 December 2026)
 

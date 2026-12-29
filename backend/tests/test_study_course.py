@@ -1,6 +1,24 @@
-"""The study page: courses, course types, mixed sessions and practice marking."""
+"""The study page: courses, the kinds of material sets are made for, mixed sessions and practice marking."""
+from sqlmodel import Session, select
+
+from app.db import engine
+from app.models import Card, Folder
+from app.services import gemini_service as gem
 from app.services import tutor
 from tests.test_study import FAKE
+
+# A computing chapter that works through a conversion method: problems as well as coding tasks.
+MIXED = gem.StudySet(
+    subject="computing",
+    cards=[gem.StudyCard(front=f"Card {n}?", back=f"Answer {n}") for n in range(6)],
+    quiz=[gem.StudyQuestion(question=f"Question {n}?", options=["a", "b", "c", "d"], answer=1) for n in range(2)],
+    glossary=[],
+    practice=[
+        gem.StudyPractice(kind="computing", prompt="Write a function that converts 13 to binary.", answer="def to_binary(n): ..."),
+        gem.StudyPractice(kind="math", prompt="Convert 19 to binary.", answer="10011"),
+        gem.StudyPractice(kind="astrology", prompt="Trace the loop for 6.", answer="110"),
+    ],
+)
 
 
 def _setup(client, sample_pdf, monkeypatch, name):
@@ -13,28 +31,51 @@ def _setup(client, sample_pdf, monkeypatch, name):
     return book, folder, asked
 
 
-def test_course_type_shapes_new_study_sets(client, sample_pdf, monkeypatch):
-    book, folder, asked = _setup(client, sample_pdf, monkeypatch, "Law 101")
+def test_sets_are_made_for_the_kind_of_material_they_are(client, sample_pdf, monkeypatch):
+    book, folder, asked = _setup(client, sample_pdf, monkeypatch, "CSCD 101")
     c = client.get("/api/study/course", params={"folder_id": folder["id"]}).json()
-    assert c["kind"] == "folder" and c["course_type"] == "general" and not c["chosen"]
-    assert {t["id"] for t in c["types"]} >= {"math", "law", "computing", "languages", "general"}
-
-    c = client.put("/api/study/course", json={"folder_id": folder["id"], "course_type": "law"}).json()
-    assert c["course_type"] == "law" and c["chosen"]
-    assert client.put("/api/study/course", json={"folder_id": folder["id"], "course_type": "astrology"}).status_code == 400
+    assert c["kind"] == "folder" and c["subjects"] == [] and c["practice_label"] == "Practice"
+    assert "course_type" not in c and "types" not in c  # there's nothing to pick any more
+    assert client.put("/api/study/course", json={"folder_id": folder["id"], "course_type": "law"}).status_code == 405
 
     # A book in a folder studies as the folder's course.
     by_book = client.get("/api/study/course", params={"book_id": book["id"]}).json()
     assert by_book["kind"] == "folder" and by_book["id"] == folder["id"]
 
     chapter = by_book["materials"][0]["chapters"][0]
-    client.post(f"/api/books/{book['id']}/study/generate", json={"chapter_id": chapter["id"]})
-    assert asked["course"] == "law"
+    monkeypatch.setattr(tutor, "study_set", lambda *a, **k: (MIXED, "Gemini (fake)", None))
+    made = client.post(f"/api/books/{book['id']}/study/generate", json={"chapter_id": chapter["id"]}).json()
+    assert made["subject"] == "Computing" and made["practice"] == 3
 
     c = client.get("/api/study/course", params={"folder_id": folder["id"]}).json()
-    made = next(ch for ch in c["materials"][0]["chapters"] if ch["id"] == chapter["id"])
-    assert (made["cards"], made["terms"], made["questions"], made["practice"]) == (2, 2, 1, 1)
-    assert c["due"] == 4 and c["practice_due"] == 1 and c["mastery"] == {"new": 4, "learning": 0, "mastered": 0}
+    row = next(ch for ch in c["materials"][0]["chapters"] if ch["id"] == chapter["id"])
+    assert row["subject"] == "Computing" and row["practice_label"] == "Practice"  # two kinds of task
+    assert c["subjects"] == ["Computing"] and c["due"] == 6 and c["practice_due"] == 3
+
+    # Computing is learned by doing: practice takes turns with the quiz between cards, each task named for its kind.
+    s = client.get("/api/study/session", params={"folder_id": folder["id"]}).json()
+    assert [i["type"] for i in s["items"]] == ["card", "card", "card", "practice", "card", "card", "card", "quiz", "practice", "quiz"]
+    assert [i["label"] for i in s["items"] if i["type"] == "practice"] == ["Coding task", "Problem"]  # two due a session
+    every = client.get("/api/study/session", params={"folder_id": folder["id"], "kind": "practice"}).json()["items"]
+    assert [i["label"] for i in every] == ["Coding task", "Problem", "Coding task"]  # an unknown kind is the chapter's
+
+
+def test_sets_from_before_keep_the_type_picked_then(client, sample_pdf, monkeypatch):
+    book, folder, _ = _setup(client, sample_pdf, monkeypatch, "Law 101")
+    ch = client.get("/api/study/course", params={"folder_id": folder["id"]}).json()["materials"][0]["chapters"][0]
+    client.post(f"/api/books/{book['id']}/study/generate", json={"chapter_id": ch["id"]})
+    with Session(engine) as s:  # as an older version left it: the folder's type picked, the cards' kinds not recorded
+        f = s.get(Folder, folder["id"])
+        f.course_type = "law"
+        s.add(f)
+        for card in s.exec(select(Card).where(Card.book_id == book["id"])):
+            card.style = ""
+            s.add(card)
+        s.commit()
+    c = client.get("/api/study/course", params={"folder_id": folder["id"]}).json()
+    assert c["subjects"] == ["Law"] and c["practice_label"] == "Problem scenarios"
+    task = client.get("/api/study/session", params={"folder_id": folder["id"], "kind": "practice"}).json()["items"][0]
+    assert task["label"] == "Problem scenario"
 
 
 def test_mixed_session_and_courses(client, sample_pdf, monkeypatch):
@@ -79,4 +120,5 @@ def test_practice_check(client, sample_pdf, monkeypatch):
     monkeypatch.setattr(tutor, "stream_answer", lambda inp: (seen.update(q=inp.question), iter([{"provider": "x"}, {"t": "Good. Score: 8/10"}]))[1])
     r = client.post(f"/api/study/practice/{task['id']}/check", json={"attempt": "Light, then sugar."})
     assert "Score: 8/10" in r.text and '"done": true' in r.text
-    assert "Light, then sugar." in seen["q"] and "Model answer" in seen["q"] and "short answers" in seen["q"]
+    assert "Light, then sugar." in seen["q"] and "Model answer" in seen["q"] and "(short answer, general)" in seen["q"]
+    assert gem.COURSE_TYPES["general"]["mark"] in seen["q"]  # marked the way this kind of task is

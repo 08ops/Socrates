@@ -31,6 +31,7 @@ _NEW_COLUMNS = {
     "summary": {"provider": "VARCHAR"},
     "highlight": {"kind": "VARCHAR NOT NULL DEFAULT 'text'", "image": "VARCHAR NOT NULL DEFAULT ''"},
     "highlightrecap": {"added": "VARCHAR NOT NULL DEFAULT '{}'"},
+    "card": {"style": "VARCHAR NOT NULL DEFAULT ''"},
 }
 
 

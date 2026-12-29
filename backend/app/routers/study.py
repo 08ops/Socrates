@@ -1,4 +1,5 @@
-"""Study sets: flashcards (with spaced repetition), multiple-choice quizzes and a glossary per chapter.
+"""Study sets: flashcards (with spaced repetition), multiple-choice quizzes, a glossary and practice per chapter,
+made for the kind of material the chapter is (Socrates decides that from its pages).
 
 Only making a set uses the AI (one request per chapter). Reviewing and quizzing are free.
 """
@@ -11,10 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, delete, select
 
-from ..models import Book, Card, Chapter, Folder, QuizAttempt, QuizQuestion, ReviewLog
+from ..models import Book, Card, Chapter, Folder, Highlight, QuizAttempt, QuizQuestion, ReviewLog
 from ..db import get_session
 from ..services import gemini_service as gem
-from ..services import pdf_service, srs, tutor
+from ..services import pdf_service, slides, srs, tutor
 from .books import book_path, get_book
 
 router = APIRouter(tags=["study"])
@@ -28,10 +29,23 @@ def _question_out(q: QuizQuestion) -> dict:
     return {**q.model_dump(exclude={"options"}), "options": json.loads(q.options)}
 
 
-def course_type_for(session: Session, book: Book) -> str:
-    """A book in a folder studies as the folder's course type; a book on its own has its own."""
+def older_type(session: Session, book: Book) -> str:
+    """The course type picked for the book (or its folder) in older versions: what its older sets were made as."""
     folder = session.get(Folder, book.folder_id) if book.folder_id else None
     return gem.course_type(folder.course_type if folder else book.course_type)
+
+
+def style_of(card: Card, older: str) -> str:
+    """The kind of material a card was made for; `older` for sets made before that was recorded."""
+    return card.style if card.style in gem.COURSE_TYPES else older
+
+
+def _marked(session: Session, book_id: int, start: int, end: int) -> list[tuple[int, str]]:
+    """What the student highlighted on these pages, in page order."""
+    rows = session.exec(
+        select(Highlight).where(Highlight.book_id == book_id, Highlight.page >= start, Highlight.page <= end).order_by(Highlight.page, Highlight.id)
+    ).all()
+    return [(h.page, h.text) for h in rows if h.text.strip()]
 
 
 def _chapter(session: Session, book_id: int, chapter_id: int) -> Chapter:
@@ -97,8 +111,10 @@ def generate(book_id: int, body: GenerateIn, session: Session = Depends(get_sess
         if len(pages) > gem.MAX_SCANNED_PAGES:
             raise HTTPException(400, f"These pages look scanned. Pick a range of at most {gem.MAX_SCANNED_PAGES} pages.")
         page_images = [(p, pdf_service.render_page_png(path, p, zoom=1.2)) for p, _t in pages]
+    is_slides = slides.is_slides(book.original_name or "") or pdf_service.mostly_landscape(path, ch.start_page, ch.end_page)
+    marked = _marked(session, book_id, ch.start_page, ch.end_page)
     try:
-        result, provider, note = tutor.study_set(book.title, ch.title, pages, page_images, course=course_type_for(session, book))
+        result, provider, note = tutor.study_set(book.title, ch.title, pages, page_images, slides=is_slides, marked=marked)
     except gem.GeminiError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -109,12 +125,13 @@ def generate(book_id: int, body: GenerateIn, session: Session = Depends(get_sess
     for model in (Card, QuizQuestion):
         session.exec(delete(model).where(model.book_id == book_id, model.chapter_id == ch.id))  # type: ignore[attr-defined]
     now = time.time()
+    style = gem.course_type(result.subject)
     for c in result.cards:
-        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="card", front=c.front.strip(), back=c.back.strip(), page=page_in_range(c.page), due=now))
+        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="card", style=style, front=c.front.strip(), back=c.back.strip(), page=page_in_range(c.page), due=now))
     for t in result.glossary:
-        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="term", front=t.term.strip(), back=t.definition.strip(), page=page_in_range(t.page), due=now))
+        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="term", style=style, front=t.term.strip(), back=t.definition.strip(), page=page_in_range(t.page), due=now))
     for p in result.practice:
-        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="practice", front=p.prompt.strip(), back=p.answer.strip(), page=page_in_range(p.page), due=now))
+        session.add(Card(book_id=book_id, chapter_id=ch.id, kind="practice", style=p.kind if p.kind in gem.COURSE_TYPES else style, front=p.prompt.strip(), back=p.answer.strip(), page=page_in_range(p.page), due=now))
     for q in result.quiz:
         session.add(
             QuizQuestion(
@@ -133,6 +150,7 @@ def generate(book_id: int, body: GenerateIn, session: Session = Depends(get_sess
         "questions": len(result.quiz),
         "terms": len(result.glossary),
         "practice": len(result.practice),
+        "subject": gem.COURSE_TYPES[style]["label"],
         "provider": provider,
         "note": note,
     }

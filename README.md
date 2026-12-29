@@ -42,9 +42,12 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   - **Format with AI** lays out the selected part, or the whole note, more readably: headings, bold key terms,
     lists and short paragraphs. The words stay the same: pictures never go to the AI, and a result that drops
     or adds words is refused. One **Undo** puts the note back.
-- **Study.** Pick what kind of course it is (maths, sciences, law, languages, computing…) and Socrates makes
-  flashcards, quizzes, a glossary and practice tailored to it. Study sessions use spaced repetition, and
-  Socrates can mark your practice answers.
+- **Study.** Socrates makes flashcards, quizzes, a glossary and practice for each chapter, shaped by what the
+  chapter's pages are: problems for maths, coding tasks for code, cases for medicine and law, translation for
+  languages, essay questions for the humanities, and a mix where a chapter mixes them. It allows for lecture
+  slides and covers what you highlighted. Study sessions use spaced repetition and, for subjects learned by
+  doing, spread practice through the session; Socrates marks each practice answer the way that kind of task
+  is marked.
 - **Progress.** Reading time, pages read, streaks and cards due, for each book, folder and the whole library.
 - **Settings.** A full page (the gear icon) for everything you can tune:
   - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.

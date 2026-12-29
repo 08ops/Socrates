@@ -304,12 +304,6 @@ export interface CourseRef {
   id: number
 }
 
-export interface CourseType {
-  id: string
-  label: string
-  practice: string // what practice is called for this kind of course, e.g. "Problems"
-}
-
 /** Flashcards and terms by how well they're known. */
 export interface Mastery {
   new: number
@@ -319,8 +313,8 @@ export interface Mastery {
 
 export interface CourseSummary extends CourseRef {
   name: string
-  course_type: string
-  chosen: boolean // false until the student picks a course type
+  subjects: string[] // the kinds of material its study sets were made for, most first ("Computing")
+  practice_label: string // what its practice tasks are called ("Problems"), or "Practice" for a mix
   books: number
   due: number
   cards: number
@@ -341,6 +335,8 @@ export interface StudyChapter {
   manual: boolean
   start_page: number
   end_page: number
+  subject: string | null // the kind of material its set was made for
+  practice_label: string
   cards: number
   terms: number
   practice: number
@@ -351,18 +347,18 @@ export interface StudyChapter {
 }
 
 export interface CourseDetail extends CourseSummary {
-  types: CourseType[]
   materials: { id: number; title: string; page_count: number; has_text: boolean; chapters: StudyChapter[] }[]
 }
 
 export type SessionKind = 'mixed' | 'cards' | 'quiz' | 'practice'
 
 export type SessionItem =
-  | { type: 'card' | 'practice'; card: StudyCard; book_title: string }
+  | { type: 'card'; card: StudyCard; book_title: string }
+  | { type: 'practice'; card: StudyCard; book_title: string; label: string } // label: the kind of task, "Problem"
   | { type: 'quiz'; question: QuizQuestion; book_title: string }
 
 export interface StudySession {
-  course: CourseRef & { name: string; course_type: string }
+  course: CourseRef & { name: string }
   practice_label: string
   items: SessionItem[]
 }
@@ -553,7 +549,7 @@ export const api = {
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
 
   makeStudySet: (id: number, chapterId: number) =>
-    request<{ cards: number; questions: number; terms: number; practice: number; provider: string | null; note: string | null }>(
+    request<{ cards: number; questions: number; terms: number; practice: number; subject: string; provider: string | null; note: string | null }>(
       `/api/books/${id}/study/generate`,
       json('POST', { chapter_id: chapterId }),
     ),
@@ -565,8 +561,6 @@ export const api = {
 
   studyCourses: () => request<CourseSummary[]>('/api/study/courses'),
   studyCourse: (c: CourseRef) => request<CourseDetail>(`/api/study/course?${courseQuery(c)}`),
-  setCourseType: (c: CourseRef, courseType: string) =>
-    request<CourseDetail>('/api/study/course', json('PUT', { [`${c.kind}_id`]: c.id, course_type: courseType })),
   studySession: (c: CourseRef, kind: SessionKind, chapterId?: number) =>
     request<StudySession>(`/api/study/session?${courseQuery(c)}&kind=${kind}${chapterId ? `&chapter_id=${chapterId}` : ''}`),
 

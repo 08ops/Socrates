@@ -104,6 +104,13 @@ def range_text(path: Path, start: int, end: int) -> list[tuple[int, str]]:
     return out
 
 
+def mostly_landscape(path: Path, start: int, end: int) -> bool:
+    """Whether most of these pages are wider than tall, as slides are."""
+    with pymupdf.open(path) as doc:
+        rects = [doc[p - 1].rect for p in range(max(1, start), min(end, doc.page_count) + 1)]
+    return bool(rects) and sum(r.width > r.height * 1.1 for r in rects) * 2 > len(rects)
+
+
 def render_page_png(path: Path, page: int, zoom: float = 1.5) -> bytes:
     with pymupdf.open(path) as doc:
         pg = doc[page - 1]

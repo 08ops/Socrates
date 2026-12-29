@@ -1,11 +1,10 @@
-import { ArrowRight, Check, ChevronDown, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowRight, Check, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import Menu, { MenuItem } from '../components/Menu'
 import Markdown from '../components/Markdown'
 import { SectionHead } from '../components/Section'
 import StudySession from '../components/StudySession'
 import { useToast } from '../components/Toast'
-import { api, type CourseDetail, type CourseRef, type CourseSummary, type CourseType, type GlossaryTerm, type Mastery, type SessionKind, type StudyChapter } from '../lib/api'
+import { api, type CourseDetail, type CourseRef, type CourseSummary, type GlossaryTerm, type Mastery, type SessionKind, type StudyChapter } from '../lib/api'
 import { plural } from '../lib/library'
 import { openBook, openFolder, openLibrary, openStudy } from '../lib/route'
 
@@ -17,13 +16,8 @@ export default function StudyPage({ course }: { course: CourseRef | null }) {
 // --------------------------------------------------------------------------- every course
 function Courses() {
   const [courses, setCourses] = useState<CourseSummary[] | null>(null)
-  const [types, setTypes] = useState<CourseType[]>([])
   useEffect(() => {
     api.studyCourses().then(setCourses).catch(() => setCourses([]))
-    fetch('/api/study/types')
-      .then((r) => r.json())
-      .then(setTypes)
-      .catch(() => undefined)
   }, [])
   useEffect(() => {
     document.title = 'Study · Socrates'
@@ -49,7 +43,7 @@ function Courses() {
       ) : (
         <div className="mt-8 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
           {courses.map((c) => (
-            <CourseCard key={`${c.kind}-${c.id}`} c={c} type={types.find((t) => t.id === c.course_type)} />
+            <CourseCard key={`${c.kind}-${c.id}`} c={c} />
           ))}
         </div>
       )}
@@ -57,14 +51,14 @@ function Courses() {
   )
 }
 
-function CourseCard({ c, type }: { c: CourseSummary; type?: CourseType }) {
+function CourseCard({ c }: { c: CourseSummary }) {
   const waiting = c.due + c.practice_due
   const made = c.cards + c.terms + c.questions + c.practice
   return (
     <button onClick={() => openStudy(c)} className="group flex flex-col border-t border-ink/80 pt-3 text-left">
       <div className="flex items-baseline gap-2 text-xs text-muted">
         {c.kind === 'folder' ? `Folder · ${plural(c.books, 'book')}` : 'Book'}
-        {c.chosen && type && <span className="ml-auto">{type.label}</span>}
+        {c.subjects.length > 0 && <span className="ml-auto truncate">{c.subjects.join(' · ')}</span>}
       </div>
       <div className="mt-2 line-clamp-2 font-serif text-[1.65rem] leading-tight tracking-tight group-hover:underline group-hover:decoration-1 group-hover:underline-offset-4">
         {c.name}
@@ -127,7 +121,6 @@ function Course({ course }: { course: CourseRef }) {
   const [c, setC] = useState<CourseDetail | null>(null)
   const [running, setRunning] = useState<Running | null>(null)
   const [glossary, setGlossary] = useState(false)
-  const [typeMenu, setTypeMenu] = useState<HTMLElement | null>(null)
 
   const load = useCallback(() => {
     api
@@ -149,15 +142,6 @@ function Course({ course }: { course: CourseRef }) {
     }
   }, [c])
 
-  const setType = async (id: string) => {
-    setTypeMenu(null)
-    try {
-      setC(await api.setCourseType(course, id))
-    } catch (e) {
-      toast((e as Error).message, 'error')
-    }
-  }
-
   if (!c)
     return (
       <div className="flex justify-center py-24 text-muted">
@@ -165,7 +149,6 @@ function Course({ course }: { course: CourseRef }) {
       </div>
     )
 
-  const type = c.types.find((t) => t.id === c.course_type) ?? c.types[0]
   const ref: CourseRef = { kind: c.kind, id: c.id }
   const sessionCards = Math.min(c.due, 15)
   const sessionPractice = Math.min(c.practice_due, 2)
@@ -182,19 +165,13 @@ function Course({ course }: { course: CourseRef }) {
           </button>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-2">
             <h1 className="min-w-0 font-serif text-[2.6rem] leading-[1.05] tracking-tight break-words">{c.name}</h1>
-            {c.chosen && (
-              <button className="chip gap-1" onClick={(e) => setTypeMenu(e.currentTarget)} aria-haspopup="menu">
-                {type.label} <ChevronDown size={13} />
-              </button>
-            )}
+            {c.subjects.length > 0 && <span className="text-sm text-muted">{c.subjects.join(' · ')}</span>}
           </div>
         </div>
         <button className="btn" onClick={() => (c.kind === 'folder' ? openFolder(c.id) : openBook(c.id))}>
           {c.kind === 'folder' ? 'Open folder' : 'Open book'}
         </button>
       </div>
-
-      {!c.chosen && <TypePicker types={c.types} onPick={setType} />}
 
       {/* Today */}
       <section className="mt-10 grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -205,7 +182,7 @@ function Course({ course }: { course: CourseRef }) {
               ? [
                   sessionCards ? plural(sessionCards, 'card') : '',
                   sessionQuiz ? plural(sessionQuiz, 'question') : '',
-                  sessionPractice ? `${sessionPractice} ${type.practice.toLowerCase()}` : '',
+                  sessionPractice ? `${sessionPractice} ${c.practice_label.toLowerCase()}` : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')
@@ -238,7 +215,7 @@ function Course({ course }: { course: CourseRef }) {
       <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-4">
         <ModeTile label="Flashcards" value={c.due} sub={`of ${plural(c.cards + c.terms, 'card')}`} disabled={!c.due} onClick={() => setRunning({ kind: 'cards', title: `${c.name} · Flashcards` })} />
         <ModeTile label="Quiz" value={c.questions} sub="questions" disabled={!c.questions} onClick={() => setRunning({ kind: 'quiz', title: `${c.name} · Quiz` })} />
-        <ModeTile label={type.practice} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${type.practice}` })} />
+        <ModeTile label={c.practice_label} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${c.practice_label}` })} />
         <ModeTile label="Glossary" value={c.terms} sub="terms" disabled={!c.terms} onClick={() => setGlossary(true)} />
       </section>
 
@@ -247,20 +224,11 @@ function Course({ course }: { course: CourseRef }) {
         <SectionHead title="Chapters" />
         <div className="space-y-10">
           {c.materials.map((b) => (
-            <BookMaterials key={b.id} book={b} practiceLabel={type.practice} single={c.materials.length === 1} onChanged={load} onQuiz={(ch) => setRunning({ kind: 'quiz', chapterId: ch.id, title: `${ch.title} · Quiz` })} />
+            <BookMaterials key={b.id} book={b} single={c.materials.length === 1} onChanged={load} onQuiz={(ch) => setRunning({ kind: 'quiz', chapterId: ch.id, title: `${ch.title} · Quiz` })} />
           ))}
         </div>
       </section>
 
-      {typeMenu && (
-        <Menu anchor={typeMenu} onClose={() => setTypeMenu(null)} width={260}>
-          {c.types.map((t) => (
-            <MenuItem key={t.id} checked={t.id === c.course_type} onClick={() => setType(t.id)}>
-              {t.label}
-            </MenuItem>
-          ))}
-        </Menu>
-      )}
       {running && (
         <StudySession
           course={ref}
@@ -275,22 +243,6 @@ function Course({ course }: { course: CourseRef }) {
       )}
       {glossary && <Glossary books={c.materials} onClose={() => setGlossary(false)} />}
     </div>
-  )
-}
-
-function TypePicker({ types, onPick }: { types: CourseType[]; onPick: (id: string) => void }) {
-  return (
-    <section className="mt-8 rounded-lg border border-accent/30 bg-accent-soft/40 p-5">
-      <h2 className="font-serif text-xl">What kind of course is this?</h2>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {types.map((t) => (
-          <button key={t.id} onClick={() => onPick(t.id)} className="rounded-md border border-ink/15 bg-surface px-4 py-3 text-left transition hover:border-accent">
-            <span className="block font-medium">{t.label}</span>
-            <span className="block text-xs text-muted">{t.practice}</span>
-          </button>
-        ))}
-      </div>
-    </section>
   )
 }
 
@@ -315,13 +267,11 @@ function ModeTile({ label, value, sub, disabled, onClick }: { label: string; val
 
 function BookMaterials({
   book,
-  practiceLabel,
   single,
   onChanged,
   onQuiz,
 }: {
   book: CourseDetail['materials'][number]
-  practiceLabel: string
   single: boolean
   onChanged: () => void
   onQuiz: (ch: StudyChapter) => void
@@ -362,7 +312,8 @@ function BookMaterials({
                 <div className="truncate text-xs text-muted">
                   {[
                     `pp. ${ch.start_page}–${ch.end_page}`,
-                    has ? `${plural(ch.cards + ch.terms, 'card')} · ${plural(ch.questions, 'question')} · ${ch.practice} ${practiceLabel.toLowerCase()}` : '',
+                    has && ch.subject ? ch.subject : '',
+                    has ? `${plural(ch.cards + ch.terms, 'card')} · ${plural(ch.questions, 'question')} · ${ch.practice} ${ch.practice_label.toLowerCase()}` : '',
                     ch.best != null ? `best ${ch.best}%` : '',
                   ]
                     .filter(Boolean)

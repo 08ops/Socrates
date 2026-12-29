@@ -73,11 +73,14 @@ def test_study_endpoints(client, sample_pdf, monkeypatch):
     r = client.post(f"/api/books/{bid}/study/generate", json={"chapter_id": ch["id"]})
     assert r.status_code == 400 and "No Gemini API key" in r.json()["detail"]
 
+    client.post(f"/api/books/{bid}/highlights", json={"page": 2, "text": "Light reactions make ATP.", "rects": [[0.1, 0.1, 0.5, 0.12]]})
+    client.post(f"/api/books/{bid}/highlights", json={"page": 6, "text": "Off the chapter.", "rects": [[0.1, 0.1, 0.5, 0.12]]})
     asked = {}
     monkeypatch.setattr(tutor, "study_set", lambda *a, **k: (asked.update(k), (FAKE, "Gemini (fake)", None))[1])
     made = client.post(f"/api/books/{bid}/study/generate", json={"chapter_id": ch["id"]}).json()
-    assert made == {"cards": 2, "questions": 1, "terms": 2, "practice": 1, "provider": "Gemini (fake)", "note": None}
-    assert asked["course"] == "general"  # no course type picked yet
+    assert made == {"cards": 2, "questions": 1, "terms": 2, "practice": 1, "subject": "General", "provider": "Gemini (fake)", "note": None}
+    # What the student highlighted in the chapter goes with the request; a portrait PDF isn't slides.
+    assert asked["marked"] == [(2, "Light reactions make ATP.")] and asked["slides"] is False
 
     over = client.get(f"/api/books/{bid}/study").json()
     # Practice is counted on its own, not as flashcards to review.
@@ -107,3 +110,41 @@ def test_study_endpoints(client, sample_pdf, monkeypatch):
     client.delete(f"/api/books/{bid}/study/{ch['id']}")
     assert client.get(f"/api/books/{bid}/study").json()["cards"] == 0
     client.delete(f"/api/books/{bid}")
+
+
+def test_the_set_is_asked_for_by_kind_of_material():
+    task = gem.study_task("Number systems", (6, 5, 15, 3), slides=True, marked=[(2, "Each place is  worth\ntwice the one to its right.")])
+    assert task.index("First, subject") < task.index("- cards:")  # the kind is decided before the set
+    assert all(f"- {k} (" in task for k in gem.COURSE_TYPES)
+    assert gem.SLIDES_NOTE in task and "up to 6 when the material is mostly methods" in task
+    assert "- (page 2) Each place is worth twice the one to its right." in task
+    plain = gem.study_task("Number systems", (6, 5, 15, 3))
+    assert gem.SLIDES_NOTE not in plain and "highlighted" not in plain
+    assert list(gem.StudySet.model_fields)[0] == "subject" and list(gem.StudyPractice.model_fields)[0] == "kind"
+
+
+def test_kinds_are_read_safely():
+    raw = json.dumps(
+        {
+            "subject": " Computing ",
+            "cards": [{"front": "What is a bit?", "back": "A 0 or 1"}],
+            "practice": [{"kind": "math", "prompt": "Convert 6.", "answer": "110"}, {"kind": "poetry", "prompt": "Trace it.", "answer": "x"}],
+        }
+    )
+    s = gem.parse_study_set(raw)
+    assert s.subject == "computing" and [p.kind for p in s.practice] == ["math", "computing"]
+    assert gem.parse_study_set(json.dumps({"subject": "astrology", "cards": [{"front": "Q?", "back": "A"}]})).subject == "general"
+    assert gem.practice_label(["math", "math", "math"]) == "Problems" and gem.practice_label(["math", "computing"]) == "Practice"
+    assert gem.practice_label(["law"] * 3 + ["general"]) == "Problem scenarios" and gem.practice_label([]) == "Practice"
+
+
+def test_slides_are_told_apart_by_their_shape(tmp_path):
+    import pymupdf
+
+    from app.services import pdf_service
+
+    doc = pymupdf.open()
+    for w, h in [(960, 540), (960, 540), (595, 842)]:  # two 16:9 slides and a portrait page
+        doc.new_page(width=w, height=h)
+    doc.save(tmp_path / "deck.pdf")
+    assert pdf_service.mostly_landscape(tmp_path / "deck.pdf", 1, 3) and not pdf_service.mostly_landscape(tmp_path / "deck.pdf", 3, 3)

@@ -1,13 +1,15 @@
 """The study page. A course is a folder of books, or one book on its own.
 
-Each course has a course type (maths, law, languages…) that shapes its study sets, its mastery, and a
-study session that mixes due flashcards, quiz questions and practice tasks.
+Each chapter's study set is made for the kind of material it is (maths, law, languages…: Socrates decides that
+from its pages). A study session mixes due flashcards, quiz questions and practice tasks, spreading the practice
+through it when the course is learned mostly by doing.
 """
 from __future__ import annotations
 
 import json
 import random
 import time
+from collections import Counter
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,33 +24,42 @@ from ..services import gemini_service as gem
 from ..services import pdf_service, tutor
 from .books import book_path, get_book
 from .folders import folder_books, get_folder
-from .study import _card_out, _question_out, course_type_for
+from .study import _card_out, _question_out, older_type, style_of
 
 router = APIRouter(prefix="/api/study", tags=["study"])
 
 MASTERED_DAYS = 21  # a card whose next review is this far away is known well
 
 
-def _types() -> list[dict]:
-    return [{"id": k, "label": v["label"], "practice": v["practice"]} for k, v in gem.COURSE_TYPES.items()]
-
-
-@router.get("/types")
-def course_types() -> list[dict]:
-    return _types()
-
-
 def _course(session: Session, folder_id: int | None, book_id: int | None) -> tuple[dict, list[Book]]:
-    """The course's name and type, and its books (most recently read first)."""
+    """The course's name, and its books (most recently read first)."""
     if folder_id is not None:
         f = get_folder(folder_id, session)
-        return {"kind": "folder", "id": f.id, "name": f.name, "course_type": gem.course_type(f.course_type), "chosen": f.course_type is not None}, folder_books(session, f.id)
+        return {"kind": "folder", "id": f.id, "name": f.name}, folder_books(session, f.id)
     if book_id is not None:
         b = get_book(book_id, session)
         if b.folder_id is not None:  # a book in a folder is studied with the rest of its folder
             return _course(session, b.folder_id, None)
-        return {"kind": "book", "id": b.id, "name": b.title, "course_type": gem.course_type(b.course_type), "chosen": b.course_type is not None}, [b]
+        return {"kind": "book", "id": b.id, "name": b.title}, [b]
     raise HTTPException(400, "Pick a folder or a book to study.")
+
+
+def _styles(session: Session, books: list[Book], cards: list[Card]) -> list[str]:
+    """The kind of material each card was made for."""
+    older = {b.id: older_type(session, b) for b in books}
+    return [style_of(c, older.get(c.book_id, gem.DEFAULT_COURSE)) for c in cards]
+
+
+def _subjects(styles: list[str]) -> list[str]:
+    """The kinds of material most of a course's cards were made for, most first: at most two, and not "general"."""
+    counts = Counter(s for s in styles if s != gem.DEFAULT_COURSE)
+    total = sum(counts.values())
+    return [gem.COURSE_TYPES[s]["label"] for s, n in counts.most_common(2) if n * 4 >= total]
+
+
+def _doing(styles: list[str]) -> bool:
+    """Whether practice of these kinds is mostly learned by doing."""
+    return bool(styles) and sum(gem.COURSE_TYPES[s]["doing"] for s in styles) * 2 >= len(styles)
 
 
 def _mastery(cards: list[Card]) -> dict:
@@ -69,6 +80,8 @@ def _summary(session: Session, course: dict, books: list[Book], now: float) -> d
     scores = [round(100 * a.score / a.total) for a in attempts if a.total]
     return {
         **course,
+        "subjects": _subjects(_styles(session, books, review)),
+        "practice_label": gem.practice_label(_styles(session, books, practice)),
         "books": len(books),
         "due": sum(1 for c in review if c.due <= now),
         "cards": sum(1 for c in review if c.kind == "card"),
@@ -118,7 +131,10 @@ def course(folder_id: int | None = None, book_id: int | None = None, session: Se
     def made(book_id: int, chapter_id: int) -> dict:
         mine = [c for c in cards if c.book_id == book_id and c.chapter_id == chapter_id]
         tries = [round(100 * a.score / a.total) for a in attempts if a.book_id == book_id and a.chapter_id == chapter_id and a.total]
+        styles = _styles(session, books, [c for c in mine if c.kind != "practice"])
         return {
+            "subject": gem.COURSE_TYPES[max(set(styles), key=styles.count)]["label"] if styles else None,
+            "practice_label": gem.practice_label(_styles(session, books, [c for c in mine if c.kind == "practice"])),
             "cards": sum(1 for c in mine if c.kind == "card"),
             "terms": sum(1 for c in mine if c.kind == "term"),
             "practice": sum(1 for c in mine if c.kind == "practice"),
@@ -130,7 +146,6 @@ def course(folder_id: int | None = None, book_id: int | None = None, session: Se
 
     return {
         **_summary(session, info, books, now),
-        "types": _types(),
         "materials": [
             {
                 "id": b.id,
@@ -147,24 +162,6 @@ def course(folder_id: int | None = None, book_id: int | None = None, session: Se
     }
 
 
-class CourseTypeIn(BaseModel):
-    folder_id: int | None = None
-    book_id: int | None = None
-    course_type: str
-
-
-@router.put("/course")
-def set_course_type(body: CourseTypeIn, session: Session = Depends(get_session)) -> dict:
-    if body.course_type not in gem.COURSE_TYPES:
-        raise HTTPException(400, "Unknown course type.")
-    info, _books = _course(session, body.folder_id, body.book_id)
-    owner = session.get(Folder if info["kind"] == "folder" else Book, info["id"])
-    owner.course_type = body.course_type  # type: ignore[union-attr]
-    session.add(owner)
-    session.commit()
-    return course(info["id"] if info["kind"] == "folder" else None, info["id"] if info["kind"] == "book" else None, session)
-
-
 def _book_titles(session: Session, ids: list[int]) -> dict[int, str]:
     return {b.id: b.title for b in session.exec(select(Book).where(Book.id.in_(ids))).all()}  # type: ignore[union-attr]
 
@@ -179,9 +176,10 @@ def study_session(
 ) -> dict:
     """Things to study now, in order.
 
-    kind "mixed": due flashcards with a quiz question after every few, then practice. "cards", "quiz" and
-    "practice" give just that (practice and quiz include items that aren't due, so they can be done any time).
-    With chapter_id, only that chapter of the book.
+    kind "mixed": due flashcards with a quiz question after every few, then practice; when the course is learned
+    mostly by doing (problems, code, cases…), practice tasks take turns with the quiz questions between cards
+    instead. "cards", "quiz" and "practice" give just that (practice and quiz include items that aren't due, so
+    they can be done any time). With chapter_id, only that chapter of the book.
     """
     if kind not in ("mixed", "cards", "quiz", "practice"):
         raise HTTPException(400, "Unknown kind of session.")
@@ -193,6 +191,7 @@ def study_session(
         if not ch or ch.book_id not in ids:
             raise HTTPException(404, "Chapter not found")
     titles = _book_titles(session, ids)
+    older = {b.id: older_type(session, b) for b in books}
     sizes = config.get_study()  # a mixed session's size, from Settings > Study
 
     def card_scope(q):
@@ -204,7 +203,10 @@ def study_session(
         return q.where(QuizQuestion.chapter_id == chapter_id) if chapter_id is not None else q
 
     def card_item(c: Card, type_: str) -> dict:
-        return {"type": type_, "card": _card_out(c, now), "book_title": titles.get(c.book_id, "")}
+        item = {"type": type_, "card": _card_out(c, now), "book_title": titles.get(c.book_id, "")}
+        if type_ == "practice":
+            item["label"] = gem.COURSE_TYPES[style_of(c, older.get(c.book_id, gem.DEFAULT_COURSE))]["one"]
+        return item
 
     cards: list[dict] = []
     if kind in ("mixed", "cards"):
@@ -233,19 +235,24 @@ def study_session(
         rows = session.exec(q.order_by(Card.due).limit(sizes["session_practice"] if kind == "mixed" else 10)).all()
         practice = [card_item(c, "practice") for c in rows]
 
+    every = list(session.exec(card_scope(select(Card)).where(Card.kind == "practice")).all())
+    styles = _styles(session, books, every)
     items: list[dict] = []
     if kind == "mixed":
-        # A quiz question after every three cards keeps a long review from going stale.
-        quiz_left = list(quiz)
+        # Something else after every three cards keeps a long review from going stale: a quiz question, or, in a
+        # course learned by doing, a practice task and a quiz question in turn.
+        if _doing(styles):
+            between = [x for pair in zip(practice, quiz) for x in pair] + practice[len(quiz) :] + quiz[len(practice) :]
+        else:
+            between = quiz + practice
         for i, c in enumerate(cards, 1):
             items.append(c)
-            if i % 3 == 0 and quiz_left:
-                items.append(quiz_left.pop(0))
-        items += quiz_left + practice
+            if i % 3 == 0 and between:
+                items.append(between.pop(0))
+        items += between
     else:
         items = cards + quiz + practice
-    ct = gem.COURSE_TYPES[info["course_type"]]
-    return {"course": info, "practice_label": ct["practice"], "items": items}
+    return {"course": info, "practice_label": gem.practice_label(styles), "items": items}
 
 
 class CheckIn(BaseModel):
@@ -266,12 +273,12 @@ def check_practice(card_id: int, body: CheckIn, session: Session = Depends(get_s
     if not attempt:
         raise HTTPException(400, "Write your answer first.")
     book = get_book(card.book_id, session)
-    ct = gem.COURSE_TYPES[course_type_for(session, book)]
+    ct = gem.COURSE_TYPES[style_of(card, older_type(session, book))]
     pages = pdf_service.range_text(book_path(book), card.page, card.page) if card.page else []
     question = (
-        f"Mark my answer to this practice task ({ct['practice'].lower()}, {ct['label'].lower()} course). "
+        f"Mark my answer to this practice task ({ct['one'].lower()}, {ct['label'].lower()}). "
         "Say briefly what I got right and what is missing or wrong, comparing with the model answer and the page. "
-        "Don't just repeat the model answer. End with a line like: Score: 7/10\n\n"
+        f"Look at {ct['mark']}. Don't just repeat the model answer. End with a line like: Score: 7/10\n\n"
         f"Task:\n{card.front}\n\nModel answer:\n{card.back}\n\nMy answer:\n{attempt[:6000]}"
     )
     inp = gem.AskInput(mode="ask", book_title=book.title, question=question, page=card.page, context_pages=pages)
