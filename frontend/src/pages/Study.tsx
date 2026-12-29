@@ -52,8 +52,8 @@ function Courses() {
 }
 
 function CourseCard({ c }: { c: CourseSummary }) {
-  const waiting = c.due + c.practice_due
-  const made = c.cards + c.terms + c.questions + c.practice
+  const waiting = c.due + c.practice_due + c.saved_due
+  const made = c.cards + c.terms + c.questions + c.practice + c.saved
   return (
     <button onClick={() => openStudy(c)} className="group flex flex-col border-t border-ink/80 pt-3 text-left">
       <div className="flex items-baseline gap-2 text-xs text-muted">
@@ -153,8 +153,9 @@ function Course({ course }: { course: CourseRef }) {
   const sessionCards = Math.min(c.due, 15)
   const sessionPractice = Math.min(c.practice_due, 2)
   const sessionQuiz = Math.min(c.questions, 4)
-  const sessionSize = sessionCards + sessionPractice + sessionQuiz
-  const made = c.cards + c.terms + c.questions + c.practice > 0
+  const sessionSaved = Math.min(c.saved_due, 3)
+  const sessionSize = sessionCards + sessionPractice + sessionQuiz + sessionSaved
+  const made = c.cards + c.terms + c.questions + c.practice + c.saved > 0
 
   return (
     <div className="mx-auto max-w-5xl px-6 pt-10 pb-24">
@@ -182,6 +183,7 @@ function Course({ course }: { course: CourseRef }) {
               ? [
                   sessionCards ? plural(sessionCards, 'card') : '',
                   sessionQuiz ? plural(sessionQuiz, 'question') : '',
+                  sessionSaved ? plural(sessionSaved, 'saved question') : '',
                   sessionPractice ? `${sessionPractice} ${c.practice_label.toLowerCase()}` : '',
                 ]
                   .filter(Boolean)
@@ -212,10 +214,17 @@ function Course({ course }: { course: CourseRef }) {
       </section>
 
       {/* Ways to study */}
-      <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-4">
+      <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-5">
         <ModeTile label="Flashcards" value={c.due} sub={`of ${plural(c.cards + c.terms, 'card')}`} disabled={!c.due} onClick={() => setRunning({ kind: 'cards', title: `${c.name} · Flashcards` })} />
         <ModeTile label="Quiz" value={c.questions} sub="questions" disabled={!c.questions} onClick={() => setRunning({ kind: 'quiz', title: `${c.name} · Quiz` })} />
         <ModeTile label={c.practice_label} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${c.practice_label}` })} />
+        <ModeTile
+          label="Saved questions"
+          value={c.saved}
+          sub={c.saved_due ? `${c.saved_due} due` : 'from the books'}
+          disabled={!c.saved}
+          onClick={() => setRunning({ kind: 'saved', title: `${c.name} · Saved questions` })}
+        />
         <ModeTile label="Glossary" value={c.terms} sub="terms" disabled={!c.terms} onClick={() => setGlossary(true)} />
       </section>
 
@@ -314,6 +323,7 @@ function BookMaterials({
                     `pp. ${ch.start_page}–${ch.end_page}`,
                     has && ch.subject ? ch.subject : '',
                     has ? `${plural(ch.cards + ch.terms, 'card')} · ${plural(ch.questions, 'question')} · ${ch.practice} ${ch.practice_label.toLowerCase()}` : '',
+                    ch.saved ? plural(ch.saved, 'saved question') : '',
                     ch.best != null ? `best ${ch.best}%` : '',
                   ]
                     .filter(Boolean)

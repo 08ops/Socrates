@@ -311,6 +311,34 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
   const [shown, setShown] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const fromBook = card.origin === 'book'
+  // A question saved from the book has no answer until the book gives one or Socrates writes it (then it's kept).
+  const [answer, setAnswer] = useState(card.back)
+  const [answering, setAnswering] = useState(false)
+  // Its picture shows it as printed; the instructions it comes under were further up the page.
+  const lead = fromBook && card.image && card.front.includes('\n\n') ? card.front.split('\n\n')[0] : ''
+
+  const showAnswer = async () => {
+    setShown(true)
+    if (answer.trim() || answering) return
+    setAnswering(true)
+    let text = ''
+    try {
+      await streamPost(`/api/study/questions/${card.id}/answer`, {}, {
+        onEvent: (ev) => {
+          if (typeof ev.t === 'string') {
+            text += ev.t
+            setAnswer(text)
+          }
+          if (ev.error) toast(String(ev.error), 'error')
+        },
+      })
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setAnswering(false)
+    }
+  }
 
   const check = async () => {
     if (!attempt.trim() || checking) return
@@ -335,16 +363,32 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
       setFeedback(null)
     } finally {
       setChecking(false)
-      setShown(true)
+      if (fromBook) showAnswer()
+      else setShown(true)
     }
   }
 
   return (
     <div>
       <Source label={label} book={source} card={card} />
-      <div className="study-text rounded-xl border border-line bg-surface p-8 text-lg leading-relaxed shadow-sm">
-        <Markdown text={card.front} />
-      </div>
+      {fromBook && card.image ? (
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-sm">
+          {lead && <p className="study-text mb-3 text-[0.9375rem] text-muted italic">{lead}</p>}
+          {/* Drawn at 2.5 pixels a point: shown at about the size of the book's page at 100%. */}
+          <img
+            src={card.image}
+            alt={card.front}
+            onLoad={(e) => {
+              e.currentTarget.style.width = `${Math.round(e.currentTarget.naturalWidth * 0.6)}px`
+            }}
+            className="mx-auto block max-h-[60vh] max-w-full rounded-md bg-white object-contain p-2"
+          />
+        </div>
+      ) : (
+        <div className="study-text rounded-xl border border-line bg-surface p-8 text-lg leading-relaxed shadow-sm">
+          <Markdown text={card.front} />
+        </div>
+      )}
       <textarea
         className="input mt-4 min-h-36 resize-y p-4 text-[0.9375rem] leading-relaxed"
         placeholder="Your answer"
@@ -357,8 +401,8 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
           <button className="btn-primary py-2.5" onClick={check} disabled={!attempt.trim() || checking}>
             {checking ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Mark my answer
           </button>
-          <button className="btn py-2.5" onClick={() => setShown(true)}>
-            Show model answer
+          <button className="btn py-2.5" onClick={() => (fromBook ? showAnswer() : setShown(true))}>
+            {fromBook ? 'Show answer' : 'Show model answer'}
           </button>
         </div>
       )}
@@ -373,8 +417,11 @@ function PracticeStep({ card, label, source, onGrade }: { card: StudyCard; label
       {shown && !checking && (
         <>
           <div className="mt-5 rounded-xl border border-line bg-surface p-6">
-            <div className="mb-2 font-serif text-[0.9rem] italic text-muted">Model answer</div>
-            <Markdown text={card.back} />
+            <div className="mb-2 flex items-center gap-1.5 font-serif text-[0.9rem] italic text-muted">
+              {fromBook ? 'Answer' : 'Model answer'}
+              {answering && <Loader2 size={13} className="animate-spin" />}
+            </div>
+            {answer ? <Markdown text={answer} /> : !answering && <p className="text-sm text-muted">No answer yet</p>}
           </div>
           <div className="mt-6 grid grid-cols-3 gap-2">
             <button className="btn justify-center py-2.5 text-danger" onClick={() => onGrade(0)}>

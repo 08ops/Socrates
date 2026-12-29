@@ -41,7 +41,7 @@ ANSWER_LENGTHS = ("short", "balanced", "detailed")
 LEVELS = ("", "beginner", "intermediate", "advanced")
 MAX_LANGUAGE = 40
 # Study sessions and study sets (Settings > Study): (default, lowest, highest).
-SESSION_SIZES = {"session_cards": (15, 5, 50), "session_quiz": (4, 0, 20), "session_practice": (2, 0, 10)}
+SESSION_SIZES = {"session_cards": (15, 5, 50), "session_quiz": (4, 0, 20), "session_practice": (2, 0, 10), "session_saved": (3, 0, 10)}
 STUDY_SET_SIZES = ("fewer", "standard", "more")
 
 # Set by the desktop app (desktop/socrates_desktop.py); empty when run from source.

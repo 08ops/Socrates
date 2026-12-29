@@ -22,6 +22,15 @@ What changed in each version of Socrates. Downloads are on the
   is (the working in a problem, whether code would run, issue-rule-application-conclusion for law). Sessions in
   subjects learned by doing spread practice tasks between the flashcards instead of leaving them to the end.
   Sets made before keep the course type picked then.
+- Questions in your books are marked: exercises, problems, review questions, worked examples and questions in
+  the text get a small mark beside them as you read. Click one to **Study** it (it joins your study sessions),
+  put it in your **Notes** (as a picture when it has formulas or a figure), or have Socrates **Solve** it step
+  by step. **Study all** saves every question on the page, and any words you select can be saved as a question
+  from the bar over them. A question keeps its parts, and its end when it runs onto the next page.
+- Saved questions come up in study sessions (three a session, or as many as you set in Settings > Study), shown
+  as printed, and have their own **Saved questions** tile on the Study page. Socrates marks your answer, and
+  **Show answer** gives the book's own (a worked example's solution) or one Socrates writes then and keeps.
+  Remaking a chapter's study set keeps them. Settings > Reading turns the marks off.
 
 ## 1.9.1 (29 December 2026)
 

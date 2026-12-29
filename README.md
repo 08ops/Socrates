@@ -25,6 +25,11 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   and one set of notes they share. Search every book at once.
 - **Reader.** Contents, highlights, full-text search (this book, its folder or all books), read-aloud,
   and a snip tool for figures and equations.
+  - **Questions in the book.** Exercises, problems, review questions, worked examples and questions in the text
+    get a small mark beside them (found on your computer, from the page's layout). Click one to **Study** it,
+    put it in your **Notes**, or have Socrates **Solve** it; **Study all** saves every question on the page. A
+    question takes its parts with it, and the rest of it when it runs onto the next page. Select any words and
+    click the bookmark in the bar to save them as a question too.
 - **Socrates.** A chat that knows the page you're on. Type `/` for commands:
   `/explain`, `/simplify`, `/define <term>`, `/summarize [pages]`, `/quiz`, `/socratic`,
   `/book`, `/folder` and `/all <question>` (answers cite the book and page), `/study`, `/clear`.
@@ -47,16 +52,19 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   languages, essay questions for the humanities, and a mix where a chapter mixes them. It allows for lecture
   slides and covers what you highlighted. Study sessions use spaced repetition and, for subjects learned by
   doing, spread practice through the session; Socrates marks each practice answer the way that kind of task
-  is marked.
+  is marked. Questions you saved from your books come up too, shown as printed, with the book's answer or one
+  Socrates writes the first time you ask (and keeps).
 - **Progress.** Reading time, pages read, streaks and cards due, for each book, folder and the whole library.
 - **Settings.** A full page (the gear icon) for everything you can tune:
   - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.
   - **Text:** interface text size, the font for chat and notes, chat and notes text size, line spacing.
   - **Reading:** page style (original, warm, dimmed, dark), zoom, contents panel, side panel width, highlight
-    colour, whether new notes for a book in a folder are filed under the book or the folder, read-aloud voice and speed.
+    colour, marks beside questions in books, whether new notes for a book in a folder are filed under the book or
+    the folder, read-aloud voice and speed.
   - **Socrates:** answer length, your level, the language to reply in, chapter summary style.
   - **AI models:** keys and models for Gemini, Groq and local Qwen.
-  - **Study:** how many flashcards, quiz questions and practice tasks a session has, and how big new study sets are.
+  - **Study:** how many flashcards, quiz questions, practice tasks and saved questions a session has, and how big
+    new study sets are.
   - **Updates:** the installed app finds new versions, downloads them in the background and installs them with
     **Restart and update** (see "Releasing an update" below).
   - **Feedback:** write a suggestion or a problem report and send it as a GitHub issue (you see it on GitHub

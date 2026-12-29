@@ -112,7 +112,11 @@ class Card(SQLModel, table=True):
     it was made for (gemini_service.COURSE_TYPES): the chapter's for cards and terms, the task's own for
     practice; "" for sets made before Socrates decided it.
 
-    Both are reviewed with spaced repetition. Times are Unix timestamps (seconds).
+    A question the student saved from the book (origin "book") is a practice task too: front = the question as
+    printed, back = the book's answer, or one Socrates wrote when first asked ("" until then). Remaking the
+    chapter's set keeps it.
+
+    All are reviewed with spaced repetition. Times are Unix timestamps (seconds).
     """
 
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -123,6 +127,10 @@ class Card(SQLModel, table=True):
     front: str
     back: str
     page: Optional[int] = None
+    origin: str = ""  # "book": a question the student saved from the book; "": made by Socrates
+    label: str = ""  # a saved question's number in the book, e.g. "Exercise 2.1"
+    image: str = ""  # a saved question as printed: /api/images/<name>
+    place: str = ""  # where it is: JSON {"parts": [{"page", "rects"}], "picture": its words alone lose something}
     ease: float = 2.5
     interval: float = 0.0  # days until the next review
     reps: int = 0  # successful reviews in a row

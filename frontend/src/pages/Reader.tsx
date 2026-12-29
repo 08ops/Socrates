@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   BookA,
+  BookmarkPlus,
   GraduationCap,
   Headphones,
   Highlighter,
@@ -30,6 +31,7 @@ import ChapterList from '../components/ChapterList'
 import HighlightList from '../components/HighlightList'
 import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
+import QuestionMarks, { QuestionPopover, type QuestionHit } from '../components/QuestionMarks'
 import SearchPanel from '../components/SearchPanel'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import FormulaSheetDialog from '../components/FormulaSheetDialog'
@@ -37,9 +39,11 @@ import HighlightSummaryDialog from '../components/HighlightSummaryDialog'
 import ProcessesDialog from '../components/ProcessesDialog'
 import SummaryDialog, { type SummaryTarget } from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
-import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
+import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type PageQuestion, type SavedQuestion, type Snip } from '../lib/api'
 import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
+import { plural } from '../lib/library'
+import { overlap, pageMarks, type MarkedQuestion } from '../lib/questions'
 import { escapeHtml } from '../lib/markdown'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
@@ -108,6 +112,10 @@ export default function Reader({
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
+  const [marksOn] = useState(reading.questionMarks)
+  const [savedQs, setSavedQs] = useState<SavedQuestion[]>([])
+  const [qHit, setQHit] = useState<QuestionHit | null>(null)
+  const [qFound, setQFound] = useState<PageQuestion[]>([]) // the questions on the page of the one open
   const saveTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -126,6 +134,10 @@ export default function Reader({
     if (options.page || options.q || options.ask) settleBookRoute(bookId)
     api.chapters(bookId).then(setChapters)
     api.highlights(bookId).then(setHighlights)
+    api
+      .savedQuestions(bookId)
+      .then(setSavedQs)
+      .catch(() => undefined)
     // Only when the reader opens: `options` belong to the address it was opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, toast])
@@ -324,6 +336,103 @@ export default function Reader({
     setHlHit(null)
   }
 
+  // ---- questions printed in the book: saved to study, put in notes, solved
+  const pageQs = useRef(new Map<number, Promise<PageQuestion[]>>())
+  const loadQuestions = useCallback(
+    (p: number) => {
+      let qs = pageQs.current.get(p)
+      if (!qs) {
+        qs = api.pageQuestions(bookId, p).catch(() => {
+          pageQs.current.delete(p)
+          return []
+        })
+        pageQs.current.set(p, qs)
+      }
+      return qs
+    },
+    [bookId],
+  )
+  const openQuestion = useCallback(
+    (hit: QuestionHit) => {
+      setHlHit(null)
+      setQHit(hit)
+      setQFound([])
+      loadQuestions(hit.question.page).then(setQFound)
+    },
+    [loadQuestions],
+  )
+  const onHighlightHit = useCallback((hit: HighlightHit | null) => {
+    setHlHit(hit)
+    setQHit(null) // a click anywhere else on the page closes a question's actions
+  }, [])
+  const onSelected = useCallback((sel: SelectionInfo | null) => {
+    setSelection(sel)
+    if (sel) setQHit(null)
+  }, [])
+  // The open question as things stand now (saved since, or taken out of study).
+  const qMarks = qHit ? pageMarks(qHit.question.page, qFound, savedQs) : []
+  const openQ = qHit ? (qMarks.find((m) => overlap(m.box, qHit.question.box) >= 0.5) ?? { ...qHit.question, savedId: null }) : null
+  const addSaved = (s: SavedQuestion) =>
+    setSavedQs((qs) => [...qs.filter((x) => x.id !== s.id), s].sort((a, b) => (a.page ?? 0) - (b.page ?? 0) || a.id - b.id))
+  const questionText = (q: MarkedQuestion) => (q.lead ? `${q.lead}\n\n${q.text}` : q.text)
+  const studyQuestion = async (q: MarkedQuestion) => {
+    try {
+      addSaved(await api.saveQuestion(bookId, { text: q.text || q.label, label: q.label, lead: q.lead, answer: q.answer, parts: q.parts, picture: q.picture }))
+      toast(`${q.label || 'Question'} added to study`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const unsaveQuestion = async (q: MarkedQuestion) => {
+    if (!q.savedId) return
+    try {
+      await api.unsaveQuestion(bookId, q.savedId)
+      setSavedQs((qs) => qs.filter((x) => x.id !== q.savedId))
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const studyAllQuestions = async (p: number) => {
+    try {
+      const qs = await api.saveAllQuestions(bookId, p)
+      pageQs.current.set(p, Promise.resolve(qs))
+      setQFound(qs)
+      setSavedQs(await api.savedQuestions(bookId))
+      toast(`${plural(qs.length, 'question')} from p. ${p} in study`)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const noteQuestion = async (q: MarkedQuestion) => {
+    if (!book) return
+    const credit = `${book.title}, p. ${q.page}`
+    try {
+      if (q.picture) {
+        // Formulas and figures come out wrong as words: the question as printed.
+        const pic = await api.questionPicture(bookId, q.parts)
+        addToNotes(`<img src="${pic.url}" alt="${escapeHtml(credit)}"><p><em>${q.label ? `${escapeHtml(q.label)} · ` : ''}${escapeHtml(credit)}</em></p>`, 'Question added to notes')
+      } else {
+        const lines = questionText(q).split(/\n+/)
+        const name = q.label ? `<strong>${escapeHtml(q.label)}.</strong> ` : ''
+        addToNotes(`<blockquote>${lines.map((l, i) => `<p>${i ? '' : name}${escapeHtml(l)}</p>`).join('')}</blockquote><p><em>${escapeHtml(credit)}</em></p>`, 'Question added to notes')
+      }
+      setQHit(null)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+  const solveQuestion = async (q: MarkedQuestion) => {
+    try {
+      const snip = q.picture ? await api.questionPicture(bookId, q.parts) : undefined
+      setRequest({ key: Date.now(), mode: 'ask', page: q.page, selection: questionText(q), snip, question: 'Solve this question step by step.', autoSend: true })
+      setTab('socrates')
+      setShowPanel(true)
+      setQHit(null)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
+  }
+
   const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip; question?: string }) => {
     setRequest({ key: Date.now(), mode, page: p, ...extra, autoSend: mode !== 'ask' })
     setTab('socrates')
@@ -331,10 +440,19 @@ export default function Reader({
   }
 
   // ---- selection toolbar
-  const onSelectionAction = (mode: Mode | 'quote' | 'listen' | 'highlight', color?: HighlightColor) => {
+  const onSelectionAction = (mode: Mode | 'quote' | 'listen' | 'highlight' | 'study', color?: HighlightColor) => {
     if (!selection || !book) return
     if (mode === 'highlight') {
       highlight(selection, color)
+    } else if (mode === 'study') {
+      const parts = selection.parts.slice(0, 2).map((p) => ({ page: p.page, rects: p.rects }))
+      api
+        .saveQuestion(bookId, { text: selection.text, parts })
+        .then((s) => {
+          addSaved(s)
+          toast('Added to study')
+        })
+        .catch((e: Error) => toast(e.message, 'error'))
     } else if (mode === 'listen') {
       readToken.current++
       speak('selection', selection.text)
@@ -413,6 +531,7 @@ export default function Reader({
       if (e.key === 'Escape') {
         if (snipState || snipMode) endSnip()
         setHlHit(null)
+        setQHit(null)
         return
       }
       if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) return
@@ -648,11 +767,16 @@ export default function Reader({
             zoom={zoom}
             snipMode={snipMode}
             onPageChange={onPageChange}
-            onSelection={setSelection}
+            onSelection={onSelected}
             onSnip={onSnip}
             findPicture={findPicture}
             highlights={highlights}
-            onHighlightClick={setHlHit}
+            onHighlightClick={onHighlightHit}
+            pageOverlay={
+              marksOn && book.has_text
+                ? (n) => <QuestionMarks page={n} load={loadQuestions} saved={savedQs} open={qHit?.question ?? null} onOpen={openQuestion} />
+                : undefined
+            }
           >
             {selection && !snipMode && (
               <FloatingBar x={selection.x} y={selection.y < 56 ? selection.bottom + 8 : selection.y - 48}>
@@ -678,12 +802,25 @@ export default function Reader({
                 <BarButton icon={<Workflow size={14} />} label="Process" onClick={() => onSelectionAction('process')} />
                 <BarButton icon={<MessageCircle size={14} />} label="Ask…" onClick={() => onSelectionAction('ask')} />
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
+                <BarButton icon={<BookmarkPlus size={15} />} title="Add to study as a question" onClick={() => onSelectionAction('study')} />
                 <BarButton icon={<Quote size={15} />} title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />
                 {speechSupported && <BarButton icon={<Volume2 size={15} />} title="Read aloud" onClick={() => onSelectionAction('listen')} />}
               </FloatingBar>
             )}
             {snipState && (
               <SnipPopover state={snipState} bookTitle={book.title} onAction={onSnipAction} onHighlight={highlightSnip} onCancel={endSnip} onDropped={endSnip} />
+            )}
+            {qHit && openQ && !selection && !snipMode && (
+              <QuestionPopover
+                hit={{ ...qHit, question: openQ }}
+                unsaved={qMarks.filter((m) => !m.savedId).length}
+                onStudy={() => studyQuestion(openQ)}
+                onUnsave={() => unsaveQuestion(openQ)}
+                onNote={() => noteQuestion(openQ)}
+                onSolve={() => solveQuestion(openQ)}
+                onStudyAll={() => studyAllQuestions(openQ.page)}
+                onClose={() => setQHit(null)}
+              />
             )}
             {hlHit && !selection && !snipMode && (
               <HighlightPopover

@@ -67,11 +67,14 @@ def overview(book_id: int, session: Session = Depends(get_session)) -> dict:
 
     def row(cid: int | None) -> dict:
         return per.setdefault(
-            cid, {"chapter_id": cid, "cards": 0, "terms": 0, "questions": 0, "practice": 0, "due": 0, "practice_due": 0, "best": None, "last": None}
+            cid, {"chapter_id": cid, "cards": 0, "terms": 0, "questions": 0, "practice": 0, "saved": 0, "due": 0, "practice_due": 0, "best": None, "last": None}
         )
 
     for c in cards:
         r = row(c.chapter_id)
+        if c.origin == "book":
+            r["saved"] += 1
+            continue
         if c.kind == "practice":
             r["practice"] += 1
             r["practice_due"] += c.due <= now
@@ -90,7 +93,8 @@ def overview(book_id: int, session: Session = Depends(get_session)) -> dict:
         "due": sum(1 for c in cards if c.due <= now and c.kind != "practice"),
         "cards": sum(1 for c in cards if c.kind != "practice"),
         "questions": len(questions),
-        "practice": sum(1 for c in cards if c.kind == "practice"),
+        "practice": sum(1 for c in cards if c.kind == "practice" and c.origin != "book"),
+        "saved": sum(1 for c in cards if c.origin == "book"),
     }
 
 
@@ -121,9 +125,9 @@ def generate(book_id: int, body: GenerateIn, session: Session = Depends(get_sess
     def page_in_range(p: int | None) -> int | None:
         return p if p and ch.start_page <= p <= ch.end_page else None
 
-    # Replace this chapter's old set (review history goes with it).
-    for model in (Card, QuizQuestion):
-        session.exec(delete(model).where(model.book_id == book_id, model.chapter_id == ch.id))  # type: ignore[attr-defined]
+    # Replace this chapter's old set (review history goes with it). Questions the student saved from the book stay.
+    session.exec(delete(Card).where(Card.book_id == book_id, Card.chapter_id == ch.id, Card.origin != "book"))  # type: ignore[arg-type]
+    session.exec(delete(QuizQuestion).where(QuizQuestion.book_id == book_id, QuizQuestion.chapter_id == ch.id))  # type: ignore[arg-type]
     now = time.time()
     style = gem.course_type(result.subject)
     for c in result.cards:
@@ -158,9 +162,10 @@ def generate(book_id: int, body: GenerateIn, session: Session = Depends(get_sess
 
 @router.delete("/api/books/{book_id}/study/{chapter_id}")
 def delete_set(book_id: int, chapter_id: int, session: Session = Depends(get_session)) -> dict:
+    """Throw away a chapter's study set (not the questions saved from the book)."""
     get_book(book_id, session)
-    for model in (Card, QuizQuestion):
-        session.exec(delete(model).where(model.book_id == book_id, model.chapter_id == chapter_id))  # type: ignore[attr-defined]
+    session.exec(delete(Card).where(Card.book_id == book_id, Card.chapter_id == chapter_id, Card.origin != "book"))  # type: ignore[arg-type]
+    session.exec(delete(QuizQuestion).where(QuizQuestion.book_id == book_id, QuizQuestion.chapter_id == chapter_id))  # type: ignore[arg-type]
     session.commit()
     return {"ok": True}
 

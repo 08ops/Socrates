@@ -345,6 +345,7 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
   const [color, setColor] = useState(reading.highlightColor)
   const [notes, setNotes] = useState(reading.notesTarget)
   const [activity, setActivity] = useState(reading.activityView)
+  const [marks, setMarks] = useState(reading.questionMarks)
 
   return (
     <>
@@ -437,6 +438,16 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
                 />
               ))}
             </div>
+          </Row>
+          <Row label="Mark questions in books">
+            <Toggle
+              label="Mark questions in books"
+              checked={marks}
+              onChange={(v) => {
+                setMarks(v)
+                reading.setQuestionMarks(v)
+              }}
+            />
           </Row>
           <Row label="New notes for a book in a folder">
             <Segmented
@@ -635,11 +646,12 @@ const SET_SIZES: Option<StudySetSize>[] = [
   { id: 'standard', label: 'Standard' },
   { id: 'more', label: 'More' },
 ]
-type SessionKey = 'session_cards' | 'session_quiz' | 'session_practice'
+type SessionKey = 'session_cards' | 'session_quiz' | 'session_practice' | 'session_saved'
 const SESSION_ROWS: { key: SessionKey; label: string; min: number; max: number }[] = [
   { key: 'session_cards', label: 'Flashcards', min: 5, max: 50 },
   { key: 'session_quiz', label: 'Quiz questions', min: 0, max: 20 },
   { key: 'session_practice', label: 'Practice tasks', min: 0, max: 10 },
+  { key: 'session_saved', label: 'Saved questions', min: 0, max: 10 },
 ]
 
 function StudySection({ settings, save, saved }: ServerSection) {

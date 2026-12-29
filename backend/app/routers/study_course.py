@@ -2,7 +2,8 @@
 
 Each chapter's study set is made for the kind of material it is (maths, law, languages…: Socrates decides that
 from its pages). A study session mixes due flashcards, quiz questions and practice tasks, spreading the practice
-through it when the course is learned mostly by doing.
+through it when the course is learned mostly by doing. Questions the student saved from the book (routers/questions)
+come up with the practice, before Socrates's own.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from ..services import gemini_service as gem
 from ..services import pdf_service, tutor
 from .books import book_path, get_book
 from .folders import folder_books, get_folder
+from .questions import position, question_input, stream_seeing
 from .study import _card_out, _question_out, older_type, style_of
 
 router = APIRouter(prefix="/api/study", tags=["study"])
@@ -76,7 +78,8 @@ def _summary(session: Session, course: dict, books: list[Book], now: float) -> d
     questions = session.exec(select(QuizQuestion).where(QuizQuestion.book_id.in_(ids))).all()  # type: ignore[union-attr]
     attempts = session.exec(select(QuizAttempt).where(QuizAttempt.book_id.in_(ids))).all()  # type: ignore[union-attr]
     review = [c for c in cards if c.kind != "practice"]
-    practice = [c for c in cards if c.kind == "practice"]
+    practice = [c for c in cards if c.kind == "practice" and c.origin != "book"]
+    saved = [c for c in cards if c.origin == "book"]
     scores = [round(100 * a.score / a.total) for a in attempts if a.total]
     return {
         **course,
@@ -89,6 +92,8 @@ def _summary(session: Session, course: dict, books: list[Book], now: float) -> d
         "questions": len(questions),
         "practice": len(practice),
         "practice_due": sum(1 for c in practice if c.due <= now),
+        "saved": len(saved),
+        "saved_due": sum(1 for c in saved if c.due <= now),
         "mastery": _mastery(review),
         "quiz_average": round(sum(scores) / len(scores)) if scores else None,
         "quizzes": len(scores),
@@ -107,7 +112,7 @@ def courses(session: Session = Depends(get_session)) -> list[dict]:
         course, books = _course(session, None, b.id)
         out.append(_summary(session, course, books, now))
     # Courses with work waiting come first.
-    return sorted(out, key=lambda c: (-(c["due"] + c["practice_due"]), -(c["cards"] + c["questions"]), c["name"].lower()))
+    return sorted(out, key=lambda c: (-(c["due"] + c["practice_due"] + c["saved_due"]), -(c["cards"] + c["questions"] + c["saved"]), c["name"].lower()))
 
 
 def _chapters(session: Session, book: Book) -> list[Chapter]:
@@ -129,7 +134,8 @@ def course(folder_id: int | None = None, book_id: int | None = None, session: Se
     attempts = session.exec(select(QuizAttempt).where(QuizAttempt.book_id.in_(ids)).order_by(QuizAttempt.id)).all()  # type: ignore[union-attr]
 
     def made(book_id: int, chapter_id: int) -> dict:
-        mine = [c for c in cards if c.book_id == book_id and c.chapter_id == chapter_id]
+        mine = [c for c in cards if c.book_id == book_id and c.chapter_id == chapter_id and c.origin != "book"]
+        saved = [c for c in cards if c.book_id == book_id and c.chapter_id == chapter_id and c.origin == "book"]
         tries = [round(100 * a.score / a.total) for a in attempts if a.book_id == book_id and a.chapter_id == chapter_id and a.total]
         styles = _styles(session, books, [c for c in mine if c.kind != "practice"])
         return {
@@ -138,6 +144,8 @@ def course(folder_id: int | None = None, book_id: int | None = None, session: Se
             "cards": sum(1 for c in mine if c.kind == "card"),
             "terms": sum(1 for c in mine if c.kind == "term"),
             "practice": sum(1 for c in mine if c.kind == "practice"),
+            "saved": len(saved),
+            "saved_due": sum(1 for c in saved if c.due <= now),
             "questions": sum(1 for q in questions if q.book_id == book_id and q.chapter_id == chapter_id),
             "due": sum(1 for c in mine if c.kind != "practice" and c.due <= now),
             "best": max(tries) if tries else None,
@@ -176,12 +184,12 @@ def study_session(
 ) -> dict:
     """Things to study now, in order.
 
-    kind "mixed": due flashcards with a quiz question after every few, then practice; when the course is learned
-    mostly by doing (problems, code, cases…), practice tasks take turns with the quiz questions between cards
-    instead. "cards", "quiz" and "practice" give just that (practice and quiz include items that aren't due, so
-    they can be done any time). With chapter_id, only that chapter of the book.
+    kind "mixed": due flashcards with a quiz question after every few, then practice (due questions saved from the
+    book first); when the course is learned mostly by doing (problems, code, cases…), practice tasks take turns with
+    the quiz questions between cards instead. "cards", "quiz", "practice" and "saved" give just that (practice, quiz
+    and saved include items that aren't due, so they can be done any time). With chapter_id, only that chapter.
     """
-    if kind not in ("mixed", "cards", "quiz", "practice"):
+    if kind not in ("mixed", "cards", "quiz", "practice", "saved"):
         raise HTTPException(400, "Unknown kind of session.")
     now = time.time()
     info, books = _course(session, folder_id, book_id)
@@ -204,7 +212,9 @@ def study_session(
 
     def card_item(c: Card, type_: str) -> dict:
         item = {"type": type_, "card": _card_out(c, now), "book_title": titles.get(c.book_id, "")}
-        if type_ == "practice":
+        if c.origin == "book":
+            item["label"] = c.label or "From the book"
+        elif type_ == "practice":
             item["label"] = gem.COURSE_TYPES[style_of(c, older.get(c.book_id, gem.DEFAULT_COURSE))]["one"]
         return item
 
@@ -228,14 +238,22 @@ def study_session(
         quiz = [{"type": "quiz", "question": _question_out(q), "book_title": titles.get(q.book_id, "")} for q in qs[:limit]]
 
     practice: list[dict] = []
+    if kind in ("mixed", "saved"):
+        q = card_scope(select(Card)).where(Card.origin == "book")
+        if kind == "mixed":
+            q = q.where(Card.due <= now)
+        limit = sizes["session_saved"] if kind == "mixed" else (100 if chapter_id is not None else 20)
+        # Ones done before, most overdue first; then new ones in the order they come in the book.
+        rows = sorted(session.exec(q).all(), key=lambda c: (c.last_reviewed is None, c.due if c.last_reviewed else 0, position(c)))
+        practice = [card_item(c, "practice") for c in rows[:limit]]
     if kind in ("mixed", "practice"):
-        q = card_scope(select(Card)).where(Card.kind == "practice")
+        q = card_scope(select(Card)).where(Card.kind == "practice", Card.origin != "book")
         if kind == "mixed":
             q = q.where(Card.due <= now)
         rows = session.exec(q.order_by(Card.due).limit(sizes["session_practice"] if kind == "mixed" else 10)).all()
-        practice = [card_item(c, "practice") for c in rows]
+        practice += [card_item(c, "practice") for c in rows]
 
-    every = list(session.exec(card_scope(select(Card)).where(Card.kind == "practice")).all())
+    every = list(session.exec(card_scope(select(Card)).where(Card.kind == "practice", Card.origin != "book")).all())
     styles = _styles(session, books, every)
     items: list[dict] = []
     if kind == "mixed":
@@ -272,6 +290,8 @@ def check_practice(card_id: int, body: CheckIn, session: Session = Depends(get_s
     attempt = body.attempt.strip()
     if not attempt:
         raise HTTPException(400, "Write your answer first.")
+    if card.origin == "book":
+        return _check_saved(session, card, attempt)
     book = get_book(card.book_id, session)
     ct = gem.COURSE_TYPES[style_of(card, older_type(session, book))]
     pages = pdf_service.range_text(book_path(book), card.page, card.page) if card.page else []
@@ -286,6 +306,36 @@ def check_practice(card_id: int, body: CheckIn, session: Session = Depends(get_s
     def run() -> Iterator[str]:
         try:
             for event in tutor.stream_answer(inp):
+                yield _sse(event)
+        except gem.GeminiError as exc:
+            yield _sse({"error": str(exc)})
+            return
+        yield _sse({"done": True})
+
+    return StreamingResponse(run(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _check_saved(session: Session, card: Card, attempt: str) -> StreamingResponse:
+    """Mark an answer to a question saved from the book: against its answer if it has one, else against the answer
+    Socrates works out first. Its picture goes too when its words alone lose something."""
+    book = get_book(card.book_id, session)
+    ct = gem.COURSE_TYPES[style_of(card, older_type(session, book))]
+    label = f" ({card.label})" if card.label else ""
+    against = (
+        f"Compare it with the answer below and the pages.\n\nQuestion:\n{card.front}\n\nAnswer:\n{card.back}"
+        if card.back.strip()
+        else f"There is no model answer: work out the right answer yourself first, from the question and the pages, then mark against it.\n\nQuestion:\n{card.front}"
+    )
+    question = (
+        f"Mark my answer to this question from the book{label}. Say briefly what I got right and what is missing or wrong, "
+        f"looking at {ct['mark']}. Don't just give me the answer. End with a line like: Score: 7/10\n\n"
+        f"{against}\n\nMy answer:\n{attempt[:6000]}"
+    )
+    inp = question_input(session, card, question)
+
+    def run() -> Iterator[str]:
+        try:
+            for event in stream_seeing(inp, []):
                 yield _sse(event)
         except gem.GeminiError as exc:
             yield _sse({"error": str(exc)})

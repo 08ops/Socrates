@@ -38,6 +38,7 @@ const KEYS = {
   summaryStyle: 'socrates-summary-style',
   activityView: 'socrates-activity-view',
   folderView: 'socrates-folder-view',
+  questionMarks: 'socrates-question-marks',
 }
 
 function get(key: string): string | null {
@@ -101,6 +102,10 @@ export const reading = {
   /** A folder's books in reading order, or most recently opened first. */
   folderView: (): FolderView => (get(KEYS.folderView) === 'recent' ? 'recent' : 'order'),
   setFolderView: (v: FolderView) => set(KEYS.folderView, v),
+
+  /** A mark beside each question printed in a book, to save it to study, put it in notes or have it solved. */
+  questionMarks: () => get(KEYS.questionMarks) !== '0',
+  setQuestionMarks: (on: boolean) => set(KEYS.questionMarks, on ? '1' : '0'),
 
   /** Back to how Socrates started out. */
   reset: () => {

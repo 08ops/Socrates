@@ -260,6 +260,7 @@ export interface StudySettings {
   session_cards: number
   session_quiz: number
   session_practice: number
+  session_saved: number
   set_size: StudySetSize
 }
 
@@ -280,6 +281,7 @@ export interface SettingsUpdate {
   session_cards?: number
   session_quiz?: number
   session_practice?: number
+  session_saved?: number
   set_size?: StudySetSize
   auto_update?: boolean
   tour_done?: boolean
@@ -322,6 +324,8 @@ export interface CourseSummary extends CourseRef {
   questions: number
   practice: number
   practice_due: number
+  saved: number // questions saved from the books
+  saved_due: number
   mastery: Mastery
   quiz_average: number | null
   quizzes: number
@@ -340,6 +344,8 @@ export interface StudyChapter {
   cards: number
   terms: number
   practice: number
+  saved: number
+  saved_due: number
   questions: number
   due: number
   best: number | null // best quiz score, %
@@ -350,11 +356,11 @@ export interface CourseDetail extends CourseSummary {
   materials: { id: number; title: string; page_count: number; has_text: boolean; chapters: StudyChapter[] }[]
 }
 
-export type SessionKind = 'mixed' | 'cards' | 'quiz' | 'practice'
+export type SessionKind = 'mixed' | 'cards' | 'quiz' | 'practice' | 'saved'
 
 export type SessionItem =
   | { type: 'card'; card: StudyCard; book_title: string }
-  | { type: 'practice'; card: StudyCard; book_title: string; label: string } // label: the kind of task, "Problem"
+  | { type: 'practice'; card: StudyCard; book_title: string; label: string } // label: the kind of task, "Problem", or a saved question's number
   | { type: 'quiz'; question: QuizQuestion; book_title: string }
 
 export interface StudySession {
@@ -371,6 +377,9 @@ export interface StudyCard {
   front: string
   back: string
   page: number | null
+  origin: '' | 'book' // book: a question saved from the book
+  label: string
+  image: string // a saved question as printed
   reps: number
   previews: string[] // what Again / Hard / Good / Easy would do, e.g. "10m", "1d"
 }
@@ -428,6 +437,39 @@ export interface Snip {
   name: string
   url: string
   page: number
+}
+
+/** Where a question is: its lines on each page it's on, as [x0, y0, x1, y1] fractions of the page. */
+export interface QuestionPart {
+  page: number
+  rects: number[][]
+}
+
+/** A question printed on a page (an exercise, a problem, a question in the text), found by Socrates. */
+export interface PageQuestion {
+  label: string // its number in the book, "Exercise 2.1"; '' for a question in the text
+  text: string
+  lead: string // the instructions it comes under, "Solve each equation."
+  answer: string // the book's own, when it gives one
+  parts: QuestionPart[]
+  picture: boolean // its words alone lose something (formulas, a figure)
+  box: number[] // around its lines on the page it starts on
+  saved: number | null
+}
+
+/** A question saved to study. */
+export interface SavedQuestion {
+  id: number
+  book_id: number
+  chapter_id: number | null
+  page: number | null
+  label: string
+  text: string
+  image: string // the question as printed
+  parts: QuestionPart[]
+  box: number[] | null
+  due: number
+  reps: number
 }
 
 /** The order to read a folder's books in: the AI's, from what each covers, or the student's own. */
@@ -544,6 +586,15 @@ export const api = {
     request<Highlight & { merged: number[] }>(`/api/books/${id}/highlights`, json('POST', h)),
   /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
   pagePictures: (id: number, page: number) => request<number[][]>(`/api/books/${id}/pages/${page}/pictures`),
+
+  pageQuestions: (id: number, page: number) => request<PageQuestion[]>(`/api/books/${id}/pages/${page}/questions`),
+  savedQuestions: (id: number) => request<SavedQuestion[]>(`/api/books/${id}/questions`),
+  saveQuestion: (id: number, q: { text: string; label?: string; lead?: string; answer?: string; parts: QuestionPart[]; picture?: boolean | null }) =>
+    request<SavedQuestion>(`/api/books/${id}/questions`, json('POST', q)),
+  /** Every question on the page saved; the page's questions come back. */
+  saveAllQuestions: (id: number, page: number) => request<PageQuestion[]>(`/api/books/${id}/pages/${page}/questions/save-all`, { method: 'POST' }),
+  unsaveQuestion: (id: number, qid: number) => request<{ ok: boolean }>(`/api/books/${id}/questions/${qid}`, { method: 'DELETE' }),
+  questionPicture: (id: number, parts: QuestionPart[]) => request<Snip>(`/api/books/${id}/questions/picture`, json('POST', { parts })),
   updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
     request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),

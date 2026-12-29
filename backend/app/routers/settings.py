@@ -66,6 +66,7 @@ class SettingsIn(BaseModel):
     session_cards: int | None = Field(None, ge=config.SESSION_SIZES["session_cards"][1], le=config.SESSION_SIZES["session_cards"][2])
     session_quiz: int | None = Field(None, ge=config.SESSION_SIZES["session_quiz"][1], le=config.SESSION_SIZES["session_quiz"][2])
     session_practice: int | None = Field(None, ge=config.SESSION_SIZES["session_practice"][1], le=config.SESSION_SIZES["session_practice"][2])
+    session_saved: int | None = Field(None, ge=config.SESSION_SIZES["session_saved"][1], le=config.SESSION_SIZES["session_saved"][2])
     set_size: Literal["fewer", "standard", "more"] | None = None
 
 

@@ -17,7 +17,7 @@ def settings_file(monkeypatch, tmp_path):
 def test_defaults(client, settings_file):
     s = client.get("/api/settings").json()
     assert s["tutor"] == {"answer_length": "balanced", "level": "", "language": ""}
-    assert s["study"] == {"session_cards": 15, "session_quiz": 4, "session_practice": 2, "set_size": "standard"}
+    assert s["study"] == {"session_cards": 15, "session_quiz": 4, "session_practice": 2, "session_saved": 3, "set_size": "standard"}
     assert s["app"]["data_dir"] == str(config.DATA_DIR)
 
 

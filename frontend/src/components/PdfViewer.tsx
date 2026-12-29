@@ -102,6 +102,7 @@ export default function PdfViewer({
   findPicture,
   highlights = [],
   onHighlightClick,
+  pageOverlay,
   children,
 }: {
   ref?: Ref<PdfViewerHandle>
@@ -117,6 +118,8 @@ export default function PdfViewer({
   findPicture?: (page: number, x: number, y: number) => Promise<number[] | null>
   highlights?: Highlight[]
   onHighlightClick?: (hit: HighlightHit | null) => void
+  /** Drawn over each page near the screen (not while snipping), positioned against the page. */
+  pageOverlay?: (page: number) => ReactNode
   children?: ReactNode
 }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -487,6 +490,7 @@ export default function PdfViewer({
                     )}
                   </div>
                 )}
+                {visible.has(n) && !snipMode && pageOverlay?.(n)}
                 {snipMode && (
                   <div
                     className="absolute inset-0 z-10 cursor-crosshair touch-none"
