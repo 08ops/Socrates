@@ -18,6 +18,7 @@ export function commandsFor(folder: Folder | null, canStudy: boolean, canFormula
     { name: 'summarize', mode: 'summarize', does: 'Summarize this chapter', arg: { label: 'pages', required: false } },
     { name: 'quiz', mode: 'quiz', does: 'Quiz me on this chapter', session: 'quiz' },
     { name: 'answers', mode: 'answers', does: 'Answer every question in this chapter', arg: { label: 'pages', required: false } },
+    { name: 'process', mode: 'process', does: 'Steps and an example for the process here', arg: { label: 'which', required: false } },
     { name: 'socratic', mode: 'socratic', does: 'Teach me with questions', session: 'socratic' },
     { name: 'book', mode: 'book', does: 'Answer from the whole book', arg: { label: 'question', required: true } },
     ...(folder
@@ -48,6 +49,7 @@ export const COMMAND_OF: Partial<Record<Mode, string>> = {
   summarize: 'summarize',
   quiz: 'quiz',
   answers: 'answers',
+  process: 'process',
   socratic: 'socratic',
   book: 'book',
   folder: 'folder',
@@ -63,6 +65,7 @@ export const MODE_NAMES: Record<Mode, string> = {
   summarize: 'Summary',
   quiz: 'Quiz',
   answers: 'Answers',
+  process: 'Process',
   socratic: 'Socratic',
   book: 'Whole book',
   folder: 'Folder',

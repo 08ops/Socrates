@@ -93,6 +93,21 @@ MODE_INSTRUCTIONS = {
         "Answer every question, without skipping; worked examples the book already solves are not questions. "
         "If there are no questions on these pages, say so in one line."
     ),
+    "process": (
+        "Write up one process for my notes: a method I carry out (like converting a decimal number to binary) or a "
+        "sequence of stages (like a cycle). Take the one in the selected passage, or the one I name, or else the main "
+        "one on the page I'm on; if that page has none, the nearest one in the pages around it. Under a ### heading "
+        "with its name write: one sentence on what it does and when it is used; **Steps:** a short numbered list, "
+        "one instruction (or, for stages, what happens) each, in the material's own terms; then **Worked example:** "
+        "one small example worked from start to finish by those steps. If the material already works one, use "
+        "different numbers or another case, so it's a second example. Lay the working out in a Markdown table "
+        "where it goes in rows, write formulas in LaTeX, give the answer in bold and check it where you can. Work "
+        "it carefully: every figure must be right. For stages that can't be worked through, give a short example "
+        "of it happening instead. If figures are attached as [FIGURE n] and one is needed to follow a step, put "
+        "its marker, like [[FIGURE 1]], on a line of its own where it helps; at most two, and none that only "
+        "decorate. Keep it short: no introduction or closing remarks. If there is no process on these pages, say "
+        "so in one line."
+    ),
     "book": (
         "Answer the question from the pages below, which were found by searching the whole book. "
         "After each point, cite the page it comes from like this: (p. 12). If these pages don't answer the "
@@ -254,7 +269,7 @@ def visible_prompt(inp: AskInput) -> str:
         parts.append(question or ("Please explain this part." if inp.quote else "Please explain this."))
     else:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
-        if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify") and inp.page:
+        if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify", "process") and inp.page:
             question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
     return "\n\n".join(parts)

@@ -3,6 +3,14 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- `/process` (or **Process** in the bar over selected text) writes up one process from where you are: the one
+  in the passage you selected, the one you name (`/process decimal to binary`), or the main one on the page,
+  reading the pages around it. You get numbered steps and a small worked example (a different one from the
+  material's, if it already works one), with the figure from the page where a step needs it. Add it to your
+  notes from the answer, as with any other.
+
 ## 1.9.0 (28 December 2026)
 
 - `/processes` (or **Processes** in a note's templates menu) goes through the chapter you're in, or the whole

@@ -22,6 +22,10 @@ export function markdownToHtml(md: string): string {
 
   return (
     html
+      // A picture's size and side go after its alt text, as in notes: ![p. 3|420|left](…).
+      .replace(/<img([^>]*?) alt="([^"]*?)(?:\|(\d{1,4}))?(?:\|(left|right))?"/g, (m, attrs: string, alt: string, width?: string, side?: string) =>
+        width || side ? `<img${attrs} alt="${alt}"${width ? ` width="${width}"` : ''}${side ? ` data-align="${side}"` : ''}` : m,
+      )
       .replace(/<p>\s*@@MATH(\d+)@@\s*<\/p>/g, (m, i: string) => (math[Number(i)].display ? mathHtml(math[Number(i)].tex, true) : m))
       .replace(/@@MATH(\d+)@@/g, (_m, i: string) => mathHtml(math[Number(i)].tex, false))
   )

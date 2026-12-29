@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -13,7 +15,7 @@ from ..config import IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Folder, Summary
 from ..services import gemini_service as gem
-from ..services import formula_sheet, pdf_service, search_service, tutor
+from ..services import formula_sheet, pdf_service, processes, search_service, tutor
 from .books import book_path, get_book
 from .search import scope_books, searchable
 
@@ -24,7 +26,9 @@ MODES = set(gem.MODE_INSTRUCTIONS)
 BOOK_PAGES = 6  # pages sent with a whole-book question
 CHAPTER_MODES = {"summarize", "quiz", "answers"}  # read a chapter or a page range, not just the page around you
 CHAPTER_PAGES = 30  # at most this many pages of it
-PAGE_MODES = {"explain", "simplify", "socratic"}  # with nothing selected, these work on the current page
+PAGE_MODES = {"explain", "simplify", "socratic", "process"}  # with nothing selected, these work on the current page
+PROCESS_AROUND = 2  # /process reads this many pages each side of the page
+PROCESS_FIGURES = 4  # and shows at most this many figures from the page and the pages next to it
 LIBRARY_PAGES = 8  # pages sent with a folder or whole-library question
 PAGES_PER_BOOK = 4  # so one long book can't crowd out the others
 
@@ -63,6 +67,17 @@ def chapter_range(session: Session, book: Book, page: int, question: str) -> tup
         return max(1, page - 2), min(book.page_count, page + 2), None
     start = max(top.start_page, min(page - CHAPTER_PAGES // 2, top.end_page - CHAPTER_PAGES + 1))
     return start, min(top.end_page, start + CHAPTER_PAGES - 1), top
+
+
+def process_material(path: Path, page_count: int, page: int) -> tuple[list[tuple[int, str]], list[tuple[int, bytes]], list[processes.Figure]]:
+    """What /process reads: the text of the page and the pages around it, pictures of the page and its neighbours
+    where their text loses something (scanned, formulas), and the figures on those three pages, the page's own first."""
+    context_pages = pdf_service.range_text(path, page - PROCESS_AROUND, page + PROCESS_AROUND)
+    near = [p for p in (page - 1, page, page + 1) if 1 <= p <= page_count]
+    pictures = formula_sheet.page_pictures(path, near[0], near[-1], limit=len(near))
+    found = processes.figures(path, near)
+    keep = set(map(id, sorted(found, key=lambda f: (f.page != page, -f.area))[:PROCESS_FIGURES]))
+    return context_pages, pictures, [f for f in found if id(f) in keep]
 
 
 def _read_image(name: str | None) -> bytes | None:
@@ -137,6 +152,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     sources: list[dict] = []
     library: dict = {}
     note = None
+    figs: list[processes.Figure] = []
     if mode in gem.LIBRARY_MODES:
         sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
         context_pages, chapter = [], None
@@ -147,6 +163,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             context_images = formula_sheet.page_pictures(path, start, end, limit=CHAPTER_PAGES)
         if (m := gem.PAGE_RANGE.fullmatch(body.question or "")) and min(book.page_count, max(int(m[1]), int(m[2]))) > end:
             note = f"Only pages {start}–{end} were read: at most {CHAPTER_PAGES} at a time."
+    elif mode == "process":
+        context_pages, context_images, figs = process_material(path, book.page_count, page)
     elif mode == "book":
         # Search the whole book and send only the best-matching pages.
         if not body.question.strip():
@@ -177,8 +195,17 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         context_images=context_images,
         snip_png=_read_image(body.image),
         history=_history(session, book_id),
+        pictures=[(f"[FIGURE {n}] on page {f.page}:", processes.figure_png(path, f)) for n, f in enumerate(figs, 1)],
         **library,
     )
+    # /process: its figures and pictures of formulas help but aren't needed, and only Gemini can see them. When no
+    # Gemini model can answer, it's asked again without them, so Groq or local Qwen can. A scanned page's is needed.
+    plain = None
+    if mode == "process":
+        texts = dict(context_pages)
+        needed = [(p, img) for p, img in context_images if len(texts.get(p, "").strip()) < pdf_service.MIN_TEXT_CHARS]
+        if inp.pictures or len(needed) < len(context_images):
+            plain = replace(inp, pictures=[], context_images=needed)
     sources_json = json.dumps(sources) if sources else None
 
     user_msg = ChatMessage(
@@ -204,8 +231,19 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             yield sse({"sources": sources})
         answer = []
         provider = None
+
+        def events() -> Iterator[dict]:
+            nonlocal figs
+            try:
+                yield from tutor.stream_answer(inp)
+            except gem.GeminiError:
+                if answer or plain is None:
+                    raise
+                figs = []  # not seen, so not put in
+                yield from tutor.stream_answer(plain)
+
         try:
-            for event in tutor.stream_answer(inp):
+            for event in events():
                 if "t" in event:
                     answer.append(event["t"])
                 else:
@@ -219,8 +257,11 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
                     s.commit()
             yield sse({"error": str(exc), "kind": exc.kind})
             return
+        content = "".join(answer)
+        if mode == "process":  # each [[FIGURE n]] becomes the figure, cut out of the page (none when they weren't seen)
+            content = processes.place_figures(content, figs, lambda f: processes.save_figure(path, f))
         with Session(engine) as s:
-            reply = ChatMessage(book_id=book_id, role="model", content="".join(answer), mode=mode, page=page, provider=provider, sources=sources_json)
+            reply = ChatMessage(book_id=book_id, role="model", content=content, mode=mode, page=page, provider=provider, sources=sources_json)
             s.add(reply)
             s.commit()
             s.refresh(reply)

@@ -19,6 +19,7 @@ import {
   SunMoon,
   Trash2,
   Volume2,
+  Workflow,
   X,
   ZoomIn,
   ZoomOut,
@@ -646,6 +647,7 @@ export default function Reader({
                 <BarButton icon={<Smile size={14} />} label="Simplify" onClick={() => onSelectionAction('simplify')} />
                 <BarButton icon={<GraduationCap size={14} />} label="Socratic" onClick={() => onSelectionAction('socratic')} />
                 <BarButton icon={<BookA size={14} />} label="Define" onClick={() => onSelectionAction('define')} />
+                <BarButton icon={<Workflow size={14} />} label="Process" onClick={() => onSelectionAction('process')} />
                 <BarButton icon={<MessageCircle size={14} />} label="Ask…" onClick={() => onSelectionAction('ask')} />
                 <span className="mx-0.5 h-5 w-px bg-white/20" />
                 <BarButton icon={<Quote size={15} />} title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />

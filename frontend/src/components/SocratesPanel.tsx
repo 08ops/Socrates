@@ -40,6 +40,9 @@ interface Picked {
 type Session = 'socratic' | 'quiz'
 const SEARCH_MODES: Mode[] = ['book', 'folder', 'library']
 
+/** /process marks where a figure goes, like [[FIGURE 1]]; the figure replaces it once the answer is in. */
+const withoutMarkers = (text: string) => text.replace(/\[\[?\s*figure\s*\d+\s*\]?\]/gi, '').replace(/\[\[[^\]\n]*$/, '')
+
 /**
  * Socrates: a chat about the book. Plain text asks about the page you're on; a slash command
  * (/summarize, /define, /quiz…) asks for something specific.
@@ -171,7 +174,7 @@ export default function SocratesPanel({
               if (typeof ev.note === 'string') toast(ev.note)
               if (typeof ev.t === 'string') {
                 text += ev.t
-                setStreamText(text)
+                setStreamText(effectiveMode === 'process' ? withoutMarkers(text) : text)
                 const box = scrollBox.current
                 if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) scrollDown()
               }
@@ -193,7 +196,7 @@ export default function SocratesPanel({
                 ...temp,
                 id: tempId - 1,
                 role: 'model',
-                content: text + '\n\n*(stopped)*',
+                content: (effectiveMode === 'process' ? withoutMarkers(text) : text) + '\n\n*(stopped)*',
                 selection: null,
                 image: null,
                 provider,

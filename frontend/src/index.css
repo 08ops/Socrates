@@ -169,6 +169,13 @@ body {
   line-height: var(--content-leading, 1.7142857);
   font-family: var(--content-font, inherit);
 }
+/* Figures cut out of the page, in /process answers. */
+.prose-socrates img {
+  margin: 0.75em 0;
+  max-width: 100%;
+  border-radius: 0.375rem;
+  border: 1px solid var(--line);
+}
 /* The student's own messages in the chat, at the same size and font as the answers. */
 .chat-text {
   font-size: var(--chat-size, 0.875rem);

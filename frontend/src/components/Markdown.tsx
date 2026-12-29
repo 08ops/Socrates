@@ -10,12 +10,19 @@ import { linkSources } from '../lib/sources'
 const normalizeMath = (s: string) =>
   s.replace(/\\\[([\s\S]+?)\\\]/g, (_m, x: string) => `$$${x}$$`).replace(/\\\(([\s\S]+?)\\\)/g, (_m, x: string) => `$${x}$`)
 
-/** "(p. 12)" and "pp. 12–14" become links that jump to the page (only outside code and maths). */
+/** "(p. 12)" and "pp. 12–14" become links that jump to the page (only outside code, maths and pictures). */
 const linkPages = (s: string) =>
   s
-    .split(/(```[\s\S]*?```|`[^`]*`|\$\$[\s\S]*?\$\$|\$[^$\n]*\$)/)
+    .split(/(```[\s\S]*?```|`[^`]*`|\$\$[\s\S]*?\$\$|\$[^$\n]*\$|!\[[^\]\n]*\]\([^)\n]*\))/)
     .map((part, i) => (i % 2 ? part : part.replace(/\b(pp?\.)\s?(\d{1,4})/g, (_m, p: string, n: string) => `[${p} ${n}](#page-${n})`)))
     .join('')
+
+/** A picture's size and side go after its alt text, as in notes: ![p. 3|420|left](…). */
+function Picture({ src, alt }: { src?: string | Blob; alt?: string }) {
+  const m = /^(.*?)(?:\|(\d{1,4}))?(?:\|(?:left|right))?$/.exec(alt ?? '')
+  const width = m?.[2] ? Number(m[2]) : null
+  return <img src={typeof src === 'string' ? src : undefined} alt={m ? m[1] : alt} style={width ? { width: `min(${width}px, 100%)` } : undefined} />
+}
 
 /**
  * With `onPage`, "p. 12" jumps to that page. With `sources` (an answer drawn from several books),
@@ -43,6 +50,7 @@ export default function Markdown({
         components={
           onPage || many
             ? {
+                img: Picture,
                 a: ({ href, children }) =>
                   href?.startsWith('#page-') && onPage ? (
                     <button className="font-medium text-accent underline-offset-2 hover:underline" onClick={() => onPage(Number(href.slice(6)))}>
@@ -65,7 +73,7 @@ export default function Markdown({
                     </a>
                   ),
               }
-            : undefined
+            : { img: Picture }
         }
       >
         {source}
