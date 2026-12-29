@@ -1,6 +1,9 @@
 import { marked } from 'marked'
 import { mathHtml } from './noteMath'
 
+/** Where a figure goes is marked [[FIGURE 1]] while an answer streams in; the figure replaces it once it's in. */
+export const hideFigureMarkers = (text: string) => text.replace(/\[\[?\s*figure\s*\d+\s*\]?\]/gi, '').replace(/\[\[[^\]\n]*$/, '')
+
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 

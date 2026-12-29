@@ -15,7 +15,7 @@ from ..config import IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Chapter, ChatMessage, Folder, Summary
 from ..services import gemini_service as gem
-from ..services import formula_sheet, pdf_service, processes, search_service, tutor
+from ..services import drafts, formula_sheet, pdf_service, processes, search_service, tutor
 from .books import book_path, get_book
 from .search import scope_books, searchable
 
@@ -29,6 +29,7 @@ CHAPTER_PAGES = 30  # at most this many pages of it
 PAGE_MODES = {"explain", "simplify", "socratic", "process"}  # with nothing selected, these work on the current page
 PROCESS_AROUND = 2  # /process reads this many pages each side of the page
 PROCESS_FIGURES = 4  # and shows at most this many figures from the page and the pages next to it
+SUMMARY_FIGURES = 12  # a summary is shown at most this many of its pages' figures (the biggest)
 LIBRARY_PAGES = 8  # pages sent with a folder or whole-library question
 PAGES_PER_BOOK = 4  # so one long book can't crowd out the others
 
@@ -78,6 +79,13 @@ def process_material(path: Path, page_count: int, page: int) -> tuple[list[tuple
     found = processes.figures(path, near)
     keep = set(map(id, sorted(found, key=lambda f: (f.page != page, -f.area))[:PROCESS_FIGURES]))
     return context_pages, pictures, [f for f in found if id(f) in keep]
+
+
+def summary_figures(path: Path, pages: list[int]) -> list[processes.Figure]:
+    """The figures a summary of these pages is shown: the biggest SUMMARY_FIGURES, in page order."""
+    found = processes.figures(path, pages)
+    keep = set(map(id, sorted(found, key=lambda f: f.area, reverse=True)[:SUMMARY_FIGURES]))
+    return [f for f in found if id(f) in keep]
 
 
 def _read_image(name: str | None) -> bytes | None:
@@ -365,8 +373,10 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
         yield sse({"meta": meta, "cached": False})
         parts = []
         provider = None
+        figs = [] if page_images else summary_figures(path, [p for p, _t in pages])
+        pictures = [(f"[FIGURE {n}] on page {f.page}:", processes.figure_png(path, f)) for n, f in enumerate(figs, 1)]
         try:
-            for event in tutor.stream_summary(book.title, title, style, pages, page_images):
+            for event in tutor.stream_summary(book.title, title, style, pages, page_images, pictures):
                 if "t" in event:
                     parts.append(event["t"])
                 else:
@@ -375,15 +385,20 @@ def summarize(book_id: int, body: SummarizeIn, session: Session = Depends(get_se
         except gem.GeminiError as exc:
             yield sse({"error": str(exc), "kind": exc.kind})
             return
+        # Each [[FIGURE n]] becomes the figure, cut out of the page.
+        content = processes.place_figures("".join(parts), figs, lambda f: processes.save_figure(path, f))
         with Session(engine) as s:
+            gone: set[str] = set()
             if cached_id:
                 old = s.get(Summary, cached_id)
                 if old:
+                    gone = drafts.images_in(old.content)
                     s.delete(old)
-            summary = Summary(book_id=book_id, chapter_id=chapter_id, title=title, start_page=start, end_page=end, style=style, content="".join(parts), provider=provider)
+            summary = Summary(book_id=book_id, chapter_id=chapter_id, title=title, start_page=start, end_page=end, style=style, content=content, provider=provider)
             s.add(summary)
             s.commit()
             s.refresh(summary)
+            drafts.forget(s, gone)
             yield sse({"done": True, "summary": summary.model_dump(mode="json")})
 
     return sse_response(run())

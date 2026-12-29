@@ -4,6 +4,7 @@ import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/r
 import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table'
+import type { Fragment } from '@tiptap/pm/model'
 import {
   Bold,
   Check,
@@ -32,12 +33,14 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import { api, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { api, type DraftPart, type Note, type NotePlace, type NoteSummary } from '../lib/api'
 import { NOTE_HIGHLIGHTS, NoteHighlight, NoteImage, type ImageAlign } from '../lib/noteExtensions'
 import { BlockMath, InlineMath, MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
 import { noteLabel } from '../lib/notes'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
 import MathEditor, { type MathTarget } from './MathEditor'
+import Modal from './Modal'
+import Preview from './Preview'
 import { useToast } from './Toast'
 
 export interface NoteEditorHandle {
@@ -324,6 +327,9 @@ export default function NoteEditor({
    * better, with the same words. The swap is one step, so Undo puts the note back as it was.
    */
   const [formatting, setFormatting] = useState(false)
+  // The formatted text, shown before it replaces what was formatted: where that was, and what it said.
+  const [formatted, setFormatted] = useState<{ parts: DraftPart[]; from: number; to: number; before: Fragment } | null>(null)
+  const [formatChanging, setFormatChanging] = useState(false)
   const formatWithAi = async () => {
     if (!editor || formatting) return
     const { doc, selection } = editor.state
@@ -342,19 +348,27 @@ export default function NoteEditor({
     editor.setEditable(false, false)
     try {
       const result = await api.formatNote(markdown, shownTitle)
-      editor.setEditable(true, false)
-      // Quotes sent from the book while waiting land at the end, so the part being formatted stays put.
-      if (!editor.state.doc.slice(from, to).content.eq(before)) return toast('The note changed while formatting. Try again.', 'error')
-      const parsed = editor.markdown?.parse(result.markdown)
-      if (!parsed?.content?.length) return toast("The AI didn't send anything back. Try again.", 'error')
-      editor.chain().focus().insertContentAt({ from, to }, parsed.content).run()
-      toast(result.note ? `Formatted. ${result.note}` : 'Formatted', 'info', { label: 'Undo', run: () => editor.chain().focus().undo().run() })
+      if (!result.markdown.trim()) return toast("The AI didn't send anything back. Try again.", 'error')
+      if (result.note) toast(result.note)
+      setFormatted({ parts: [{ heading: '', markdown: result.markdown, pages: [] }], from, to, before })
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {
       editor.setEditable(true, false)
       setFormatting(false)
     }
+  }
+
+  const replaceFormatted = () => {
+    if (!editor || !formatted) return
+    const { from, to, before, parts } = formatted
+    setFormatted(null)
+    // Quotes sent from the book meanwhile land at the end, so the part formatted stays put.
+    if (!editor.state.doc.slice(from, to).content.eq(before)) return toast('The note changed meanwhile. Format it again.', 'error')
+    const parsed = editor.markdown?.parse(parts.map((p) => p.markdown).join('\n\n'))
+    if (!parsed?.content?.length) return toast("The AI didn't send anything back. Try again.", 'error')
+    editor.chain().focus().insertContentAt({ from, to }, parsed.content).run()
+    toast('Formatted', 'info', { label: 'Undo', run: () => editor.chain().focus().undo().run() })
   }
 
   const download = async (format: 'pdf' | 'docx' | 'md') => {
@@ -487,6 +501,25 @@ export default function NoteEditor({
       </div>
       {editor && <Toolbar editor={editor} onImage={() => fileInput.current?.click()} onFormula={() => openMath(null)} />}
       {editor && math && <MathEditor editor={editor} target={math} onClose={() => setMath(null)} />}
+      {formatted && (
+        <Modal
+          wide
+          title="Format with AI"
+          onClose={() => setFormatted(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setFormatted(null)}>
+                Cancel
+              </button>
+              <button className="btn-primary" onClick={replaceFormatted} disabled={formatChanging}>
+                <Sparkles size={14} /> Replace
+              </button>
+            </>
+          }
+        >
+          <Preview parts={formatted.parts} onParts={(parts) => setFormatted((f) => f && { ...f, parts })} bookId={null} headings={false} onBusy={setFormatChanging} />
+        </Modal>
+      )}
       {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} />}
       {editor && <ImageMenu editor={editor} />}
       <input

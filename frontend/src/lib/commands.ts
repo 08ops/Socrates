@@ -7,15 +7,24 @@ export interface Command {
   mode?: Mode // what it asks Socrates to do
   arg?: { label: string; required: boolean } // what can follow it, e.g. "/define <term>"
   session?: 'socratic' | 'quiz' // plain replies keep going in this mode until it's ended
-  action?: 'clear' | 'study' | 'formulas' | 'highlights' | 'processes' // done here rather than asked
+  action?: 'clear' | 'study' | 'formulas' | 'highlights' | 'processes' | 'summarize' // done here rather than asked
 }
 
-export function commandsFor(folder: Folder | null, canStudy: boolean, canFormulas = false, canHighlights = false, canProcesses = false): Command[] {
+export function commandsFor(
+  folder: Folder | null,
+  canStudy: boolean,
+  canFormulas = false,
+  canHighlights = false,
+  canProcesses = false,
+  canSummarize = false,
+): Command[] {
   return [
     { name: 'explain', mode: 'explain', does: 'Explain this page or selection' },
     { name: 'simplify', mode: 'simplify', does: 'Explain it simply' },
     { name: 'define', mode: 'define', does: 'Define a term', arg: { label: 'term', required: true } },
-    { name: 'summarize', mode: 'summarize', does: 'Summarize this chapter', arg: { label: 'pages', required: false } },
+    canSummarize
+      ? { name: 'summarize', action: 'summarize' as const, does: 'Summarize this chapter into a note', arg: { label: 'pages', required: false } }
+      : { name: 'summarize', mode: 'summarize' as const, does: 'Summarize this chapter', arg: { label: 'pages', required: false } },
     { name: 'quiz', mode: 'quiz', does: 'Quiz me on this chapter', session: 'quiz' },
     { name: 'answers', mode: 'answers', does: 'Answer every question in this chapter', arg: { label: 'pages', required: false } },
     { name: 'process', mode: 'process', does: 'Steps and an example for the process here', arg: { label: 'which', required: false } },

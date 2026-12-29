@@ -29,7 +29,7 @@ def fake(monkeypatch):
         fail_if_set(model, "gemini")
         yield f"from {model}"
 
-    def fake_summary(book_title, title, style, pages, page_images=None, model=None):
+    def fake_summary(book_title, title, style, pages, page_images=None, model=None, figures=None):
         return fake_gemini(None, model)
 
     def fake_groq(inp, model):

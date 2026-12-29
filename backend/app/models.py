@@ -229,6 +229,23 @@ class HighlightRecap(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=now)
 
 
+class Draft(SQLModel, table=True):
+    """What a feature wrote for a note, before it goes in: the student sees it first, can have the AI change it,
+    then adds it or throws it away. One of each kind per book."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    book_id: int = Field(index=True, foreign_key="book.id")
+    kind: str  # "summary", "highlights", "processes" or "answer"
+    note_id: Optional[int] = None  # the note it goes into; None: a new note
+    title: str = ""  # a new note's title
+    parts: str = "[]"  # JSON [{"heading": chapter title or "", "markdown", "pages": [first, last]}]
+    marks: str = "{}"  # JSON: what counts as added once it's in: {"highlights": {id: key}, "pages": [...]}
+    before: str = ""  # Markdown that goes in before it, not changed by the AI (the passage an answer was about)
+    after: str = ""  # and after it (an answer's credit)
+    source: str = "{}"  # JSON: what it was made from, e.g. {"chapter_id": 3, "style": "brief"}
+    updated_at: datetime = Field(default_factory=now)
+
+
 class ProcessScan(SQLModel, table=True):
     """A book's processes written into notes: which pages have been gone through for which note."""
 

@@ -151,6 +151,13 @@ def test_the_reply_is_tidied():
     assert pr.count("### A\n\ntext\n\n### B\n\n#### B's steps") == 2
 
 
+def add(client, draft_id):
+    """Add the preview to its note, as the Add button does; the note's id."""
+    r = client.post(f"/api/drafts/{draft_id}/apply")
+    assert r.status_code == 200, r.text
+    return r.json()["note_id"]
+
+
 def test_processes_are_added_to_the_students_note(client, book, monkeypatch):
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
@@ -165,7 +172,13 @@ def test_processes_are_added_to_the_students_note(client, book, monkeypatch):
     ev = _events(client.post(f"/api/books/{book['id']}/processes", json={"note_id": nid, "scope": "chapter", "page": 1}))
     assert ev[0]["plan"] == {"pages": 2, "parts": 1}
     assert ev[1] == {"part": 1, "of": 1, "heading": "Number systems", "from": 1, "to": 2}
-    assert ev[-1] == {"done": True, "found": 1, "pages": 2, "note_id": nid}
+    done = ev[-1]
+    assert done == {"done": True, "found": 1, "pages": 2, "draft_id": done["draft_id"]}
+    assert client.get(f"/api/notebooks/{nid}").json()["content"] == mine  # a preview first
+    draft = client.get(f"/api/books/{book['id']}/drafts/processes").json()
+    assert [p["heading"] for p in draft["parts"]] == ["Number systems"] and draft["parts"][0]["pages"] == [1, 2] and draft["note_id"] == nid
+    assert next(n for n in client.get(f"/api/books/{book['id']}/processes", params={"page": 1}).json()["notes"] if n["id"] == nid)["left"] == {"chapter": 0, "book": 2}
+    assert add(client, draft["id"]) == nid
 
     first = calls[0]
     assert first.mode == "processes" and first.system == pr.SYSTEM and tutor.is_deep(first)
@@ -189,7 +202,7 @@ def test_processes_are_added_to_the_students_note(client, book, monkeypatch):
     calls.clear()
     ev = _events(client.post(f"/api/books/{book['id']}/processes", json={"note_id": nid, "scope": "book", "page": 1}))
     assert ev[0]["plan"] == {"pages": 2, "parts": 1} and len(calls) == 1 and 'Chapter: "Logic"' in calls[0].question
-    assert ev[-1]["found"] == 0 and client.get(f"/api/notebooks/{nid}").json()["content"] == content
+    assert ev[-1]["found"] == 0 and ev[-1]["draft_id"] is None and client.get(f"/api/notebooks/{nid}").json()["content"] == content
     assert next(n for n in client.get(f"/api/books/{book['id']}/processes").json()["notes"] if n["id"] == nid)["left"]["book"] == 0
     calls.clear()
     assert _events(client.post(f"/api/books/{book['id']}/processes", json={"note_id": nid}))[0]["plan"]["pages"] == 0 and calls == []
@@ -202,7 +215,7 @@ def test_text_alone_when_no_gemini_model_can_take_the_pictures(client, book, mon
     assert done["found"] == 1 and len(calls) == 2
     assert calls[0].pictures and not calls[1].pictures
     assert "you can't see them, only their words" in calls[1].question and "13 / 2" in calls[1].question
-    assert "/api/images/process-" in client.get(f"/api/notebooks/{done['note_id']}").json()["content"]  # still put in
+    assert "/api/images/process-" in client.get(f"/api/notebooks/{add(client, done['draft_id'])}").json()["content"]  # still put in
 
 
 def test_a_new_note_is_made_only_when_something_is_found(client, book, monkeypatch):
@@ -210,15 +223,16 @@ def test_a_new_note_is_made_only_when_something_is_found(client, book, monkeypat
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
     before = len(client.get("/api/notebooks").json())
     ev = _events(client.post(f"/api/books/{book['id']}/processes", json={"scope": "chapter", "page": 3}))
-    assert ev[-1] == {"done": True, "found": 0, "pages": 2, "note_id": None} and len(client.get("/api/notebooks").json()) == before
+    assert ev[-1] == {"done": True, "found": 0, "pages": 2, "draft_id": None} and len(client.get("/api/notebooks").json()) == before
 
     # Logic first (nothing), then Number systems (found): the new note counts both as gone through.
     monkeypatch.setattr(pr, "parts", lambda pages, chapters, sizes: [pr.Part("Logic", [3, 4]), pr.Part("Number systems", [1, 2])])
     done = _events(client.post(f"/api/books/{book['id']}/processes", json={"scope": "book"}))[-1]
-    assert done["found"] == 1 and done["note_id"]
-    note = client.get(f"/api/notebooks/{done['note_id']}").json()
+    assert done["found"] == 1 and done["draft_id"] and len(client.get("/api/notebooks").json()) == before
+    nid = add(client, done["draft_id"])
+    note = client.get(f"/api/notebooks/{nid}").json()
     assert note["title"] == pr.TITLE and note["content"].startswith("## Number systems\n\n### Decimal to binary")
-    left = next(n for n in client.get(f"/api/books/{book['id']}/processes").json()["notes"] if n["id"] == done["note_id"])["left"]
+    left = next(n for n in client.get(f"/api/books/{book['id']}/processes").json()["notes"] if n["id"] == nid)["left"]
     assert left["book"] == 0
 
 
@@ -226,13 +240,13 @@ def test_a_run_cut_short_carries_on_next_time(client, book, monkeypatch):
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls, fail_on="Logic"))
     err = _events(client.post(f"/api/books/{book['id']}/processes", json={"scope": "book"}))[-1]
-    assert err["kind"] == "rate_limit" and err["left"] == 1 and err["found"] == 1 and err["note_id"]
+    assert err["kind"] == "rate_limit" and err["left"] == 1 and err["found"] == 1 and err["draft_id"]
 
     calls.clear()
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
-    done = _events(client.post(f"/api/books/{book['id']}/processes", json={"note_id": err["note_id"], "scope": "book"}))[-1]
-    assert len(calls) == 1 and 'Chapter: "Logic"' in calls[0].question and done["note_id"] == err["note_id"]
-    assert client.get(f"/api/notebooks/{done['note_id']}").json()["content"].count("Decimal to binary") == 1
+    done = _events(client.post(f"/api/books/{book['id']}/processes", json={"scope": "book"}))[-1]
+    assert len(calls) == 1 and 'Chapter: "Logic"' in calls[0].question and done["draft_id"] == err["draft_id"]
+    assert client.get(f"/api/notebooks/{add(client, done['draft_id'])}").json()["content"].count("Decimal to binary") == 1
 
 
 def test_a_note_from_another_book_is_refused(client, book, monkeypatch, tmp_path):
@@ -252,14 +266,15 @@ def test_removing_the_book_removes_its_record(client, tmp_path, monkeypatch):
     from sqlmodel import Session
 
     from app.db import engine
-    from app.models import ProcessScan
+    from app.models import Draft, ProcessScan
 
     monkeypatch.setattr(tutor, "stream_answer", fake_ai([]))
     with open(make_book(tmp_path / "x.pdf"), "rb") as f:
         b = client.post("/api/books", files={"file": ("x.pdf", f, "application/pdf")}).json()
-    _events(client.post(f"/api/books/{b['id']}/processes", json={"scope": "book"}))
+    add(client, _events(client.post(f"/api/books/{b['id']}/processes", json={"scope": "chapter", "page": 1}))[-1]["draft_id"])
+    draft_id = _events(client.post(f"/api/books/{b['id']}/processes", json={"scope": "chapter", "page": 1}))[-1]["draft_id"]
     with Session(engine) as s:
         assert s.get(ProcessScan, b["id"]) is not None
     client.delete(f"/api/books/{b['id']}")
     with Session(engine) as s:
-        assert s.get(ProcessScan, b["id"]) is None
+        assert s.get(ProcessScan, b["id"]) is None and (draft_id is None or s.get(Draft, draft_id) is None)

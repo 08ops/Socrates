@@ -136,6 +136,13 @@ def test_notes_go_into_the_chapters_section_or_a_new_one_in_order():
     assert hs.add_to_note("Loose notes.", "", "### A\n\nB.", []) == "Loose notes.\n\n### A\n\nB.\n"
 
 
+def add(client, draft_id):
+    """Add the preview to its note, as the Add button does; the note's id."""
+    r = client.post(f"/api/drafts/{draft_id}/apply")
+    assert r.status_code == 200, r.text
+    return r.json()["note_id"]
+
+
 def new_note(client, book_id, content, title="Biology notes"):
     r = client.post("/api/notebooks", json={"book_id": book_id, "title": title, "content": content})
     assert r.status_code == 200, r.text
@@ -158,7 +165,18 @@ def test_notes_are_added_to_the_students_note(client, book, monkeypatch):
     ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
     assert ev[0]["plan"] == {"highlights": 3, "new": 3, "parts": 2}
     assert ev[1] == {"part": 1, "of": 2, "heading": "Cells", "from": 1, "to": 2}
-    assert ev[-1] == {"done": True, "highlights": 3, "added": 3, "note_id": nid}
+    done = ev[-1]
+    assert done == {"done": True, "highlights": 3, "added": 3, "draft_id": done["draft_id"]}
+    # Written into a preview first: the note is as it was until the preview is added.
+    assert client.get(f"/api/notebooks/{nid}").json()["content"] == mine
+    draft = client.get(f"/api/books/{book['id']}/drafts/highlights").json()
+    assert draft["id"] == done["draft_id"] and draft["note_id"] == nid and [p["heading"] for p in draft["parts"]] == ["Cells", "Plants"]
+    assert draft["parts"][0]["pages"] == [1, 2] and "The cell membrane" in draft["parts"][0]["markdown"] and draft["running"] is False
+    state = client.get(f"/api/books/{book['id']}/highlights/summary").json()
+    assert state["draft"] == {"id": draft["id"], "note_id": nid, "parts": 2}
+    assert next(n for n in state["notes"] if n["id"] == nid)["new"] == 0  # waiting in the preview
+    assert add(client, draft["id"]) == nid
+    assert client.get(f"/api/books/{book['id']}/drafts/highlights").json() is None
 
     first = calls[0]
     assert first.mode == "highlights" and first.system == hs.SYSTEM and tutor.is_deep(first)
@@ -178,13 +196,15 @@ def test_notes_are_added_to_the_students_note(client, book, monkeypatch):
     # Nothing new for this note: nothing is asked.
     calls.clear()
     again = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
-    assert calls == [] and again[0]["plan"]["new"] == 0 and client.get(f"/api/notebooks/{nid}").json()["content"] == content
+    assert calls == [] and again[0]["plan"]["new"] == 0 and again[-1]["draft_id"] is None
+    assert client.get(f"/api/notebooks/{nid}").json()["content"] == content
 
     # One more highlight: only it is written, into its chapter.
     highlight(client, book["id"], 4, "The rate of photosynthesis is limited by light intensity")
     more = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
     assert more[0]["plan"] == {"highlights": 4, "new": 1, "parts": 1} and len(calls) == 1
     assert "limited by light intensity" in calls[0].question and "Mitochondria release" not in calls[0].question
+    add(client, more[-1]["draft_id"])
     assert client.get(f"/api/notebooks/{nid}").json()["content"].rstrip().endswith("limited by light intensity")
 
 
@@ -193,11 +213,12 @@ def test_a_new_note_gets_every_highlight(client, book, monkeypatch):
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
     highlight(client, book["id"], 3, "Light energy is converted into chemical energy")
     done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
-    note = client.get(f"/api/notebooks/{done['note_id']}").json()
+    first = add(client, done["draft_id"])
+    note = client.get(f"/api/notebooks/{first}").json()
     assert note["title"] == hs.TITLE and note["book_id"] == book["id"]
     assert note["content"].index("## Cells") < note["content"].index("The cell membrane") < note["content"].index("## Plants")
     second = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": None}))[-1]
-    assert second["note_id"] != done["note_id"] and second["added"] == 2  # another new note: all of them again
+    assert second["added"] == 2 and add(client, second["draft_id"]) != first  # another new note: all of them again
 
 
 def test_what_the_student_saves_meanwhile_is_kept(client, book, monkeypatch):
@@ -210,9 +231,11 @@ def test_what_the_student_saves_meanwhile_is_kept(client, book, monkeypatch):
 
     monkeypatch.setattr(tutor, "stream_answer", typing_meanwhile)
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
-    _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
+    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))[-1]
+    client.put(f"/api/notebooks/{nid}", json={"content": "## Cells\n\nFirst thought.\n\nTyped while it wrote.\n\nAnd while reading the preview.\n"})
+    add(client, done["draft_id"])
     content = client.get(f"/api/notebooks/{nid}").json()["content"]
-    assert "Typed while it wrote." in content and content.index("Typed while it wrote.") < content.index("The cell membrane")
+    assert "And while reading the preview." in content and content.index("And while reading the preview.") < content.index("The cell membrane")
 
 
 def test_only_the_books_and_its_folders_notes(client, book, monkeypatch, tmp_path):
@@ -231,7 +254,8 @@ def test_only_the_books_and_its_folders_notes(client, book, monkeypatch, tmp_pat
     client.patch(f"/api/books/{book['id']}", json={"folder_id": folder["id"]})
     shared = client.post("/api/notebooks", json={"folder_id": folder["id"], "title": "Folder notes", "content": ""}).json()["id"]
     assert shared in {n["id"] for n in client.get(f"/api/books/{book['id']}/highlights/summary").json()["notes"]}
-    assert _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": shared}))[-1]["done"]
+    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": shared}))[-1]
+    assert done["done"] and add(client, done["draft_id"]) == shared
     client.delete(f"/api/books/{other['id']}")
     client.patch(f"/api/books/{book['id']}", json={"folder_id": None})
     client.delete(f"/api/folders/{folder['id']}")
@@ -243,7 +267,7 @@ def test_a_reply_that_strays_from_the_highlights_is_asked_for_again(client, book
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
     done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
     assert len(calls) == 2 and hs.REMINDER in calls[1].question
-    content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
+    content = client.get(f"/api/notebooks/{add(client, done['draft_id'])}").json()["content"]
     assert "The cell membrane controls" in content and "general thoughts" not in content
 
 
@@ -253,23 +277,26 @@ def test_a_run_cut_short_carries_on_next_time(client, book, monkeypatch):
     highlight(client, book["id"], 1, "The cell membrane controls what enters and leaves the cell.")
     highlight(client, book["id"], 3, "Light energy is converted into chemical energy")
     err = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
-    assert err["kind"] == "rate_limit" and err["left"] == 1 and err["note_id"]
-    content = client.get(f"/api/notebooks/{err['note_id']}").json()["content"]
-    assert "The cell membrane" in content and "## Plants" not in content
+    assert err["kind"] == "rate_limit" and err["left"] == 1 and err["draft_id"]
+    draft = client.get(f"/api/books/{book['id']}/drafts/highlights").json()
+    assert [p["heading"] for p in draft["parts"]] == ["Cells"] and draft["note_id"] is None  # what was written waits
 
     calls.clear()
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
-    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": err["note_id"]}))[-1]
-    assert len(calls) == 1 and 'Chapter: "Plants"' in calls[0].question
-    content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
-    assert done["note_id"] == err["note_id"] and content.count("The cell membrane") == 1 and "Light energy" in content
+    other = new_note(client, book["id"], "")
+    assert _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": other}))[-1]["kind"] == "draft"
+    done = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))[-1]
+    assert len(calls) == 1 and 'Chapter: "Plants"' in calls[0].question  # carries on after the preview's part
+    assert done["draft_id"] == err["draft_id"]
+    content = client.get(f"/api/notebooks/{add(client, done['draft_id'])}").json()["content"]
+    assert content.count("The cell membrane") == 1 and "Light energy" in content
 
 
 def test_no_highlights_means_no_note(client, book, monkeypatch):
     calls = []
     monkeypatch.setattr(tutor, "stream_answer", fake_ai(calls))
     ev = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={}))
-    assert ev == [{"plan": {"highlights": 0, "new": 0, "parts": 0}}, {"done": True, "highlights": 0, "added": 0, "note_id": None}]
+    assert ev == [{"plan": {"highlights": 0, "new": 0, "parts": 0}}, {"done": True, "highlights": 0, "added": 0, "draft_id": None}]
     assert calls == []
 
 
@@ -277,16 +304,19 @@ def test_removing_the_book_removes_its_summary(client, tmp_path, monkeypatch):
     from sqlmodel import Session
 
     from app.db import engine
-    from app.models import HighlightRecap
+    from app.models import Draft, HighlightRecap
 
     monkeypatch.setattr(tutor, "stream_answer", fake_ai([]))
     with open(make_book(tmp_path / "x.pdf"), "rb") as f:
         b = client.post("/api/books", files={"file": ("x.pdf", f, "application/pdf")}).json()
     highlight(client, b["id"], 1, "The cell membrane controls what enters and leaves the cell.")
-    _events(client.post(f"/api/books/{b['id']}/highlights/summary", json={}))
+    highlight(client, b["id"], 3, "Light energy is converted into chemical energy")
+    add(client, _events(client.post(f"/api/books/{b['id']}/highlights/summary", json={}))[-1]["draft_id"])
+    highlight(client, b["id"], 4, "The rate of photosynthesis is limited by light intensity")
+    draft_id = _events(client.post(f"/api/books/{b['id']}/highlights/summary", json={}))[-1]["draft_id"]
     client.delete(f"/api/books/{b['id']}")
     with Session(engine) as s:
-        assert s.get(HighlightRecap, b["id"]) is None
+        assert s.get(HighlightRecap, b["id"]) is None and s.get(Draft, draft_id) is None
 
 
 def test_a_new_run_takes_over(client, book, monkeypatch):
@@ -303,7 +333,8 @@ def test_a_new_run_takes_over(client, book, monkeypatch):
 
     new = _events(client.post(f"/api/books/{book['id']}/highlights/summary", json={"note_id": nid}))
     assert new[-1]["done"]
-    assert list(old) == []  # the old run drops what it was writing: the new one has added it
+    assert list(old) == []  # the old run drops what it was writing: the new one has written it
+    add(client, new[-1]["draft_id"])
     content = client.get(f"/api/notebooks/{nid}").json()["content"]
     assert content.count("The cell membrane") == 1 and content.count("Light energy") == 1
     assert client.get(f"/api/books/{book['id']}/highlights/summary").json()["running"] is False

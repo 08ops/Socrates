@@ -113,7 +113,8 @@ def test_highlighted_pictures_go_into_the_summary(client, book, monkeypatch):
     assert "[2] Page 1: a PICTURE, marker [[PICTURE 2]]" in asked
     assert "Under it: Figure 1: A nerve cell, with its axon." in asked and "Student's note: know the parts" in asked
     assert "[3] Page 1: a PICTURE, marker [[PICTURE 3]]" in asked
-    content = client.get(f"/api/notebooks/{done['note_id']}").json()["content"]
+    note_id = client.post(f"/api/drafts/{done['draft_id']}/apply").json()["note_id"]  # added from the preview
+    content = client.get(f"/api/notebooks/{note_id}").json()["content"]
     photo_md, chart_md = f"![p. 1|{hs.PICTURE_WIDTH}]({photo['image']})", f"![p. 1|{hs.PICTURE_WIDTH}]({chart['image']})"
     assert f"many shapes.\n\n{photo_md}\n\nA nerve cell" in content  # where the AI put it, on a line of its own
     assert content.rstrip().endswith(chart_md)  # left out by the AI: added at the end

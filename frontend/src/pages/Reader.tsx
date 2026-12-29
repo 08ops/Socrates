@@ -25,6 +25,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import AnswerPreview, { type AnswerForNotes } from '../components/AnswerPreview'
 import ChapterList from '../components/ChapterList'
 import HighlightList from '../components/HighlightList'
 import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
@@ -34,7 +35,7 @@ import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import FormulaSheetDialog from '../components/FormulaSheetDialog'
 import HighlightSummaryDialog from '../components/HighlightSummaryDialog'
 import ProcessesDialog from '../components/ProcessesDialog'
-import SummaryDialog from '../components/SummaryDialog'
+import SummaryDialog, { type SummaryTarget } from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type Snip } from '../lib/api'
 import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
@@ -99,7 +100,8 @@ export default function Reader({
   const [panelWidth, setPanelWidth] = useState(reading.panelWidth)
   const [pages, setPages] = useState(reading.pages)
   const lightPages = useRef<PageStyle>(pages === 'dark' ? 'original' : pages) // what "Dark pages" switches back to
-  const [summaryFor, setSummaryFor] = useState<Chapter | null>(null)
+  const [summaryFor, setSummaryFor] = useState<SummaryTarget | null>(null)
+  const [answerPreview, setAnswerPreview] = useState<{ answer: AnswerForNotes; noteId: number | null } | null>(null)
   const [formulaSheet, setFormulaSheet] = useState(false)
   const [highlightSummary, setHighlightSummary] = useState<{ noteId: number | null } | null>(null) // the note open when it was asked for
   const [processes, setProcesses] = useState<{ noteId: number | null; page: number } | null>(null)
@@ -265,6 +267,32 @@ export default function Reader({
   }, [])
   const openHighlightNotes = () => setHighlightSummary({ noteId: notes.current?.currentNoteId() ?? null })
   const openProcesses = () => setProcesses({ noteId: notes.current?.currentNoteId() ?? null, page })
+  const summarizeChapter = (c: Chapter) => setSummaryFor({ chapterId: c.id, title: c.title, start: c.start_page, end: c.end_page })
+  /** /summarize: the pages asked for, or the chapter the page is in, or (no chapters) the pages around it. */
+  const summarizeHere = (pagesAsked: string) => {
+    if (!book) return
+    const m = /^\s*(?:pp?\.?|pages?)?\s*(\d{1,4})\s*(?:-|–|to)\s*(\d{1,4})\s*$/i.exec(pagesAsked)
+    if (m) {
+      const [a, b] = [Number(m[1]), Number(m[2])].sort((x, y) => x - y)
+      const start = Math.max(1, Math.min(book.page_count, a))
+      const end = Math.max(start, Math.min(book.page_count, b))
+      return setSummaryFor({ chapterId: null, title: `Pages ${start}–${end}`, start, end })
+    }
+    const around = chapters.filter((c) => c.start_page <= page && page <= c.end_page)
+    const top = [...around].sort((x, y) => Number(x.manual) - Number(y.manual) || x.level - y.level || y.start_page - x.start_page)[0]
+    if (top) return summarizeChapter(top)
+    if (book.page_count <= 60) return setSummaryFor({ chapterId: null, title: book.title, start: 1, end: book.page_count })
+    const start = Math.max(1, Math.min(page - 15, book.page_count - 29))
+    const end = Math.min(book.page_count, start + 29)
+    setSummaryFor({ chapterId: null, title: `Pages ${start}–${end}`, start, end })
+  }
+  /** Something went into a note: show that note. */
+  const noteAdded = (noteId: number, title: string) => {
+    setShowPanel(true)
+    setTab('notes')
+    notes.current?.openNote(noteId)
+    toast(`Added to “${title}”`)
+  }
   const flushNotes = useCallback(async () => {
     await notes.current?.flush()
   }, [])
@@ -580,11 +608,11 @@ export default function Reader({
                   chapters={chapters}
                   page={page}
                   onJump={jump}
-                  onSummarize={setSummaryFor}
+                  onSummarize={summarizeChapter}
                   onAddRange={async (r) => {
                     const c = await api.addChapter(bookId, r)
                     setChapters((cs) => [...cs, c])
-                    setSummaryFor(c)
+                    summarizeChapter(c)
                   }}
                   onDeleteRange={async (c) => {
                     await api.deleteChapter(bookId, c.id)
@@ -698,7 +726,8 @@ export default function Reader({
               page={page}
               request={request}
               onJump={jump}
-              onAddToNotes={addToNotes}
+              onAddToNotes={(answer) => setAnswerPreview({ answer, noteId: notes.current?.currentNoteId() ?? null })}
+              onSummarize={summarizeHere}
               onStudy={study}
               onFormulaSheet={() => setFormulaSheet(true)}
               onHighlightSummary={openHighlightNotes}
@@ -723,9 +752,10 @@ export default function Reader({
       {summaryFor && (
         <SummaryDialog
           book={book}
-          chapter={summaryFor}
+          target={summaryFor}
+          beforeWrite={flushNotes}
           onClose={() => setSummaryFor(null)}
-          onInsert={(html) => addToNotes(html, 'Summary added to notes')}
+          onAdded={noteAdded}
           onSummarized={(id) => setChapters((cs) => cs.map((c) => (c.id === id ? { ...c, has_summary: true } : c)))}
         />
       )}
@@ -750,13 +780,7 @@ export default function Reader({
           defaultNoteId={highlightSummary.noteId}
           beforeWrite={flushNotes}
           onClose={() => setHighlightSummary(null)}
-          onWritten={refreshNote}
-          onOpen={(id) => {
-            setHighlightSummary(null)
-            setShowPanel(true)
-            setTab('notes')
-            notes.current?.openNote(id)
-          }}
+          onAdded={noteAdded}
         />
       )}
 
@@ -767,13 +791,18 @@ export default function Reader({
           defaultNoteId={processes.noteId}
           beforeWrite={flushNotes}
           onClose={() => setProcesses(null)}
-          onWritten={refreshNote}
-          onOpen={(id) => {
-            setProcesses(null)
-            setShowPanel(true)
-            setTab('notes')
-            notes.current?.openNote(id)
-          }}
+          onAdded={noteAdded}
+        />
+      )}
+
+      {answerPreview && (
+        <AnswerPreview
+          book={book}
+          answer={answerPreview.answer}
+          defaultNoteId={answerPreview.noteId}
+          beforeWrite={flushNotes}
+          onClose={() => setAnswerPreview(null)}
+          onAdded={noteAdded}
         />
       )}
     </div>

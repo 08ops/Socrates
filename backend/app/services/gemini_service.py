@@ -14,7 +14,7 @@ from .. import config
 
 # Give up on a model that goes quiet (busy free-tier models can hang), so the next one can answer.
 ANSWER_TIMEOUT_MS = 60_000
-LONG_MODES = {"answers", "highlights", "order", "processes"}  # a long reply, after a long think: given the summary's time
+LONG_MODES = {"answers", "highlights", "order", "processes", "revise"}  # a long reply, after a long think: given the summary's time
 SUMMARY_TIMEOUT_MS = 180_000
 
 # Above this many characters a chapter is summarized in pieces first (map-reduce).
@@ -373,9 +373,27 @@ def stream_answer(inp: AskInput, model: str | None = None) -> Iterator[str]:
         raise _friendly(exc, model) from exc
 
 
-def _summary_request(book_title: str, title: str, style: str, material: list[types.Part]) -> tuple[list[types.Content], types.GenerateContentConfig]:
+SUMMARY_FIGURES = (
+    "Figures from these pages are attached, numbered [FIGURE n]. Where one is needed to understand a point (a "
+    "diagram, a flowchart, a graph, a labelled drawing), put its marker, like [[FIGURE 2]], on a line of its own "
+    "where it belongs, and say in a few words what it shows. Use only figures that carry information the summary "
+    "needs: {limit}. Leave out logos, decorations and photos that only illustrate, and write a figure that is a "
+    "table as a Markdown table instead."
+)
+FIGURE_LIMITS = {"brief": "at most one or two", "detailed": "as many as the summary needs", "keypoints": "at most a few"}
+
+
+def _summary_request(
+    book_title: str, title: str, style: str, material: list[types.Part], figures: list[tuple[str, bytes]] | None = None
+) -> tuple[list[types.Content], types.GenerateContentConfig]:
     instruction = SUMMARY_STYLES.get(style, SUMMARY_STYLES["brief"])
-    parts = list(material) + [types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}')]
+    parts = list(material)
+    for label, img in figures or []:
+        parts.append(types.Part.from_text(text=label))
+        parts.append(types.Part.from_bytes(data=img, mime_type="image/jpeg" if img[:2] == b"\xff\xd8" else "image/png"))
+    if figures:
+        instruction += "\n\n" + SUMMARY_FIGURES.format(limit=FIGURE_LIMITS.get(style, "only the few it needs"))
+    parts.append(types.Part.from_text(text=f'Summarize "{title}".\n\n{instruction}'))
     cfg = types.GenerateContentConfig(
         system_instruction=SUMMARY_SYSTEM.format(book=book_title) + preferences(answers=False),
         temperature=0.3,
@@ -407,8 +425,10 @@ def stream_summary(
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
     model: str | None = None,
+    figures: list[tuple[str, bytes]] | None = None,
 ) -> Iterator[str]:
-    """Stream a summary of the given pages. Uses page images for scanned books."""
+    """Stream a summary of the given pages. Uses page images for scanned books; `figures` (label, picture) are
+    the pages' figures, for the summary to put in where it needs one."""
     client = _client()
     model = model or config.get_model()
     try:
@@ -437,7 +457,7 @@ def stream_summary(
                     notes.append(f"[Notes on pages {chunk[0][0]}-{chunk[-1][0]}]\n{resp.text or ''}")
                 material = [types.Part.from_text(text="\n\n".join(notes))]
 
-        contents, cfg = _summary_request(book_title, title, style, material)
+        contents, cfg = _summary_request(book_title, title, style, material, figures)
         for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
             if chunk.text:
                 yield chunk.text

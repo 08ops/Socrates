@@ -3,6 +3,18 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- Summaries now include the figures from the chapter where they help, and are written into a new note of their
+  own (or added under the chapter in a note you pick). `/summarize` opens them, for the chapter you're in or
+  the pages you give (`/summarize 12-18`).
+- Everything that writes into your notes shows you a preview first: summaries, `/highlights`, `/processes`,
+  **Add to notes** on an answer (including `/process` and `/answers`), and **Format with AI**. Ask Socrates to
+  change it ("shorter", "add the figure for step 2", "explain the second step more") as many times as you
+  like, undo a change, pick the note it goes into, then add it. A preview from `/highlights` or `/processes`
+  is kept until you add it or throw it away, so closing the window or stopping loses nothing.
+- Formula sheets still go straight into their note: the sheet is rebuilt from your saved formulas each time.
+
 ## 1.9.1 (29 December 2026)
 
 - `/process` (or **Process** in the bar over selected text) writes up one process from where you are: the one

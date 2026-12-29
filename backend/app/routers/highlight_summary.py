@@ -1,11 +1,12 @@
-"""Notes from a book's highlights, added to a note the student picks (or a new one), a chapter at a time.
+"""Notes from a book's highlights, for a note the student picks (or a new one), a chapter at a time.
 
-GET gives the notes it can add to, with how many highlights each is still missing. POST {note_id} streams
-Server-Sent Events: {"plan": {"highlights", "new", "parts"}}, then for each part {"part", "of", "heading",
-"from", "to"} and {"written", "provider", "note_id"}, and at the end {"done": true, …} or {"error", "kind",
-"left", …}. Each part goes into the note as soon as it is written, and its highlights are counted as in that
-note, so a run cut short by Gemini's quota (or by Stop) carries on from there next time. A new run takes over
-from one still going: the older one stops before its next part.
+GET gives the notes it can add to, with how many highlights each is still missing, and the preview waiting, if
+any. POST {note_id} streams Server-Sent Events: {"plan": {"highlights", "new", "parts"}}, then for each part
+{"part", "of", "heading", "from", "to"} and {"written", "provider", "draft_id"}, and at the end {"done": true, …}
+or {"error", "kind", "left", …}. Each part goes into the book's preview (a draft) as soon as it is written: the
+student sees it, can have it changed, and adds it to the note, which counts its highlights as in that note (see
+routers/drafts.py). A run cut short by Gemini's quota (or by Stop) carries on after what the preview already has.
+A new run takes over from one still going: the older one stops before its next part.
 """
 from __future__ import annotations
 
@@ -19,7 +20,8 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from ..db import engine, get_session
-from ..models import Book, Highlight, HighlightRecap, Notebook, now
+from ..models import Book, Draft, Highlight, HighlightRecap, Notebook
+from ..services import drafts
 from ..services import gemini_service as gem
 from ..services import highlight_summary as hs
 from ..services.formula_sheet import top_chapters
@@ -54,15 +56,23 @@ def summary_state(book_id: int, session: Session = Depends(get_session)) -> dict
     highlights = _highlights(session, book_id)
     recap = session.get(HighlightRecap, book_id)
     notes = _notes(session, book)
+    draft = drafts.of_kind(session, book_id, "highlights")
     return {
         "highlights": len(highlights),
         "notes": [
-            {"id": n.id, "title": _title(n), "updated_at": n.updated_at.isoformat(), "folder": n.book_id is None, "new": len(hs.not_in(recap, n.id, highlights))}
+            {"id": n.id, "title": _title(n), "updated_at": n.updated_at.isoformat(), "folder": n.book_id is None, "new": len(still_to_write(recap, draft, n.id, highlights))}
             for n in notes
         ],
         "last_note_id": recap.note_id if recap and any(n.id == recap.note_id for n in notes) else None,
         "running": book_id in _running,
+        "draft": {"id": draft.id, "note_id": draft.note_id, "parts": len(drafts.parts_of(draft))} if draft else None,
     }
+
+
+def still_to_write(recap: HighlightRecap | None, draft: Draft | None, note_id: int | None, highlights: list[Highlight]) -> list[Highlight]:
+    """The highlights not yet in the note, nor in the preview waiting for it."""
+    waiting = drafts.pending_highlights(draft, note_id)
+    return [h for h in hs.not_in(recap, note_id, highlights) if waiting.get(str(h.id)) != hs.highlight_key(h)]
 
 
 class SummaryIn(BaseModel):
@@ -89,13 +99,17 @@ def run_summary(book_id: int, path: Path, title: str, note_id: int | None) -> It
             if note_id is not None and (book is None or note_id not in {n.id for n in _notes(s, book)}):
                 yield sse({"error": "That note can't be added to: it isn't this book's or its folder's.", "kind": "note"})
                 return
+            draft = drafts.of_kind(s, book_id, "highlights")
+            if draft is not None and draft.note_id != note_id:
+                yield sse({"error": "There's a preview waiting for another note: add it or throw it away first.", "kind": "draft", "draft_id": draft.id})
+                return
             highlights = _highlights(s, book_id)
-            new = hs.not_in(s.get(HighlightRecap, book_id), note_id, highlights)
+            new = still_to_write(s.get(HighlightRecap, book_id), draft, note_id, highlights)
             chapters = top_chapters(s, book_id)
             todo = hs.parts(new, chapters)
-            titles = [c.title for c in chapters]
         yield sse({"plan": {"highlights": len(highlights), "new": len(new), "parts": len(todo)}})
 
+        draft_id = draft.id if draft else None
         texts = hs.page_texts(path, {h.page for h in new if not hs.is_picture(h)}) if new else {}
         under = hs.captions(path, new)
         for i, part in enumerate(todo, 1):
@@ -104,32 +118,29 @@ def run_summary(book_id: int, path: Path, title: str, note_id: int | None) -> It
             yield sse({"part": i, "of": len(todo), "heading": part.heading, "from": part.first, "to": part.last})
             with Session(engine) as s:
                 note = s.get(Notebook, note_id) if note_id else None
+                draft = drafts.of_kind(s, book_id, "highlights")
+                # What the note has, and what the preview already has for this chapter: neither is written again.
                 existing = hs.existing_notes(note.content if note else "", part.heading)
+                waiting = "\n\n".join(p["markdown"] for p in (drafts.parts_of(draft) if draft else []) if p["heading"] == part.heading)
+                existing = "\n\n".join(x for x in (existing, waiting) if x.strip())
             try:
                 markdown, provider, warning = hs.write_part(title, part, texts, under, existing)
             except gem.GeminiError as exc:
-                yield sse({"error": str(exc), "kind": exc.kind, "highlights": len(highlights), "left": len(todo) - i + 1, "note_id": note_id})
+                yield sse({"error": str(exc), "kind": exc.kind, "highlights": len(highlights), "left": len(todo) - i + 1, "draft_id": draft_id})
                 return
             if _running.get(book_id) is not me:
-                return  # taken over while writing: the newer run adds these highlights, so they aren't added twice
-            with Session(engine) as s:  # the note as it is now: anything the student saved meanwhile stays
-                note = s.get(Notebook, note_id) if note_id else None
-                if note is None:
-                    note = Notebook(book_id=book_id, title=hs.TITLE)
-                note.content = hs.add_to_note(note.content, part.heading, markdown, titles)
-                note.updated_at = now()
-                s.add(note)
-                s.flush()
-                note_id = note.id
-                recap = s.get(HighlightRecap, book_id) or HighlightRecap(book_id=book_id)
-                hs.mark_added(recap, note.id, part.highlights)
-                recap.note_id, recap.updated_at = note.id, now()
-                s.add(recap)
+                return  # taken over while writing: the newer run writes these highlights up, so they aren't there twice
+            with Session(engine) as s:
+                draft = drafts.of_kind(s, book_id, "highlights") or Draft(book_id=book_id, kind="highlights", note_id=note_id, title=hs.TITLE)
+                drafts.add_part(draft, part.heading, markdown, [h.page for h in part.highlights])
+                drafts.add_marks(draft, highlights={str(h.id): hs.highlight_key(h) for h in part.highlights})
+                s.add(draft)
                 s.commit()
-            yield sse({"written": i, "provider": provider, "note_id": note_id, **({"note": warning} if warning else {})})
+                draft_id = draft.id
+            yield sse({"written": i, "provider": provider, "draft_id": draft_id, **({"note": warning} if warning else {})})
 
         if _running.get(book_id) is me:
-            yield sse({"done": True, "highlights": len(highlights), "added": len(new), "note_id": note_id})
+            yield sse({"done": True, "highlights": len(highlights), "added": len(new), "draft_id": draft_id})
     finally:
         if _running.get(book_id) is me:
             del _running[book_id]

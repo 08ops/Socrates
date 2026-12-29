@@ -113,6 +113,7 @@ export interface HighlightSummaryState {
   notes: { id: number; title: string; updated_at: string; folder: boolean; new: number }[] // most recently changed first
   last_note_id: number | null // the note last added to
   running: boolean
+  draft: DraftWaiting | null // written, and waiting to be added
 }
 
 export interface ProcessesState {
@@ -121,6 +122,42 @@ export interface ProcessesState {
   notes: { id: number; title: string; folder: boolean; left: { chapter: number; book: number } }[] // pages still to go through
   last_note_id: number | null // the note last added to
   running: boolean
+  draft: DraftWaiting | null // written, and waiting to be added
+}
+
+/** One part of a preview: a chapter's worth, put under that chapter's heading in the note. */
+export interface DraftPart {
+  heading: string // "" for none
+  markdown: string
+  pages: number[] // [first, last] it was written from, or []
+}
+
+export type DraftKind = 'summary' | 'highlights' | 'processes' | 'answer'
+
+export interface NoteTarget {
+  id: number
+  title: string
+  folder: boolean
+}
+
+/** What a feature wrote for a note, before it goes in (a preview). */
+export interface Draft {
+  id: number
+  kind: DraftKind
+  note_id: number | null // null: a new note
+  title: string // a new note's title
+  parts: DraftPart[]
+  before: string // Markdown put in before it (an answer's passage)
+  after: string // and after it (its credit)
+  source: Record<string, unknown>
+  running: boolean // still being written
+  targets: NoteTarget[] // the notes it can go into
+}
+
+export interface DraftWaiting {
+  id: number
+  note_id: number | null
+  parts: number
 }
 
 export interface FormulaState {
@@ -562,6 +599,15 @@ export const api = {
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
   formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
   highlightSummaryState: (bookId: number) => request<HighlightSummaryState>(`/api/books/${bookId}/highlights/summary`),
+  draft: (bookId: number, kind: DraftKind) => request<Draft | null>(`/api/books/${bookId}/drafts/${kind}`),
+  createDraft: (
+    bookId: number,
+    body: { kind: 'summary' | 'answer'; note_id: number | null; title: string; parts: DraftPart[]; before?: string; after?: string; source?: Record<string, unknown> },
+  ) => request<Draft>(`/api/books/${bookId}/drafts`, json('POST', body)),
+  editDraft: (id: number, body: { parts?: DraftPart[]; note_id?: number; new_note?: boolean; title?: string }) =>
+    request<Draft>(`/api/drafts/${id}`, json('PUT', body)),
+  applyDraft: (id: number) => request<{ note_id: number; title: string }>(`/api/drafts/${id}/apply`, json('POST', {})),
+  discardDraft: (id: number) => request<{ ok: boolean }>(`/api/drafts/${id}`, { method: 'DELETE' }),
   processesState: (bookId: number, page: number) => request<ProcessesState>(`/api/books/${bookId}/processes?page=${page}`),
   plan: (week?: string) => request<Plan>(`/api/plan${week ? `?week=${week}` : ''}`),
   addPlanSession: (s: Omit<PlanSession, 'id'>) => request<PlanSession>('/api/plan/sessions', json('POST', s)),

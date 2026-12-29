@@ -3,11 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, streamPost, type Book, type ChatMessage, type Folder, type Mode, type Snip, type Source } from '../lib/api'
 import { COMMAND_OF, commandsFor, MODE_NAMES, parseCommand, type Command } from '../lib/commands'
 import { needsKey, openConnect, reasonFor } from '../lib/connect'
-import { escapeHtml, markdownToHtml } from '../lib/markdown'
+import { hideFigureMarkers } from '../lib/markdown'
 import { reportUrl } from '../lib/report'
 import { openBook } from '../lib/route'
 import { citeSources, pageList, parseSources } from '../lib/sources'
 import { markdownToSpeech } from '../lib/speech'
+import type { AnswerForNotes } from './AnswerPreview'
 import ListenButton from './ListenButton'
 import Markdown from './Markdown'
 import { useToast } from './Toast'
@@ -40,8 +41,8 @@ interface Picked {
 type Session = 'socratic' | 'quiz'
 const SEARCH_MODES: Mode[] = ['book', 'folder', 'library']
 
-/** /process marks where a figure goes, like [[FIGURE 1]]; the figure replaces it once the answer is in. */
-const withoutMarkers = (text: string) => text.replace(/\[\[?\s*figure\s*\d+\s*\]?\]/gi, '').replace(/\[\[[^\]\n]*$/, '')
+/** A passage as a Markdown quote. */
+const quote = (text: string) => text.split('\n').map((line) => `> ${line}`.trimEnd()).join('\n')
 
 /**
  * Socrates: a chat about the book. Plain text asks about the page you're on; a slash command
@@ -58,17 +59,21 @@ export default function SocratesPanel({
   onFormulaSheet,
   onHighlightSummary,
   onProcesses,
+  onSummarize,
 }: {
   book: Book
   folder: Folder | null // the folder the book is in, if any
   page: number
   request: AskRequest | null
   onJump: (page: number) => void
-  onAddToNotes: (html: string) => void
+  /** Show an answer as it will go into notes, to add it from there. */
+  onAddToNotes: (answer: AnswerForNotes) => void
   onStudy?: () => void
   onFormulaSheet?: () => void
   onHighlightSummary?: () => void
   onProcesses?: () => void
+  /** /summarize: a summary of these pages ("12-18"), or of the chapter being read (""), for notes. */
+  onSummarize?: (pages: string) => void
 }) {
   const toast = useToast()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -88,7 +93,7 @@ export default function SocratesPanel({
   const lastRequest = useRef<number>(-1)
   // Questions from the reader wait for the history, or it would load over the question just sent.
   const [loaded, setLoaded] = useState(false)
-  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses)
+  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses, !!onSummarize)
 
   useEffect(() => {
     api
@@ -174,7 +179,7 @@ export default function SocratesPanel({
               if (typeof ev.note === 'string') toast(ev.note)
               if (typeof ev.t === 'string') {
                 text += ev.t
-                setStreamText(effectiveMode === 'process' ? withoutMarkers(text) : text)
+                setStreamText(effectiveMode === 'process' ? hideFigureMarkers(text) : text)
                 const box = scrollBox.current
                 if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) scrollDown()
               }
@@ -196,7 +201,7 @@ export default function SocratesPanel({
                 ...temp,
                 id: tempId - 1,
                 role: 'model',
-                content: (effectiveMode === 'process' ? withoutMarkers(text) : text) + '\n\n*(stopped)*',
+                content: (effectiveMode === 'process' ? hideFigureMarkers(text) : text) + '\n\n*(stopped)*',
                 selection: null,
                 image: null,
                 provider,
@@ -273,6 +278,11 @@ export default function SocratesPanel({
       onProcesses?.()
       return
     }
+    if (c.action === 'summarize' && onSummarize) {
+      setInput('')
+      onSummarize(rest)
+      return
+    }
     if (c.arg?.required && !rest && !attachment) return focusInput(`/${c.name} `)
     setSession(c.session ?? null)
     send(c.mode!, rest, attachment)
@@ -306,25 +316,30 @@ export default function SocratesPanel({
   const addToNotes = (answer: ChatMessage) => {
     const idx = messages.findIndex((m) => m.id === answer.id)
     const user = [...messages.slice(0, idx)].reverse().find((m) => m.role === 'user')
-    let html = ''
-    for (const quoted of [user?.quote, user?.selection])
-      if (quoted) html += `<blockquote><p>${escapeHtml(quoted.length > 700 ? quoted.slice(0, 700) + '…' : quoted)}</p></blockquote>`
-    if (user?.image) html += `<img src="/api/images/${user.image}" alt="Snip from page ${user.page ?? ''}">`
-    if (user?.content) html += `<p><strong>Q:</strong> ${escapeHtml(user.content)}</p>`
+    const before: string[] = []
+    for (const quoted of [user?.quote, user?.selection]) if (quoted) before.push(quote(quoted.length > 700 ? quoted.slice(0, 700) + '…' : quoted))
+    if (user?.image) before.push(`![Snip from page ${user.page ?? ''}](/api/images/${user.image})`)
+    if (user?.content) before.push(`**Q:** ${user.content}`)
     const sources = parseSources(answer.sources)
     const content = answer.content.replace(/\n\n\*\(stopped\)\*$/, '')
-    // In notes, citations become plain "(Title, p. 12)" text so they still make sense outside the chat.
-    html += markdownToHtml(sources.length ? citeSources(content, sources) : content)
     const mode = user?.mode ?? 'ask'
+    const page = answer.page ?? user?.page ?? null
     const from = sources.length
-      ? `from ${sources.map((s) => `${escapeHtml(s.title)} (${pageList(s.pages)})`).join('; ')}`
+      ? `from ${sources.map((s) => `${s.title} (${pageList(s.pages)})`).join('; ')}`
       : mode === 'book' || mode === 'summarize' || mode === 'quiz'
-        ? escapeHtml(book.title)
-        : `${escapeHtml(book.title)}, p. ${answer.page ?? user?.page ?? ''}`
+        ? book.title
+        : `${book.title}, p. ${page ?? ''}`
     const name = mode === 'folder' && folder ? `Folder · ${folder.name}` : MODE_NAMES[mode]
-    html += `<p><em>Socrates (${escapeHtml(name)}), ${from}</em></p>`
-    onAddToNotes(html)
-    setAdded((s) => new Set(s).add(answer.id))
+    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(content)?.[1]?.replace(/[*_`]/g, '')
+    onAddToNotes({
+      before: before.join('\n\n'),
+      // In notes, citations become plain "(Title, p. 12)" text so they still make sense outside the chat.
+      markdown: sources.length ? citeSources(content, sources) : content,
+      after: `*Socrates (${name}), ${from.replace(/\*/g, '')}*`,
+      title: heading || `${name}${page ? ` · p. ${page}` : ''}`,
+      page: SEARCH_MODES.includes(mode) ? null : page,
+      onAdded: () => setAdded((s) => new Set(s).add(answer.id)),
+    })
   }
 
   // Replying: to a whole answer (its Reply button), or to the part selected in it (the button beside the selection).

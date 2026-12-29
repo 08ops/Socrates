@@ -1,11 +1,13 @@
-"""The processes in a book (steps and a worked example each), added to a note the student picks, or a new one.
+"""The processes in a book (steps and a worked example each), for a note the student picks, or a new one.
 
-GET ?page= gives the notes it can add to, with how many pages each still has to be gone through: in the chapter
-`page` is in and in the whole book. POST {note_id, scope, page} streams Server-Sent Events: {"plan": {"pages",
-"parts"}}, then for each part {"part", "of", "heading", "from", "to"} and {"written", "found", "provider",
-"note_id"}, and at the end {"done": true, "found", …} or {"error", "kind", "left", …}. Each part goes into the
-note as soon as it is written and its pages count as gone through for that note, so a run cut short by Gemini's
-quota (or by Stop) carries on from there next time. A new run takes over from one still going.
+GET ?page= gives the notes it can add to, with how many pages each still has to be gone through (in the chapter
+`page` is in and in the whole book), and the preview waiting, if any. POST {note_id, scope, page} streams
+Server-Sent Events: {"plan": {"pages", "parts"}}, then for each part {"part", "of", "heading", "from", "to"} and
+{"written", "found", "provider", "draft_id"}, and at the end {"done": true, "found", …} or {"error", "kind",
+"left", …}. What each part finds goes into the book's preview (a draft) as soon as it is written; the pages count
+as gone through for the note once the preview is added to it (see routers/drafts.py). Pages with no process are
+gone through for a note at once. A run cut short by Gemini's quota (or by Stop) carries on after what the preview
+already has. A new run takes over from one still going.
 """
 from __future__ import annotations
 
@@ -20,7 +22,8 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from ..db import engine, get_session
-from ..models import Book, Notebook, ProcessScan, now
+from ..models import Book, Draft, Notebook, ProcessScan, now
+from ..services import drafts
 from ..services import gemini_service as gem
 from ..services import highlight_summary as hs
 from ..services import processes as pr
@@ -46,6 +49,7 @@ def processes_state(book_id: int, page: int = 1, session: Session = Depends(get_
     whole, _ = pr.scope_pages(book.page_count, chapters, "book", page)
     scan = session.get(ProcessScan, book_id)
     notes = _notes(session, book)
+    draft = drafts.of_kind(session, book_id, "processes")
     return {
         "pages": book.page_count,
         "chapter": {"title": chapter.title, "from": in_chapter[0], "to": in_chapter[-1]} if chapter and in_chapter else None,
@@ -54,13 +58,20 @@ def processes_state(book_id: int, page: int = 1, session: Session = Depends(get_
                 "id": n.id,
                 "title": _title(n),
                 "folder": n.book_id is None,
-                "left": {"chapter": len(pr.left(scan, n.id, in_chapter)) if chapter else 0, "book": len(pr.left(scan, n.id, whole))},
+                "left": {"chapter": len(still_to_read(scan, draft, n.id, in_chapter)) if chapter else 0, "book": len(still_to_read(scan, draft, n.id, whole))},
             }
             for n in notes
         ],
         "last_note_id": scan.note_id if scan and any(n.id == scan.note_id for n in notes) else None,
         "running": book_id in _running,
+        "draft": {"id": draft.id, "note_id": draft.note_id, "parts": len(drafts.parts_of(draft))} if draft else None,
     }
+
+
+def still_to_read(scan: ProcessScan | None, draft: Draft | None, note_id: int | None, pages: list[int]) -> list[int]:
+    """The pages not yet gone through for the note, nor in the preview waiting for it."""
+    waiting = drafts.pending_pages(draft, note_id)
+    return [p for p in pr.left(scan, note_id, pages) if p not in waiting]
 
 
 class ProcessesIn(BaseModel):
@@ -89,10 +100,14 @@ def run_processes(book_id: int, path: Path, title: str, note_id: int | None, sco
             if book is None or (note_id is not None and note_id not in {n.id for n in _notes(s, book)}):
                 yield sse({"error": "That note can't be added to: it isn't this book's or its folder's.", "kind": "note"})
                 return
+            draft = drafts.of_kind(s, book_id, "processes")
+            if draft is not None and draft.note_id != note_id:
+                yield sse({"error": "There's a preview waiting for another note: add it or throw it away first.", "kind": "draft", "draft_id": draft.id})
+                return
+            draft_id = draft.id if draft else None
             chapters = top_chapters(s, book_id)
             pages, _ = pr.scope_pages(book.page_count, chapters, scope, page)
-            todo_pages = pr.left(s.get(ProcessScan, book_id), note_id, pages)
-            titles = [c.title for c in chapters]
+            todo_pages = still_to_read(s.get(ProcessScan, book_id), draft, note_id, pages)
         todo = pr.parts(todo_pages, chapters, pr.page_sizes(path, todo_pages)) if todo_pages else []
         yield sse({"plan": {"pages": len(todo_pages), "parts": len(todo)}})
 
@@ -104,39 +119,45 @@ def run_processes(book_id: int, path: Path, title: str, note_id: int | None, sco
             yield sse({"part": i, "of": len(todo), "heading": part.heading, "from": part.first, "to": part.last})
             with Session(engine) as s:
                 note = s.get(Notebook, note_id) if note_id else None
+                draft = drafts.of_kind(s, book_id, "processes")
+                # What the note has, and what the preview already has for this chapter: neither is written again.
                 existing = hs.existing_notes(note.content if note else "", part.heading)
+                waiting = "\n\n".join(p["markdown"] for p in (drafts.parts_of(draft) if draft else []) if p["heading"] == part.heading)
+                existing = "\n\n".join(x for x in (existing, waiting) if x.strip())
             try:
                 markdown, provider, warning = pr.write_part(path, title, part, existing)
             except gem.GeminiError as exc:
-                yield sse({"error": str(exc), "kind": exc.kind, "found": found, "left": len(todo) - i + 1, "note_id": note_id})
+                yield sse({"error": str(exc), "kind": exc.kind, "found": found, "left": len(todo) - i + 1, "draft_id": draft_id})
                 return
             if _running.get(book_id) is not me:
-                return  # taken over while writing: the newer run goes through these pages, so nothing goes in twice
+                return  # taken over while writing: the newer run goes through these pages, so nothing is there twice
             n = pr.count(markdown)
-            with Session(engine) as s:  # the note as it is now: anything the student saved meanwhile stays
-                note = s.get(Notebook, note_id) if note_id else None
+            with Session(engine) as s:
+                draft = drafts.of_kind(s, book_id, "processes")
                 if markdown:
-                    if note is None:
-                        note = Notebook(book_id=book_id, title=pr.TITLE)
-                    note.content = hs.add_to_note(note.content, part.heading, markdown, titles)
-                    note.updated_at = now()
-                    s.add(note)
-                    s.flush()
-                if note is None:  # a new note not made yet: nothing found so far
-                    gone_through += part.pages
-                else:  # pages without a process count as gone through too
-                    note_id = note.id
-                    scan = s.get(ProcessScan, book_id) or ProcessScan(book_id=book_id)
-                    pr.mark_done(scan, note.id, gone_through + part.pages)
+                    draft = draft or Draft(book_id=book_id, kind="processes", note_id=note_id, title=pr.TITLE)
+                    drafts.add_part(draft, part.heading, markdown, part.pages)
+                    drafts.add_marks(draft, pages=gone_through + part.pages)
                     gone_through = []
-                    scan.note_id, scan.updated_at = note.id, now()
+                elif note_id is not None and s.get(Notebook, note_id) is not None:
+                    # Nothing found, and the note is there: these pages are gone through for it now.
+                    scan = s.get(ProcessScan, book_id) or ProcessScan(book_id=book_id)
+                    pr.mark_done(scan, note_id, part.pages)
+                    scan.note_id, scan.updated_at = note_id, now()
                     s.add(scan)
+                elif draft is not None:  # a new note's preview: gone through once it's added
+                    drafts.add_marks(draft, pages=part.pages)
+                else:  # nothing found yet for a new note: counted if something is
+                    gone_through += part.pages
+                if draft is not None:
+                    s.add(draft)
                 s.commit()
+                draft_id = draft.id if draft is not None else draft_id
             found += n
-            yield sse({"written": i, "found": n, "provider": provider, "note_id": note_id, **({"note": warning} if warning else {})})
+            yield sse({"written": i, "found": n, "provider": provider, "draft_id": draft_id, **({"note": warning} if warning else {})})
 
         if _running.get(book_id) is me:
-            yield sse({"done": True, "found": found, "pages": len(todo_pages), "note_id": note_id})
+            yield sse({"done": True, "found": found, "pages": len(todo_pages), "draft_id": draft_id})
     finally:
         if _running.get(book_id) is me:
             del _running[book_id]

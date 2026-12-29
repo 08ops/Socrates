@@ -247,11 +247,12 @@ def stream_summary(
     style: str,
     pages: list[tuple[int, str]],
     page_images: list[tuple[int, bytes]] | None = None,
+    figures: list[tuple[str, bytes]] | None = None,
 ) -> Iterator[dict]:
     """Summaries always want the deep model, and only Gemini can take a whole chapter."""
     yield from _run(
         _gemini_steps(
             gemini_models(deep=True),
-            lambda model: gem.stream_summary(book_title, title, style, pages, page_images, model=model),
+            lambda model: gem.stream_summary(book_title, title, style, pages, page_images, model=model, figures=figures),
         )
     )
