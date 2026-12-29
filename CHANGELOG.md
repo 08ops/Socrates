@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.10.0 (29 December 2026)
 
 - Summaries now include the figures from the chapter where they help, and are written into a new note of their
   own (or added under the chapter in a note you pick). `/summarize` opens them, for the chapter you're in or
