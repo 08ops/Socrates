@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.9.1 (29 December 2026)
 
 - `/process` (or **Process** in the bar over selected text) writes up one process from where you are: the one
   in the passage you selected, the one you name (`/process decimal to binary`), or the main one on the page,
