@@ -12,7 +12,7 @@ from sqlmodel import Session, delete, select
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Card, Chapter, ChatMessage, Draft, Folder, Formula, FormulaScan, Highlight, HighlightRecap, Notebook, PlanGoal, PlanSession, ProcessScan, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
-from ..services import pdf_service, plan, search_service, slides, transport
+from ..services import book_figures, pdf_service, plan, search_service, slides, transport
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -191,6 +191,15 @@ def page_pictures(book_id: int, page: int, session: Session = Depends(get_sessio
         return pdf_service.pictures(book_path(book), page)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/{book_id}/pages/{page}/figures")
+def page_figures(book_id: int, page: int, session: Session = Depends(get_session)) -> list[dict]:
+    """The pictures, diagrams and charts printed on a page, with their captions, for the reader to mark."""
+    book = get_book(book_id, session)
+    if page < 1 or page > book.page_count:
+        raise HTTPException(404, "There is no such page.")
+    return book_figures.find(book_path(book), page)
 
 
 @router.get("/{book_id}/search")

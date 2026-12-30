@@ -39,6 +39,7 @@ const KEYS = {
   activityView: 'socrates-activity-view',
   folderView: 'socrates-folder-view',
   questionMarks: 'socrates-question-marks',
+  figureMarks: 'socrates-figure-marks',
 }
 
 function get(key: string): string | null {
@@ -106,6 +107,9 @@ export const reading = {
   /** A mark beside each question printed in a book, to save it to study, put it in notes or have it solved. */
   questionMarks: () => get(KEYS.questionMarks) !== '0',
   setQuestionMarks: (on: boolean) => set(KEYS.questionMarks, on ? '1' : '0'),
+  /** A mark beside each picture, diagram and chart in a book, to put it in notes, ask about it or highlight it. */
+  figureMarks: () => get(KEYS.figureMarks) !== '0',
+  setFigureMarks: (on: boolean) => set(KEYS.figureMarks, on ? '1' : '0'),
 
   /** Back to how Socrates started out. */
   reset: () => {

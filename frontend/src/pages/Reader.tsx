@@ -28,6 +28,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import AnswerPreview, { type AnswerForNotes } from '../components/AnswerPreview'
 import ChapterList from '../components/ChapterList'
+import FigureMarks, { type FigureHit } from '../components/FigureMarks'
 import HighlightList from '../components/HighlightList'
 import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
@@ -39,7 +40,19 @@ import HighlightSummaryDialog from '../components/HighlightSummaryDialog'
 import ProcessesDialog from '../components/ProcessesDialog'
 import SummaryDialog, { type SummaryTarget } from '../components/SummaryDialog'
 import { useToast } from '../components/Toast'
-import { api, type Book, type Chapter, type Folder, type Highlight, type HighlightColor, type Mode, type PageQuestion, type SavedQuestion, type Snip } from '../lib/api'
+import {
+  api,
+  type Book,
+  type Chapter,
+  type Folder,
+  type Highlight,
+  type HighlightColor,
+  type Mode,
+  type PageFigure,
+  type PageQuestion,
+  type SavedQuestion,
+  type Snip,
+} from '../lib/api'
 import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { plural } from '../lib/library'
@@ -61,6 +74,8 @@ interface SnipState {
   region: SnipRegion
   snip?: Snip
   error?: string
+  /** Taken from a picture's mark: the picture, and the others on its page. */
+  figure?: { figure: PageFigure; all: PageFigure[] }
 }
 
 /**
@@ -113,6 +128,7 @@ export default function Reader({
   const [hlHit, setHlHit] = useState<HighlightHit | null>(null)
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
   const [marksOn] = useState(reading.questionMarks)
+  const [figuresOn] = useState(reading.figureMarks)
   const [savedQs, setSavedQs] = useState<SavedQuestion[]>([])
   const [qHit, setQHit] = useState<QuestionHit | null>(null)
   const [qFound, setQFound] = useState<PageQuestion[]>([]) // the questions on the page of the one open
@@ -466,13 +482,13 @@ export default function Reader({
   }
 
   // ---- snipping
-  const onSnip = async (region: SnipRegion) => {
-    setSnipState({ region })
+  const onSnip = async (region: SnipRegion, figure?: SnipState['figure']) => {
+    setSnipState({ region, figure })
     try {
       const snip = await api.snip(bookId, region)
-      setSnipState({ region, snip })
+      setSnipState((s) => (s?.region === region ? { region, snip, figure } : s))
     } catch (e) {
-      setSnipState({ region, error: (e as Error).message })
+      setSnipState((s) => (s?.region === region ? { region, figure, error: (e as Error).message } : s))
     }
   }
   const endSnip = () => {
@@ -510,14 +526,52 @@ export default function Reader({
   const onSnipAction = (action: Mode | 'notes') => {
     const snip = snipState?.snip
     if (!snip || !book) return
-    if (action === 'notes') {
+    const fig = snipState.figure?.figure
+    if (action === 'notes' && fig) {
+      addToNotes(figureHtml(snip, fig, book.title), `${fig.label || 'Picture'} added to notes`)
+    } else if (action === 'notes') {
       const label = notes.current?.insertImage(snip.url, `${book.title}, p. ${snip.page}`)
       toast(label ? `Snip added to “${label}”` : 'Snip added to notes')
       setNotesDot(true)
     } else {
-      ask(action, snip.page, { snip })
+      ask(action, snip.page, { snip, selection: fig?.caption || undefined })
     }
     endSnip()
+  }
+
+  // ---- pictures printed in the book: a mark beside each takes it whole, without snipping
+  const pageFigs = useRef(new Map<number, Promise<PageFigure[]>>())
+  const loadFigures = useCallback(
+    (p: number) => {
+      let fs = pageFigs.current.get(p)
+      if (!fs) {
+        fs = api.pageFigures(bookId, p).catch(() => {
+          pageFigs.current.delete(p)
+          return []
+        })
+        pageFigs.current.set(p, fs)
+      }
+      return fs
+    },
+    [bookId],
+  )
+  const openFigure = (hit: FigureHit) => {
+    setHlHit(null)
+    setQHit(null)
+    const [x0, y0, x1, y1] = hit.figure.box
+    onSnip({ page: hit.page, x0, y0, x1, y1, box: hit.box }, { figure: hit.figure, all: hit.all })
+  }
+  const noteAllFigures = async () => {
+    const state = snipState
+    if (!state?.figure || !book) return
+    const { page } = state.region
+    try {
+      const snips = await Promise.all(state.figure.all.map((f) => api.snip(bookId, { page, x0: f.box[0], y0: f.box[1], x1: f.box[2], y1: f.box[3] })))
+      addToNotes(snips.map((s, i) => figureHtml(s, state.figure!.all[i], book.title)).join(''), `${plural(snips.length, 'picture')} from p. ${page} added to notes`)
+      endSnip()
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    }
   }
 
   // A book in a folder is studied with the rest of its folder.
@@ -773,8 +827,15 @@ export default function Reader({
             highlights={highlights}
             onHighlightClick={onHighlightHit}
             pageOverlay={
-              marksOn && book.has_text
-                ? (n) => <QuestionMarks page={n} load={loadQuestions} saved={savedQs} open={qHit?.question ?? null} onOpen={openQuestion} />
+              (marksOn && book.has_text) || figuresOn
+                ? (n) => (
+                    <>
+                      {marksOn && book.has_text && (
+                        <QuestionMarks page={n} load={loadQuestions} saved={savedQs} open={qHit?.question ?? null} onOpen={openQuestion} />
+                      )}
+                      {figuresOn && <FigureMarks page={n} load={loadFigures} onOpen={openFigure} />}
+                    </>
+                  )
                 : undefined
             }
           >
@@ -808,7 +869,15 @@ export default function Reader({
               </FloatingBar>
             )}
             {snipState && (
-              <SnipPopover state={snipState} bookTitle={book.title} onAction={onSnipAction} onHighlight={highlightSnip} onCancel={endSnip} onDropped={endSnip} />
+              <SnipPopover
+                state={snipState}
+                bookTitle={book.title}
+                onAction={onSnipAction}
+                onAll={noteAllFigures}
+                onHighlight={highlightSnip}
+                onCancel={endSnip}
+                onDropped={endSnip}
+              />
             )}
             {qHit && openQ && !selection && !snipMode && (
               <QuestionPopover
@@ -1095,10 +1164,17 @@ function TabButton({
   )
 }
 
+/** A picture from the book in a note: the picture, then its caption and where it's from. */
+function figureHtml(snip: Snip, fig: PageFigure, bookTitle: string) {
+  const credit = `${bookTitle}, p. ${snip.page}`
+  return `<img src="${snip.url}" alt="${escapeHtml(fig.caption || credit)}"><p><em>${fig.caption ? `${escapeHtml(fig.caption)} · ` : ''}${escapeHtml(credit)}</em></p>`
+}
+
 function SnipPopover({
   state,
   bookTitle,
   onAction,
+  onAll,
   onHighlight,
   onCancel,
   onDropped,
@@ -1106,12 +1182,15 @@ function SnipPopover({
   state: SnipState
   bookTitle: string
   onAction: (a: Mode | 'notes') => void
+  onAll: () => Promise<void>
   onHighlight: (c: HighlightColor) => void
   onCancel: () => void
   onDropped: () => void
 }) {
   const { box } = state.region
+  const fig = state.figure
   const card = useRef<HTMLDivElement>(null)
+  const [all, setAll] = useState(false)
   // Make sure the actions are visible even when the snip was near the bottom of the screen.
   useEffect(() => {
     card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -1126,7 +1205,9 @@ function SnipPopover({
         onMouseUp={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold text-muted">Snip · page {state.region.page}</span>
+          <span className="text-xs font-semibold text-muted">
+            {fig ? fig.figure.label || 'Picture' : 'Snip'} · page {state.region.page}
+          </span>
           <button className="btn-icon h-6 w-6" onClick={onCancel} aria-label="Cancel">
             <X size={13} />
           </button>
@@ -1150,6 +1231,7 @@ function SnipPopover({
               onDragEnd={(e) => e.dataTransfer.dropEffect !== 'none' && onDropped()}
               className="mb-2.5 max-h-40 w-full cursor-grab rounded border border-line bg-white object-contain active:cursor-grabbing"
             />
+            {fig?.figure.caption && <p className="-mt-1 mb-2.5 line-clamp-2 font-serif text-xs text-muted italic">{fig.figure.caption}</p>}
             <div className="mb-2.5 flex items-center gap-1.5">
               <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
                 <Highlighter size={13} /> Highlight
@@ -1175,6 +1257,18 @@ function SnipPopover({
               <button className="btn-primary col-span-2 justify-center" onClick={() => onAction('notes')}>
                 <NotebookPen size={14} /> Add to notes
               </button>
+              {fig && fig.all.length > 1 && (
+                <button
+                  className="btn col-span-2 justify-center"
+                  disabled={all}
+                  onClick={() => {
+                    setAll(true)
+                    onAll().finally(() => setAll(false))
+                  }}
+                >
+                  {all ? <Loader2 size={14} className="animate-spin" /> : <NotebookPen size={14} />} Add all {fig.all.length} on this page
+                </button>
+              )}
             </div>
           </>
         )}

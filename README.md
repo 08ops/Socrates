@@ -30,10 +30,16 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
     put it in your **Notes**, or have Socrates **Solve** it; **Study all** saves every question on the page. A
     question takes its parts with it, and the rest of it when it runs onto the next page. Select any words and
     click the bookmark in the bar to save them as a question too.
+  - **Pictures in the book.** Pictures, diagrams, charts and tables get a mark beside them too, so there's no
+    need to snip them: click one to put it in your **Notes** with its caption ("Figure 2.1: State diagram."),
+    have Socrates **Explain** it, ask about it or highlight it. **Add all** puts every picture on the page in your
+    notes. Diagrams drawn in pieces are taken whole, labels included.
 - **Socrates.** A chat that knows the page you're on. Type `/` for commands:
   `/explain`, `/simplify`, `/define <term>`, `/summarize [pages]`, `/quiz`, `/socratic`,
   `/book`, `/folder` and `/all <question>` (answers cite the book and page), `/study`, `/clear`.
   **Reply** to an answer, or select part of one and click **Reply** beside it, to ask about just that part.
+  Summaries, `/processes`, `/highlights` and formula sheets are written in a small card in the corner, so you
+  can keep reading; open it when it says it's ready.
   The flag beside an answer reports it as a GitHub issue.
 - **Notes.** As many Markdown notes as you like. In the reader, each session gets its own note (named after the
   chapter you're in), and the list button shows your older notes for the book, its folder, or everything. The
@@ -59,7 +65,7 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.
   - **Text:** interface text size, the font for chat and notes, chat and notes text size, line spacing.
   - **Reading:** page style (original, warm, dimmed, dark), zoom, contents panel, side panel width, highlight
-    colour, marks beside questions in books, whether new notes for a book in a folder are filed under the book or
+    colour, marks beside questions and pictures in books, whether new notes for a book in a folder are filed under the book or
     the folder, read-aloud voice and speed.
   - **Socrates:** answer length, your level, the language to reply in, chapter summary style.
   - **AI models:** keys and models for Gemini, Groq and local Qwen.

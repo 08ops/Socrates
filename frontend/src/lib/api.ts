@@ -439,6 +439,13 @@ export interface Snip {
   page: number
 }
 
+/** A picture, diagram or chart printed on a page: where it is ([x0, y0, x1, y1] fractions of the page) and its caption. */
+export interface PageFigure {
+  box: number[]
+  label: string // "Figure 2.1", or "" when it has no caption
+  caption: string
+}
+
 /** Where a question is: its lines on each page it's on, as [x0, y0, x1, y1] fractions of the page. */
 export interface QuestionPart {
   page: number
@@ -586,6 +593,7 @@ export const api = {
     request<Highlight & { merged: number[] }>(`/api/books/${id}/highlights`, json('POST', h)),
   /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
   pagePictures: (id: number, page: number) => request<number[][]>(`/api/books/${id}/pages/${page}/pictures`),
+  pageFigures: (id: number, page: number) => request<PageFigure[]>(`/api/books/${id}/pages/${page}/figures`),
 
   pageQuestions: (id: number, page: number) => request<PageQuestion[]>(`/api/books/${id}/pages/${page}/questions`),
   savedQuestions: (id: number) => request<SavedQuestion[]>(`/api/books/${id}/questions`),

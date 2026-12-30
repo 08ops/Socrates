@@ -3,6 +3,17 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- Pictures in the book are marked like its questions, so you no longer have to snip them. Click the mark beside a
+  picture, diagram, chart or table to put it in your notes with its caption ("Figure 2.1: State diagram."), have
+  Socrates explain it, ask about it or highlight it; **Add all** puts every picture on the page in your notes.
+  Diagrams drawn in pieces are taken whole, labels included. Settings > Reading turns the marks off.
+- Socrates no longer stops you reading while it writes. Summaries, `/processes`, `/highlights` and formula sheets
+  are written in a small card in the corner while you carry on; it says when it's ready, and opens the preview
+  when you click it. Clicking outside the dialog or pressing Escape while it's writing puts it back in the
+  corner instead of throwing the work away.
+
 ## 1.10.1 (30 December 2026)
 
 - The chat is easier to follow: your messages sit in bubbles on the right, and each of Socrates' answers is
