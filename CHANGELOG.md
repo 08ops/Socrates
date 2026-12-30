@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.10.1 (30 December 2026)
 
 - The chat is easier to follow: your messages sit in bubbles on the right, and each of Socrates' answers is
   headed with its name. A book's chat opens at its latest messages, and an answer that finishes while you're
