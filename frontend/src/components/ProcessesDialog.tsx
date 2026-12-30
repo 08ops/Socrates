@@ -204,6 +204,18 @@ export default function ProcessesDialog({
       title="Processes"
       subtitle={book.title}
       onClose={onClose}
+      working={writing}
+      status={
+        phase.kind === 'starting'
+          ? 'Reading your notes'
+          : phase.kind === 'writing'
+            ? `Part ${phase.part} of ${phase.of}`
+            : phase.kind === 'stopped'
+              ? 'Stopped'
+              : phase.kind === 'none'
+                ? 'No processes found'
+                : 'Ready'
+      }
       footer={
         <>
           {provider && <span className="mr-auto text-xs text-muted">Written by {provider}</span>}

@@ -52,7 +52,7 @@ export default function SummaryDialog({
   const toast = useToast()
   const [style, setStyle] = useState<SummaryStyle>(reading.summaryStyle)
   const [text, setText] = useState('')
-  const [state, setState] = useState<'loading' | 'streaming' | 'preview' | 'error'>('loading')
+  const [state, setState] = useState<'checking' | 'loading' | 'streaming' | 'preview' | 'error'>('checking')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [cached, setCached] = useState(false)
   const [provider, setProvider] = useState('')
@@ -189,7 +189,8 @@ export default function SummaryDialog({
     }
   }
 
-  const busy = state === 'loading' || state === 'streaming' || changing || adding
+  const working = state === 'loading' || state === 'streaming'
+  const busy = working || state === 'checking' || changing || adding
   const shown = draft ? previewText(draft.parts, false) : text
 
   return (
@@ -198,6 +199,10 @@ export default function SummaryDialog({
       title={target.title}
       subtitle={`${target.start === target.end ? `Page ${target.start}` : `Pages ${target.start}–${target.end}`} · ${pages} page${pages === 1 ? '' : 's'}`}
       onClose={onClose}
+      working={working}
+      status={
+        state === 'loading' ? `Reading ${pages} page${pages === 1 ? '' : 's'}` : state === 'streaming' ? 'Writing' : state === 'error' ? 'Stopped' : 'Ready'
+      }
       footer={
         <>
           {(provider || (state === 'preview' && cached)) && (
@@ -251,6 +256,11 @@ export default function SummaryDialog({
           </button>
         ))}
       </div>
+      {state === 'checking' && (
+        <div className="flex items-center gap-2 py-8 text-sm text-muted">
+          <Loader2 size={16} className="animate-spin" />
+        </div>
+      )}
       {state === 'loading' && (
         <div className="flex items-center gap-2 py-8 text-sm text-muted">
           <Loader2 size={16} className="animate-spin" /> Reading {pages} page

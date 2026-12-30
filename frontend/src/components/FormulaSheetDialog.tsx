@@ -124,6 +124,14 @@ export default function FormulaSheetDialog({
       title="Formula sheet"
       subtitle={book.title}
       onClose={onClose}
+      working={phase.kind === 'reading'}
+      status={
+        phase.kind === 'reading'
+          ? `${phase.from === phase.to ? `Page ${phase.from}` : `Pages ${phase.from}–${phase.to}`} · ${phase.batch} of ${phase.of}`
+          : phase.kind === 'stopped'
+            ? 'Stopped'
+            : 'Ready'
+      }
       footer={
         <>
           {provider && <span className="mr-auto text-xs text-muted">Read by {provider}</span>}
