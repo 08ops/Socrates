@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.11.0 (30 December 2026)
 
 - Pictures in the book are marked like its questions, so you no longer have to snip them. Click the mark beside a
   picture, diagram, chart or table to put it in your notes with its caption ("Figure 2.1: State diagram."), have
