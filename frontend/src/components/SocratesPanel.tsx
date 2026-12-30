@@ -95,13 +95,24 @@ export default function SocratesPanel({
   const [loaded, setLoaded] = useState(false)
   const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses, !!onSummarize)
 
+  // Opening a book's chat shows its latest messages, as does an answer finishing while you're at the bottom.
+  const toEnd = useRef(false)
   useEffect(() => {
     api
       .chat(book.id)
-      .then(setMessages)
+      .then((m) => {
+        toEnd.current = true
+        setMessages(m)
+      })
       .catch(() => undefined)
       .finally(() => setLoaded(true))
   }, [book.id])
+  useLayoutEffect(() => {
+    const box = scrollBox.current
+    if (!toEnd.current || !box) return
+    toEnd.current = false
+    box.scrollTop = box.scrollHeight
+  }, [messages])
 
   const scrollDown = () => requestAnimationFrame(() => scrollBox.current?.scrollTo({ top: scrollBox.current.scrollHeight }))
 
@@ -183,7 +194,11 @@ export default function SocratesPanel({
                 const box = scrollBox.current
                 if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 160) scrollDown()
               }
-              if (ev.done) setMessages((ms) => [...ms, ev.message as ChatMessage])
+              if (ev.done) {
+                const box = scrollBox.current
+                toEnd.current = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 160
+                setMessages((ms) => [...ms, ev.message as ChatMessage])
+              }
               if (ev.error) {
                 failed = true
                 if (needsKey(ev.kind)) keyProblem = ev.kind
@@ -397,12 +412,13 @@ export default function SocratesPanel({
         onMouseUp={() => requestAnimationFrame(pickSelection)}
       >
         {(messages.length > 0 || busy) && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {messages.map((m) =>
               m.role === 'user' ? (
                 <UserTurn key={m.id} m={m} onJump={onJump} />
               ) : (
                 <div key={m.id} className="group">
+                  <AnswerHead />
                   <div data-answer={m.id}>
                     <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
                   </div>
@@ -432,6 +448,7 @@ export default function SocratesPanel({
             )}
             {busy && (
               <div>
+                <AnswerHead />
                 {streamText ? (
                   <Answer text={streamText} sources={streamSources} onJump={onJump} onSource={openSource} />
                 ) : (
@@ -613,21 +630,32 @@ function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }
   const command = reply ? null : COMMAND_OF[mode]
   const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
   return (
-    <div className="chat-text border-l-2 border-accent/70 py-0.5 pl-3">
-      {(command || showPage) && (
-        <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
-          {command && <span className="font-mono font-medium text-accent">/{command}</span>}
-          {showPage && (
-            <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
-              p. {m.page}
-            </button>
-          )}
-        </div>
-      )}
-      {m.quote && <Quoted text={m.quote} className="mb-1 border-l-2 border-accent/40 pl-2 text-[0.85em]" />}
-      {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
-      {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
-      {m.content && <div className="font-medium whitespace-pre-wrap">{m.content}</div>}
+    <div className="flex justify-end pl-8">
+      <div className="chat-text min-w-0 rounded-2xl rounded-tr-md bg-sunken px-3.5 py-2 dark:bg-ink/8">
+        {(command || showPage) && (
+          <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
+            {command && <span className="font-mono font-medium text-accent">/{command}</span>}
+            {showPage && (
+              <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
+                p. {m.page}
+              </button>
+            )}
+          </div>
+        )}
+        {m.quote && <Quoted text={m.quote} className="mb-1 border-l-2 border-accent/40 pl-2 text-[0.85em]" />}
+        {m.selection && <div className="mb-1 line-clamp-4 font-serif text-ink/80 italic">“{m.selection}”</div>}
+        {m.image && <img src={`/api/images/${m.image}`} alt="Snip" className="my-1 max-h-40 rounded border border-line bg-white" />}
+        {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}
+      </div>
+    </div>
+  )
+}
+
+function AnswerHead() {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink">
+      <img src="/favicon.svg" alt="" className="h-4.5 w-4.5" />
+      Socrates
     </div>
   )
 }
