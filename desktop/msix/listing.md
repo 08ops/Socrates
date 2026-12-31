@@ -34,6 +34,7 @@ Read your PDFs with an AI tutor beside the page.
 - Flashcards, quizzes, a glossary and practice for your course, with spaced repetition
 - Highlights, full-text search, read-aloud and a snip tool
 - Reading time, pages read, streaks and cards due
+- Read and study on your Android phone over Wi-Fi, paired with a code
 - Your library stays on your computer: no account, ads or tracking
 
 ## Search terms
@@ -59,6 +60,9 @@ Like other desktop apps packaged as MSIX, it needs runFullTrust to run as a norm
 
 - starts its own local web server on 127.0.0.1 (one fixed port, reachable only from this computer), which its
   WebView2 window talks to;
+- only if the user turns on Settings > Phone (off by default): also serves the same interface on the local
+  network (port 48766) to phones the user has paired with a one-time code, and answers discovery requests from
+  the Socrates Android app on UDP port 48767; turning it off stops both;
 - opens the PDF files the user chooses to add, and saves exported notes where the user picks in the Save
   dialog;
 - keeps the user's library (books, notes, settings) in the package's LocalState folder;
