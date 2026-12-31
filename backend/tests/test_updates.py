@@ -106,6 +106,22 @@ def test_only_the_matching_installer_from_this_repo_is_used(release):
     assert updates.read_release(release)["asset"] is None
 
 
+def test_a_phone_release_marked_latest_is_passed_over(setup):
+    phones = {"tag_name": "mobile-1.15.0", "body": "- Android", "assets": [{"name": "Socrates-Android-1.15.0.apk"}]}
+    listed = [phones, release_json(tag="v1.2.0", asset_name="Socrates-Setup-1.2.0.exe"), release_json()]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(200, json=phones)
+        assert request.url.path.endswith("/releases")
+        return httpx.Response(200, json=listed)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        release = updates.check(c)
+    assert release["version"] == "1.2.0" and release["asset"]["name"] == "Socrates-Setup-1.2.0.exe"
+    assert updates.status()["available"]
+
+
 def test_drafts_and_prereleases_are_ignored():
     assert updates.read_release(release_json(prerelease=True)) is None
     assert updates.read_release(release_json(draft=True)) is None

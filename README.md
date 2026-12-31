@@ -70,8 +70,8 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   is marked. Questions you saved from your books come up too, shown as printed, with the book's answer or one
   Socrates writes the first time you ask (and keeps).
 - **Progress.** Reading time, pages read, streaks and cards due, for each book, folder and the whole library.
-- **On your phone.** An Android app shows Socrates from your computer over Wi-Fi once you pair it (Settings >
-  Phone). See [mobile/README.md](mobile/README.md).
+- **On your phone.** The Android and iPhone apps show Socrates from your computer over Wi-Fi once you pair them
+  (Settings > Phone). See [mobile/README.md](mobile/README.md).
 - **Settings.** A full page (the gear icon) for everything you can tune:
   - **Appearance:** light, dark or system theme, accent colour (or any colour you pick), background tone, reduce motion.
   - **Text:** interface text size, the font for chat and notes, chat and notes text size, line spacing.
@@ -137,7 +137,7 @@ For the Microsoft Store, build the app as above, then `python desktop/build_msix
 Store signs the package, so no certificate is needed. The Store copy doesn't update itself: upload each new
 version's `.msix` in Partner Center. Its library is in `%LOCALAPPDATA%\Packages\<the package>\LocalState`.
 
-The Android app and phone access are described in [mobile/README.md](mobile/README.md).
+The phone apps and phone access are described in [mobile/README.md](mobile/README.md).
 
 ### Releasing an update
 

@@ -1,8 +1,14 @@
-# Socrates on Android
+# Socrates on a phone
 
-The Android app shows Socrates from your computer over Wi-Fi: your library, the reader, notes, study, the plan
+The phone apps show Socrates from your computer over Wi-Fi: your library, the reader, notes, study, the plan
 and Socrates himself. Books, notes and AI keys stay on the computer. The phone only displays them, so Socrates
 has to be open on the computer while you use the phone.
+
+- `mobile/android`: the Android app (Android 8 or newer).
+- `mobile/ios`: the iPhone and iPad app (iOS 15 or newer).
+
+The phone apps have releases of their own, tagged like `mobile-1.14.0`, apart from the desktop releases
+(`v1.14.0`). The desktop app's updater only looks at the desktop releases.
 
 ## Using it
 
@@ -10,13 +16,39 @@ has to be open on the computer while you use the phone.
    Socrates may use the network: allow it on **private networks**.
 2. Install the app on the phone (see below), with the phone on the same Wi-Fi as the computer.
 3. Open it and tap **Find my computer**. If it finds nothing (some networks block this), type the address
-   shown in Settings > Phone, for example `192.168.1.20:48766`.
+   shown in Settings > Phone, for example `192.168.1.20:48766`. On an iPhone, allow Socrates on the local
+   network when iOS asks.
 4. Enter the six-digit **pairing code** from Settings > Phone. You only pair once.
 
 Settings > Phone lists the paired phones; the × unpairs one. A code works once, and after five wrong tries it
 changes. A phone can't turn phone access on or off, open folders on the computer or install updates.
 
-Exported notes (PDF, Word, Markdown) are saved in the phone's **Downloads**.
+Exported notes (PDF, Word, Markdown) are saved in the phone's **Downloads** on Android. On an iPhone they're
+saved in Files under **On My iPhone > Socrates**, and the share sheet opens so you can send them on.
+
+## Installing on Android
+
+Download `Socrates-Android-<version>.apk` from the phone apps' release, copy it to the phone and open it. Android
+asks once to allow installing apps from that source.
+
+## Installing on an iPhone
+
+An iPhone only installs apps that Apple's signing allows, and there's no App Store listing yet. There are three
+ways to get Socrates onto an iPhone:
+
+- **Sign the app with your Apple ID.** Download `Socrates-iPhone-<version>.ipa`: it's on the phone apps' release,
+  or in the **iPhone app** workflow's run on GitHub (Actions > iPhone app > the latest run > Artifacts). Install
+  it with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io) on the computer, with the
+  iPhone plugged in. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode**, and trust your
+  Apple ID under **Settings > General > VPN & Device Management**. With a free Apple ID the app stops opening
+  after 7 days until you install it again (AltStore can refresh it by itself). A paid Apple Developer account
+  lasts a year, and can hand the app out through TestFlight.
+- **On a Mac with Xcode:** `brew install xcodegen`, then in `mobile/ios` run `xcodegen` and open
+  `Socrates.xcodeproj`. Choose your team under Signing & Capabilities, plug in the iPhone and press Run.
+- **No app at all:** open the address from Settings > Phone in Safari (for example `http://192.168.1.20:48766`),
+  pair, then Share > **Add to Home Screen**. Safari keeps the home-screen copy apart from its own tabs, so pair
+  once more the first time you open it from there. It can't find the computer by itself: if the computer's
+  address changes, add it again.
 
 ## How it works
 
@@ -24,14 +56,17 @@ Exported notes (PDF, Word, Markdown) are saved in the phone's **Downloads**.
   its network addresses (the desktop window still uses `127.0.0.1:48765`). See `backend/app/services/phone.py`.
 - Every request on 48766 needs the cookie the phone gets when it pairs. Without it, pages redirect to `/pair`
   and API calls get 401. The tokens are kept hashed in `phone.json` in the library folder.
-- The app finds computers by broadcasting `SOCRATES?` on UDP port **48767**; Socrates replies
-  `SOCRATES <port> <computer name>`.
+- Socrates answers `SOCRATES <port> <computer name>` to `SOCRATES?` on UDP port **48767**. The Android app
+  broadcasts the question. iOS only lets an app broadcast with a permission Apple grants on request, so the
+  iPhone app asks each address on its Wi-Fi network in turn (the 254 around it).
 - The page is the same interface as on the computer. On narrow screens it rearranges: tabs along the bottom,
   the reader's panels open over the page, and a "more" menu holds the reader's other buttons.
-- The app (`mobile/android`) is a WebView with a small bridge (`window.SocratesApp`) for finding computers and
-  saving files. It has no other code of its own and asks for only the Internet and Wi-Fi state permissions.
+- Each app is a web view with a small bridge (`window.SocratesApp`) for finding computers and saving files, and
+  the same connect page (`mobile/android/app/src/main/assets/connect.html`). The Android app asks for only the
+  Internet and Wi-Fi state permissions. The iPhone app asks for the local network, and for the camera only if
+  you take a picture to add.
 
-## Building the app
+## Building the Android app
 
 Needs the Android SDK (Android Studio installs it) and JDK 17 or newer (Android Studio's own works):
 
@@ -41,9 +76,22 @@ set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr
 gradlew assembleRelease
 ```
 
-The APK is `mobile/android/app/build/outputs/apk/release/app-release.apk`. Copy it to the phone and open it
-(Android asks once to allow installing apps from that source). Or open `mobile/android` in Android Studio and
-press Run.
+The APK is `mobile/android/app/build/outputs/apk/release/app-release.apk`. Or open `mobile/android` in Android
+Studio and press Run.
 
 The release build is signed with the debug key for now. To publish on Google Play, make an upload key and
 point `signingConfigs` in `app/build.gradle` at it. Raise `versionCode` and `versionName` there for each release.
+
+## Building the iPhone app
+
+The project is described in `mobile/ios/project.yml` for [XcodeGen](https://github.com/yonaskolb/XcodeGen), which
+makes `Socrates.xcodeproj` from it (on a Mac: `brew install xcodegen`, then `xcodegen` in `mobile/ios`).
+
+Without a Mac, GitHub builds it: the **iPhone app** workflow (`.github/workflows/ios.yml`) runs on each push that
+changes `mobile/ios` or the connect page, and from Actions > iPhone app > Run workflow. It makes the unsigned
+`Socrates-iPhone-<version>.ipa`, then runs the app in the iPhone simulator against Socrates on the same Mac:
+the app has to find the computer, pair with the code and open the library. Its pictures and logs are in the
+run's **simulator-run** artifact.
+
+Raise `MARKETING_VERSION` (and `CURRENT_PROJECT_VERSION`) in `project.yml` for each release. For the App Store,
+the project needs your team and a distribution certificate, and Apple reviews the app.

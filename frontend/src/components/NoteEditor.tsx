@@ -79,14 +79,14 @@ type SaveState = 'new' | 'saved' | 'saving' | 'dirty' | 'error'
  */
 async function saveFile(blob: Blob, name: string): Promise<string | null | undefined> {
   const desktop = window.pywebview?.api?.save_file
-  const phone = window.SocratesApp?.saveFile // the Android app: into Downloads
+  const phone = window.SocratesApp?.saveFile // the phone apps: into Downloads, or Files on an iPhone
   if (desktop || phone) {
     const bytes = new Uint8Array(await blob.arrayBuffer())
     let binary = ''
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
     if (desktop) return desktop(name, btoa(binary))
     const where = phone!(name, btoa(binary))
-    if (!where) throw new Error("Couldn't save it in Downloads")
+    if (!where) throw new Error("Couldn't save it on the phone")
     return where
   }
   const url = URL.createObjectURL(blob)

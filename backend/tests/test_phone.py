@@ -63,6 +63,18 @@ def test_pairing(on):
     assert r.cookies[phone.COOKIE] not in phone.STATE_PATH.read_text()  # kept hashed
 
 
+def test_a_phone_can_keep_socrates_on_its_home_screen(on):
+    p = a_phone()
+    page = p.get("/pair").text
+    assert 'rel="apple-touch-icon"' in page and 'rel="manifest"' in page
+    for path in ("/apple-touch-icon.png", "/manifest.webmanifest", "/icon-512.png"):
+        assert p.get(path).status_code not in (303, 401), path  # not held back for pairing
+    # Kept from the pairing page and opened once paired: on to the library.
+    p.post("/api/phone/pair", json={"code": on.get("/api/phone").json()["code"]})
+    r = p.get("/pair")
+    assert r.status_code == 303 and r.headers["location"] == "/"
+
+
 def test_paired_phone_cannot_change_the_computer(on):
     p = a_phone()
     p.post("/api/phone/pair", json={"code": on.get("/api/phone").json()["code"]})
@@ -101,6 +113,8 @@ def test_device_names():
     assert _device_name(ANDROID) == "Pixel 7"
     assert _device_name("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36") == "Android phone"
     assert _device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)") == "iPhone"
+    # the iPhone app on an iPad, which WebKit gives a Mac's User-Agent
+    assert _device_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Socrates (iPad)") == "iPad"
     assert _device_name("") == "Phone"
 
 

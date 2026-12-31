@@ -7,8 +7,9 @@ frontend/public/favicon.svg  the plain S, without the bookmark and the thin cuts
                              that small, the bookmark made the S read as a dollar sign and the cuts
                              showed as grey smudges
 
-Writes frontend/public/icon-192.png, icon-512.png and icon.ico, the installer's pictures in desktop/assets,
-and the Microsoft Store package's icons in desktop/msix/Assets. Run it again after changing either SVG.
+Writes frontend/public/icon-192.png, icon-512.png, apple-touch-icon.png and icon.ico, the installer's pictures
+in desktop/assets, the Microsoft Store package's icons in desktop/msix/Assets and the iPhone app's icon.
+Run it again after changing either SVG.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ PUBLIC = ROOT / "frontend" / "public"
 ASSETS = Path(__file__).resolve().parent / "assets"
 MSIX_ASSETS = Path(__file__).resolve().parent / "msix" / "Assets"
 STORE_LOGOS = Path(__file__).resolve().parent / "msix" / "store-logos"
+IOS_ICON = ROOT / "mobile" / "ios" / "Socrates" / "Assets.xcassets" / "AppIcon.appiconset" / "icon-1024.png"
 
 FULL = (PUBLIC / "logo.svg").read_text(encoding="utf-8")
 SMALL = (PUBLIC / "favicon.svg").read_text(encoding="utf-8")
@@ -68,6 +70,14 @@ def store_square(size: int) -> Image.Image:
     return render(svg, size).convert("RGB")
 
 
+def iphone_icons() -> None:
+    """Square to the edges (iOS rounds the corners itself), with no transparency: the iPhone app's icon, and the
+    one an iPhone shows for Socrates kept on its home screen from Safari."""
+    IOS_ICON.parent.mkdir(parents=True, exist_ok=True)
+    store_square(1024).save(IOS_ICON, optimize=True)
+    store_square(180).save(PUBLIC / "apple-touch-icon.png", optimize=True)
+
+
 def main() -> None:
     for size in (192, 512):
         icon(size).save(PUBLIC / f"icon-{size}.png", optimize=True)
@@ -100,10 +110,12 @@ def main() -> None:
     side_picture(1440, 2160, share=0.46, middle=0.47).save(STORE_LOGOS / "poster-art-2x3-1440x2160.png", optimize=True)
     store_square(2160).save(STORE_LOGOS / "box-art-1x1-2160x2160.png", optimize=True)
     store_square(300).save(STORE_LOGOS / "app-tile-icon-1x1-300x300.png", optimize=True)
+    iphone_icons()
 
     check = Image.open(PUBLIC / "icon.ico")
     print("icon.ico sizes:", sorted(check.info["sizes"]))
-    print("written: icon-192.png, icon-512.png, icon.ico, desktop/assets/wizard-*.png, desktop/msix/Assets/*.png")
+    print("written: icon-192.png, icon-512.png, apple-touch-icon.png, icon.ico, desktop/assets/wizard-*.png, desktop/msix/Assets/*.png,"
+          " mobile/ios/.../icon-1024.png")
 
 
 if __name__ == "__main__":

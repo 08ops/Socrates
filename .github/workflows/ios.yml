@@ -1,0 +1,134 @@
+# The iPhone app (mobile/ios), built on GitHub's Macs: an unsigned .ipa to sign and install (see mobile/README.md),
+# then a run in the iPhone simulator against Socrates itself, which finds the computer, pairs and opens the library.
+name: iPhone app
+
+on:
+  push:
+    paths:
+      - "mobile/ios/**"
+      - "mobile/android/app/src/main/assets/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The same commit pushed to several branches is built once.
+concurrency:
+  group: ios-${{ github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the Xcode project
+        working-directory: mobile/ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+          echo "VERSION=$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)" >> "$GITHUB_ENV"
+
+      - name: Build for iPhones (unsigned)
+        working-directory: mobile/ios
+        run: |
+          mkdir -p logs
+          xcodebuild -project Socrates.xcodeproj -scheme Socrates -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
+            > logs/device.log 2>&1 || { tail -80 logs/device.log; exit 1; }
+          grep -E "(warning|error):" logs/device.log | grep -v "^ld: warning" | sort -u || true
+          mkdir -p ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Socrates.app ipa/Payload/
+          (cd ipa && zip -qry "../Socrates-iPhone-$VERSION.ipa" Payload)
+          ls -l "Socrates-iPhone-$VERSION.ipa"
+          plutil -p ipa/Payload/Socrates.app/Info.plist | grep -E "CFBundle(Identifier|ShortVersionString|Version)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Socrates-iPhone-${{ env.VERSION }}
+          path: mobile/ios/Socrates-iPhone-${{ env.VERSION }}.ipa
+          if-no-files-found: error
+
+      - name: Build for the simulator
+        working-directory: mobile/ios
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          print(next(x['udid'] for k in sorted(d, reverse=True) if '.iOS-' in k for x in d[k] if x['name'].startswith('iPhone')))")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep "$UDID"
+          xcodebuild -project Socrates.xcodeproj -scheme Socrates -configuration Debug -destination "id=$UDID" \
+            -derivedDataPath build/sim build-for-testing > logs/sim.log 2>&1 || { tail -80 logs/sim.log; exit 1; }
+
+      - name: Open the app with no Socrates on the network
+        working-directory: mobile/ios
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Socrates.app
+          xcrun simctl launch "$UDID" com.socratesstudy.app
+          sleep 10
+          mkdir -p shots
+          xcrun simctl io "$UDID" screenshot shots/1-connect-nothing-found.png
+          xcrun simctl terminate "$UDID" com.socratesstudy.app
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Start Socrates with phone access on
+        run: |
+          pip install -q -r backend/requirements.txt
+          (cd frontend && npm ci --no-audit --no-fund && npm run build) > "$RUNNER_TEMP/frontend.log" 2>&1 || { tail -40 "$RUNNER_TEMP/frontend.log"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/data"
+          cd backend
+          SOCRATES_DATA_DIR="$RUNNER_TEMP/data" SOCRATES_FRONTEND_DIST="$GITHUB_WORKSPACE/frontend/dist" GEMINI_API_KEY= GROQ_API_KEY= \
+            nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 48765 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:48765/api/health > /dev/null && break; sleep 1; done
+          curl -sf -X PUT http://127.0.0.1:48765/api/settings -H 'Content-Type: application/json' -d '{"tour_done": true}' > /dev/null
+          curl -sf -X PUT http://127.0.0.1:48765/api/phone -H 'Content-Type: application/json' -d '{"enabled": true}' > "$RUNNER_TEMP/phone.json"
+          python3 -c "
+          import json, os
+          s = json.load(open(os.path.join(os.environ['RUNNER_TEMP'], 'phone.json')))
+          print('running', s['running'], '| addresses', s['addresses'], '| error', repr(s['error']))
+          assert s['running'] and len(s['code']) == 6
+          open(os.path.join(os.environ['RUNNER_TEMP'], 'code'), 'w').write(s['code'])"
+          ifconfig | grep -E "^[a-z]|inet " | grep -B1 "inet " | grep -v "^--" || true
+
+      - name: Find, pair and open the library in the simulator
+        working-directory: mobile/ios
+        run: |
+          TEST_RUNNER_PAIR_CODE="$(cat "$RUNNER_TEMP/code")" xcodebuild -project Socrates.xcodeproj -scheme Socrates -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath build/sim -resultBundlePath build/ui.xcresult test-without-building \
+            > logs/ui.log 2>&1 || { tail -60 logs/ui.log; exit 1; }
+          grep -E "Test (Case|Suite).*(passed|failed)" logs/ui.log || true
+
+      - name: Pictures from the run
+        if: always()
+        working-directory: mobile/ios
+        run: |
+          mkdir -p shots
+          if [ -d build/ui.xcresult ]; then xcrun xcresulttool export attachments --path build/ui.xcresult --output-path shots || true; fi
+          cp "$RUNNER_TEMP"/server.log logs/ 2>/dev/null || true
+          ls -l shots logs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-run
+          path: |
+            mobile/ios/shots
+            mobile/ios/logs

@@ -92,10 +92,10 @@ def read_release(data: dict) -> dict | None:
     }
 
 
-def fetch_latest(client: httpx.Client) -> dict | None:
-    """The newest published release, or None if there is none yet."""
+def _github(client: httpx.Client, path: str) -> httpx.Response | None:
+    """GET a path of the repo's API; None on 404."""
     try:
-        r = client.get(f"{API_BASE}/repos/{UPDATE_REPO}/releases/latest", headers={**HEADERS, "User-Agent": _user_agent()})
+        r = client.get(f"{API_BASE}/repos/{UPDATE_REPO}/{path}", headers={**HEADERS, "User-Agent": _user_agent()})
     except httpx.HTTPError as exc:
         raise UpdateError("Couldn't reach GitHub to check for updates. Check your internet connection.") from exc
     if r.status_code == 404:
@@ -104,7 +104,23 @@ def fetch_latest(client: httpx.Client) -> dict | None:
         raise UpdateError("GitHub is limiting update checks from this network for now. Try again in an hour.")
     if r.status_code >= 400:
         raise UpdateError(f"GitHub answered {r.status_code} when checking for updates.")
-    return read_release(r.json())
+    return r
+
+
+def fetch_latest(client: httpx.Client) -> dict | None:
+    """The newest published desktop release, or None if there is none yet.
+
+    The phone apps have releases of their own (tagged like mobile-1.14.0), kept from being the repo's "latest".
+    Should one become it anyway, the newest desktop release in the list is used instead.
+    """
+    r = _github(client, "releases/latest")
+    if r is None:
+        return None
+    if release := read_release(r.json()):
+        return release
+    listed = _github(client, "releases?per_page=30")
+    releases = [x for x in map(read_release, listed.json() if listed is not None else []) if x]
+    return max(releases, key=lambda x: parse_version(x["version"]), default=None)
 
 
 # --------------------------------------------------------------------------- state shared with the API

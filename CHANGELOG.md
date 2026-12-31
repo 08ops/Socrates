@@ -3,16 +3,17 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- An iPhone can keep Socrates on its home screen: in Safari, open the address in **Settings > Phone**, pair,
+  then Share > **Add to Home Screen**. It opens full screen with Socrates's icon.
+- Updates look only at the desktop releases, so the phone apps' releases are never offered as an update.
+
 ## 1.14.0 (31 December 2026)
 
-- **Socrates on your phone.** An Android app shows Socrates from your computer over Wi-Fi: the library, the
-  reader, notes, study and the plan, with your books, notes and keys staying on the computer. Turn on
-  **Settings > Phone** on the computer, open the app, tap **Find my computer** (or type the address Settings
-  shows) and enter the pairing code once. Settings lists the paired phones and unpairs them. Exported notes
-  are saved in the phone's Downloads.
-- Socrates fits a phone's screen: the pages are along the bottom, the reader's panels open over the page, the
-  reader's other buttons are in a menu, text selected with a finger brings up the highlight and Socrates bar
-  along the bottom, and Notes shows the list or a note, choosing the place from the title.
+- **Phone access.** Turn on **Settings > Phone** and a phone on the same Wi-Fi can open Socrates from this
+  computer: the library, the reader, notes, study and the plan, with your books, notes and keys staying on the
+  computer. A phone pairs once with the code Settings shows; Settings lists the paired phones and unpairs them.
 
 ## 1.13.0 (31 December 2026)
 

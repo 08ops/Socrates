@@ -91,7 +91,7 @@ async def note_activity(request: Request, call_next):
 
 # Requests on the phone port (services/phone.py) come from the network: only paired phones get in, and never to
 # what changes the computer itself (phone access, opening its folders, installing updates).
-OPEN_TO_PHONES = {"/pair", "/api/phone/pair", "/icon-192.png", "/favicon.ico", "/favicon.svg"}
+OPEN_TO_PHONES = {"/pair", "/api/phone/pair", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/favicon.ico", "/favicon.svg"}
 COMPUTER_ONLY = ("/api/phone", "/api/settings/open", "/api/updates")
 
 

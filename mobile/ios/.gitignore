@@ -1,0 +1,9 @@
+# made by xcodegen and xcodebuild
+Socrates.xcodeproj/
+build/
+ipa/
+logs/
+shots/
+*.ipa
+xcuserdata/
+.DS_Store

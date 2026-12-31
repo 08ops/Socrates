@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .. import config
@@ -75,6 +75,10 @@ PAIR_PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f5f1e8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Socrates">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>Socrates</title>
 <style>
   :root { --paper: #f5f1e8; --surface: #fbf9f4; --ink: #1f1b16; --muted: #6f675c; --line: #e2dccf; --accent: #2f4b7c; --ribbon: #b3261e; }
@@ -123,5 +127,8 @@ PAIR_PAGE = """<!doctype html>
 
 
 @router.get("/pair", response_class=HTMLResponse)
-def pair_page() -> str:
+def pair_page(request: Request):
+    # A phone already paired (Socrates kept on its home screen from this page, say) goes on to the library.
+    if phone.allowed(request.cookies.get(phone.COOKIE)):
+        return RedirectResponse("/", 303)
     return PAIR_PAGE
