@@ -1,4 +1,4 @@
-import { ArrowRight, FileUp, FolderPlus, KeyRound, Loader2, Plus } from 'lucide-react'
+import { ArrowRight, FileUp, FolderPlus, KeyRound, Loader2, Plus, Smartphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
 import { AddTile, BookCard, Cover, CoverFan, NOTES_LINK } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
@@ -6,10 +6,11 @@ import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import { Almanac, ReadingChart } from '../components/ProgressDashboard'
 import PlanToday from '../components/PlanToday'
 import NotesButton from '../components/NotesButton'
+import PhoneConnect from '../components/PhoneConnect'
 import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
-import { api, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
+import { api, ON_PHONE, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
 import { openConnect } from '../lib/connect'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { isSlides, lengthLabel } from '../lib/slides'
@@ -21,6 +22,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
   const [folders, setFolders] = useState<Folder[]>([])
   const [progress, setProgress] = useState<Progress | null>(null)
   const [creating, setCreating] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const [q, setQ] = useState('')
   const search = useLibrarySearch(q, null)
 
@@ -51,6 +53,18 @@ export default function Library({ settings }: { settings: Settings | null }) {
       {upload.fileInput}
       {upload.dragging && <DropOverlay where="your library" />}
 
+      <InHeader>
+        {!!books && (books.length > 0 || folders.length > 0) && (
+          <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="w-72 max-w-full" />
+        )}
+        {!ON_PHONE && (
+          <button className="btn ml-2 shrink-0" onClick={() => setConnecting(true)} title="Connect a phone">
+            <Smartphone size={15} />
+            <span className="max-md:hidden">Connect a phone</span>
+          </button>
+        )}
+      </InHeader>
+
       <div className="mx-auto max-w-6xl px-6 pt-10 pb-24">
         {settings && !settings.has_key && (
           <button
@@ -73,10 +87,6 @@ export default function Library({ settings }: { settings: Settings | null }) {
           <Welcome uploading={upload.uploading} onPick={upload.pick} />
         ) : (
           <>
-            <InHeader>
-              <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="w-72 max-w-full" />
-            </InHeader>
-
             {q.trim() ? (
               <section aria-label="Search results" className="max-w-3xl">
                 {search.result?.best && (
@@ -167,6 +177,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
           }}
         />
       )}
+      {connecting && <PhoneConnect onClose={() => setConnecting(false)} />}
       {moveDialog}
     </div>
   )

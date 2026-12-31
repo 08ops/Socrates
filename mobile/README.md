@@ -20,6 +20,10 @@ The phone apps have releases of their own, tagged like `mobile-1.14.0`, apart fr
    network when iOS asks.
 4. Enter the six-digit **pairing code** from Settings > Phone. You only pair once.
 
+Without an app, click **Connect a phone** at the top of the library (it turns phone access on) and scan the QR
+code with the phone's camera. Socrates opens in the phone's browser and pairs straight away. The same window
+shows the address and pairing code for the apps.
+
 Settings > Phone lists the paired phones; the × unpairs one. A code works once, and after five wrong tries it
 changes. A phone can't turn phone access on or off, open folders on the computer or install updates.
 
@@ -45,8 +49,8 @@ ways to get Socrates onto an iPhone:
   lasts a year, and can hand the app out through TestFlight.
 - **On a Mac with Xcode:** `brew install xcodegen`, then in `mobile/ios` run `xcodegen` and open
   `Socrates.xcodeproj`. Choose your team under Signing & Capabilities, plug in the iPhone and press Run.
-- **No app at all:** open the address from Settings > Phone in Safari (for example `http://192.168.1.20:48766`),
-  pair, then Share > **Add to Home Screen**. Safari keeps the home-screen copy apart from its own tabs, so pair
+- **No app at all:** scan the QR in **Connect a phone** (top of the library) with the iPhone's camera, or open
+  the address in Safari (for example `http://192.168.1.20:48766`) and pair, then Share > **Add to Home Screen**. Safari keeps the home-screen copy apart from its own tabs, so pair
   once more the first time you open it from there. It can't find the computer by itself: if the computer's
   address changes, add it again.
 

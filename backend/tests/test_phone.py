@@ -75,6 +75,20 @@ def test_a_phone_can_keep_socrates_on_its_home_screen(on):
     assert r.status_code == 303 and r.headers["location"] == "/"
 
 
+def test_the_qr_link_pairs_a_phone_and_passes_a_paired_one_by(on):
+    code = on.get("/api/phone").json()["code"]
+    p = a_phone()
+    r = p.get(f"/pair?code={code}")  # what the QR in Connect a phone holds
+    assert r.status_code == 200 and "URLSearchParams(location.search).get('code')" in r.text
+    p.post("/api/phone/pair", json={"code": code})  # what the page then does
+    assert p.get("/api/books").status_code == 200
+    # A phone already paired scanning it again goes on to the library and leaves the new code unused.
+    fresh = on.get("/api/phone").json()["code"]
+    r = p.get(f"/pair?code={fresh}")
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert on.get("/api/phone").json()["code"] == fresh
+
+
 def test_paired_phone_cannot_change_the_computer(on):
     p = a_phone()
     p.post("/api/phone/pair", json={"code": on.get("/api/phone").json()["code"]})

@@ -108,8 +108,7 @@ PAIR_PAGE = """<!doctype html>
 </main>
 <script>
   const f = document.getElementById('f'), code = document.getElementById('code'), go = document.getElementById('go'), err = document.getElementById('err')
-  f.onsubmit = async (e) => {
-    e.preventDefault()
+  const send = async () => {
     go.disabled = true
     err.textContent = ''
     try {
@@ -119,6 +118,17 @@ PAIR_PAGE = """<!doctype html>
     } catch (x) { err.textContent = String(x) }
     go.disabled = false
     code.select()
+  }
+  f.onsubmit = (e) => {
+    e.preventDefault()
+    send()
+  }
+  // The QR in Connect a phone on the computer opens /pair?code=...: pair at once, and keep the code out of the history.
+  const given = new URLSearchParams(location.search).get('code')
+  if (given) {
+    history.replaceState(null, '', '/pair')
+    code.value = given
+    send()
   }
 </script>
 </body>
