@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.12.0 (31 December 2026)
 
 - **Edit with AI** in your notes: select a part (or nothing, for the whole note), say what to change, or pick
   Shorter, Simpler, More detail, Bullet points, Add examples or Fix spelling, and watch Socrates rewrite it in
