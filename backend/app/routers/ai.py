@@ -17,6 +17,7 @@ from ..models import Book, Chapter, ChatMessage, Folder, Notebook, Summary
 from ..services import gemini_service as gem
 from ..services import drafts, formula_sheet, pdf_service, processes, search_service, tutor
 from .books import book_path, get_book
+from .note_pages import current_pages
 from .notebooks import note_markdown
 from .search import scope_books, searchable
 
@@ -28,6 +29,7 @@ BOOK_PAGES = 6  # pages sent with a whole-book question
 CHAPTER_MODES = {"summarize", "quiz", "answers"}  # read a chapter or a page range, not just the page around you
 CHAPTER_PAGES = 30  # at most this many pages of it
 PAGE_MODES = {"explain", "simplify", "socratic", "process"}  # with nothing selected, these work on the current page
+SEARCH_MODES = {"book", *gem.LIBRARY_MODES}  # these search the books for what to read
 PROCESS_AROUND = 2  # /process reads this many pages each side of the page
 PROCESS_FIGURES = 4  # and shows at most this many figures from the page and the pages next to it
 SUMMARY_FIGURES = 12  # a summary is shown at most this many of its pages' figures (the biggest)
@@ -99,14 +101,19 @@ def _read_image(name: str | None) -> bytes | None:
 
 
 # --------------------------------------------------------------------------- chat
+def _conversation(book_id: int, note_id: int | None):
+    """A book's conversation, or a note's (each note read as pages has its own, whichever book it's opened from)."""
+    return ChatMessage.note_id == note_id if note_id is not None else (ChatMessage.book_id == book_id) & (ChatMessage.note_id == None)  # noqa: E711
+
+
 @router.get("/{book_id}/chat")
-def chat_history(book_id: int, session: Session = Depends(get_session)) -> list[ChatMessage]:
-    return list(session.exec(select(ChatMessage).where(ChatMessage.book_id == book_id).order_by(ChatMessage.id)))
+def chat_history(book_id: int, note_id: int | None = None, session: Session = Depends(get_session)) -> list[ChatMessage]:
+    return list(session.exec(select(ChatMessage).where(_conversation(book_id, note_id)).order_by(ChatMessage.id)))
 
 
 @router.delete("/{book_id}/chat")
-def clear_chat(book_id: int, session: Session = Depends(get_session)) -> dict:
-    session.exec(delete(ChatMessage).where(ChatMessage.book_id == book_id))  # type: ignore[arg-type]
+def clear_chat(book_id: int, note_id: int | None = None, session: Session = Depends(get_session)) -> dict:
+    session.exec(delete(ChatMessage).where(_conversation(book_id, note_id)))  # type: ignore[arg-type]
     session.commit()
     return {"ok": True}
 
@@ -118,12 +125,12 @@ class AskIn(BaseModel):
     quote: str = ""  # replying to this part of an earlier answer
     page: int | None = None
     image: str | None = None  # name of a snip in data/images
-    note_id: int | None = None  # asked on the notes page: about this note instead of a page
+    note_id: int | None = None  # asked while reading this note: `page` is a page of the note
 
 
-def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
+def _history(session: Session, book_id: int, note_id: int | None = None) -> list[tuple[str, str]]:
     msgs = session.exec(
-        select(ChatMessage).where(ChatMessage.book_id == book_id).order_by(ChatMessage.id.desc()).limit(HISTORY_LIMIT)  # type: ignore[union-attr]
+        select(ChatMessage).where(_conversation(book_id, note_id)).order_by(ChatMessage.id.desc()).limit(HISTORY_LIMIT)  # type: ignore[union-attr]
     ).all()
     out = []
     for m in reversed(msgs):
@@ -137,7 +144,7 @@ def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
                     quote=m.quote or "",
                     page=m.page,
                     snip_png=b"1" if m.image else None,
-                    about_note=m.note_id is not None,
+                    about_note=m.note_id is not None and m.mode not in SEARCH_MODES,
                 )
             )
         else:
@@ -156,21 +163,26 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     if not (body.question.strip() or body.selection.strip() or body.quote.strip() or body.image or mode in CHAPTER_MODES | PAGE_MODES):
         raise HTTPException(400, "Ask a question, select some text, or snip part of a page first.")
 
-    about = session.get(Notebook, body.note_id) if body.note_id is not None else None
-    if body.note_id is not None and not about:
+    note = session.get(Notebook, body.note_id) if body.note_id is not None else None
+    if body.note_id is not None and not note:
         raise HTTPException(404, "That note isn't here any more.")
+    # Reading a note: it's the material, unless the question searches the books.
+    about = note if note and mode not in SEARCH_MODES else None
+    note_page, note_page_text = None, ""
+    if about and body.page and (pages := current_pages(about.id)):
+        note_page, note_page_text = body.page, pdf_service.page_text(pages, body.page)
     page = max(1, min(book.page_count, body.page or book.last_page))
     path = book_path(book)
     chapter = chapter_for_page(session, book_id, page)
     context_images: list[tuple[int, bytes]] = []
     sources: list[dict] = []
     library: dict = {}
-    note = None
+    told = None
     figs: list[processes.Figure] = []
     if mode in gem.LIBRARY_MODES:
         sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
         context_pages, chapter = [], None
-    elif about and mode != "book":  # the note is what's being read
+    elif about:  # the note is what's being read
         context_pages, chapter = [], None
     elif mode in CHAPTER_MODES and not (body.selection.strip() or body.image):
         start, end, chapter = chapter_range(session, book, page, body.question)
@@ -178,7 +190,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         if mode == "answers":  # questions are read from the page itself where its text loses formulas
             context_images = formula_sheet.page_pictures(path, start, end, limit=CHAPTER_PAGES)
         if (m := gem.PAGE_RANGE.fullmatch(body.question or "")) and min(book.page_count, max(int(m[1]), int(m[2]))) > end:
-            note = f"Only pages {start}–{end} were read: at most {CHAPTER_PAGES} at a time."
+            told = f"Only pages {start}–{end} were read: at most {CHAPTER_PAGES} at a time."
     elif mode == "process":
         context_pages, context_images, figs = process_material(path, book.page_count, page)
     elif mode == "book":
@@ -199,8 +211,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             # Scanned page: let Gemini look at the page itself.
             context_images.append((page, pdf_service.render_page_png(path, page, zoom=1.5)))
 
-    if about:
-        page = None  # a note has no page
+    if note:
+        page = note_page  # a page of the note, not of the book
     inp = gem.AskInput(
         mode=mode,
         book_title=book.title,
@@ -211,11 +223,12 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         about_note=about is not None,
         note_title=about.title.strip() if about else "",
         note_text=note_markdown(about.content) if about else "",
+        note_page_text=note_page_text,
         chapter_title=chapter.title if chapter else None,
         context_pages=context_pages,
         context_images=context_images,
         snip_png=_read_image(body.image),
-        history=_history(session, book_id),
+        history=_history(session, book_id, note.id if note else None),
         pictures=[(f"[FIGURE {n}] on page {f.page}:", processes.figure_png(path, f)) for n, f in enumerate(figs, 1)],
         **library,
     )
@@ -238,7 +251,7 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         quote=inp.quote or None,
         image=body.image if inp.snip_png else None,
         page=page,
-        note_id=about.id if about else None,
+        note_id=note.id if note else None,
     )
     session.add(user_msg)
     session.commit()
@@ -248,8 +261,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
 
     def run() -> Iterator[str]:
         yield sse({"user": user_msg.model_dump(mode="json")})
-        if note:
-            yield sse({"note": note})
+        if told:
+            yield sse({"note": told})
         if sources:
             yield sse({"sources": sources})
         answer = []

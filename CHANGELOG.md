@@ -3,6 +3,20 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **A book's notes are opened like the book.** The tabs on the covers are gone: a book's notes are counted in
+  its line of details, beside how far you've read ("244 pages · 50% · 3 notes"), in the library, its folder and
+  the folder's reading order. Click it to open the note; a book with more than one gives you a menu to choose
+  from. The note opens in the reader as pages, the way its PDF looks: page numbers, zoom, its headings as the
+  contents, search, highlights, snips, reading aloud and Socrates, who answers about the page of the note you're
+  on in a conversation of its own. What writes notes (quotes, summaries, processes, the notes panel) stays with
+  the book. The note's title lists the book's other notes; the pencil opens it to edit. Highlights follow the
+  note when you change it.
+- Every note is kept with its book: new notes always go under the book you're reading (the setting to file them
+  under the folder is gone). A note filed under a folder that quotes only one of the folder's books moves under
+  that book; one that quotes several shows under each of them.
+
 ## 1.12.0 (31 December 2026)
 
 - **Edit with AI** in your notes: select a part (or nothing, for the whole note), say what to change, or pick

@@ -19,6 +19,9 @@ def init_db() -> None:
         add_missing_columns(conn)
         conn.exec_driver_sql("UPDATE notebook SET created_at = updated_at WHERE created_at IS NULL")
         drop_empty_starter_notes(conn)
+        if conn.exec_driver_sql("PRAGMA user_version").scalar() < 1:
+            file_folder_notes_under_books(conn)
+            conn.exec_driver_sql("PRAGMA user_version = 1")
     search_service.init(engine)
 
 
@@ -89,6 +92,19 @@ def drop_empty_starter_notes(conn: Connection) -> None:
         text, images = plain_text(content or "")
         if starter and not text and not images:
             conn.exec_driver_sql("DELETE FROM notebook WHERE id = ?", (note_id,))
+
+
+def file_folder_notes_under_books(conn: Connection) -> None:
+    """Notes are kept by book now. A note filed under a folder as a whole goes under the one book of that folder
+    it quotes ("Title, p. 12"); one that quotes several, or none, stays with the folder. Runs once."""
+    from .routers.notebooks import quoted_books
+
+    books = conn.exec_driver_sql("SELECT id, title, folder_id FROM book").all()
+    notes = conn.exec_driver_sql("SELECT id, folder_id, content FROM notebook WHERE book_id IS NULL AND folder_id IS NOT NULL").all()
+    for note_id, folder_id, content in notes:
+        quoted = quoted_books(content or "", [(b, t) for b, t, f in books if f == folder_id])
+        if len(quoted) == 1:
+            conn.exec_driver_sql("UPDATE notebook SET book_id = ?, folder_id = NULL WHERE id = ?", (quoted[0], note_id))
 
 
 def get_session() -> Iterator[Session]:

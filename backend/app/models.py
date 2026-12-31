@@ -83,7 +83,7 @@ class ChatMessage(SQLModel, table=True):
     quote: Optional[str] = None  # the part of an earlier answer the student is replying to
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
-    note_id: Optional[int] = None  # asked on the notes page: about this note rather than a page
+    note_id: Optional[int] = None  # asked while reading this note: the note's chat, and `page` is a page of the note
     provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"
     # For answers drawn from several books: JSON [{"tag": "B1", "book_id": 3, "title": "...", "pages": [12, 14]}]
     sources: Optional[str] = None
@@ -104,6 +104,23 @@ class Highlight(SQLModel, table=True):
     note: str = ""
     kind: str = "text"  # "text" | "area"
     image: str = ""  # an area's picture: /api/images/<name>
+    created_at: datetime = Field(default_factory=now)
+
+
+class NoteHighlight(SQLModel, table=True):
+    """A highlight in a note read as pages (see routers/note_pages.py). Its boxes are on the note's pages as last
+    laid out (`version`); when the note changes, it's found again in the new pages, or goes if its words went."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    note_id: int = Field(index=True)
+    version: str = ""
+    page: int
+    text: str
+    color: str = "yellow"
+    rects: str = "[]"
+    note: str = ""
+    kind: str = "text"
+    image: str = ""
     created_at: datetime = Field(default_factory=now)
 
 

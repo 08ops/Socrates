@@ -1,10 +1,11 @@
-import { ArrowRight, FileUp, FolderPlus, KeyRound, Loader2, NotebookPen, Plus } from 'lucide-react'
+import { ArrowRight, FileUp, FolderPlus, KeyRound, Loader2, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
-import { AddTile, BookCard, Cover, CoverFan, NoteSheets, NotesTab } from '../components/BookCard'
+import { AddTile, BookCard, Cover, CoverFan, NOTES_LINK } from '../components/BookCard'
 import { FolderNameDialog } from '../components/FolderDialogs'
 import { AskRow, LibraryResults, SearchBox } from '../components/LibrarySearch'
 import { Almanac, ReadingChart } from '../components/ProgressDashboard'
 import PlanToday from '../components/PlanToday'
+import NotesButton from '../components/NotesButton'
 import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
@@ -12,7 +13,7 @@ import { api, type Book, type BookProgress, type Chapter, type Folder, type Prog
 import { openConnect } from '../lib/connect'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { isSlides, lengthLabel } from '../lib/slides'
-import { openBook, openBookNotes, openFolder, openStudy } from '../lib/route'
+import { openBook, openFolder, openStudy } from '../lib/route'
 
 export default function Library({ settings }: { settings: Settings | null }) {
   const toast = useToast()
@@ -227,19 +228,18 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
   const chapter = started
     ? chapters.reduce<Chapter | null>((best, c) => (!c.manual && c.start_page <= book.last_page && c.end_page >= book.last_page && (!best || c.level >= best.level) ? c : best), null)
     : null
-  const notes = p?.notes ?? 0
   return (
     <div className="flex gap-8">
-      <div className="relative w-36 shrink-0 self-start">
-        <button onClick={() => openBook(book.id)} className="relative block w-full transition hover:-translate-y-0.5" aria-label={`Open ${book.title}`}>
-          {notes > 0 && <NoteSheets />}
-          <span className="relative block overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_8px_24px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
-            <Cover book={book} className="aspect-[3/4] w-full" />
-            <span className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/25 to-transparent" />
-          </span>
-        </button>
-        {notes > 0 && <NotesTab book={book} count={notes} className="top-7 -right-3.5" />}
-      </div>
+      <button
+        onClick={() => openBook(book.id)}
+        className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5"
+        aria-label={`Open ${book.title}`}
+      >
+        <span className="relative block overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_8px_24px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
+          <Cover book={book} className="aspect-[3/4] w-full" />
+          <span className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/25 to-transparent" />
+        </span>
+      </button>
       <div className="flex min-w-0 flex-1 flex-col pt-1">
         <div className="eyebrow flex min-w-0 items-baseline gap-1.5">
           {started ? 'Continue reading' : 'Start reading'}
@@ -261,14 +261,17 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
           </p>
         )}
         <div className="mt-3 text-sm text-muted">
-          {[
-            lengthLabel(book),
-            p && p.pages_read > 0 ? `${p.percent}% read` : '',
-            p && p.minutes > 0 ? `${formatMinutes(p.minutes)} so far` : '',
-            p?.quiz_average != null ? `quiz average ${p.quiz_average}%` : '',
-          ]
+          {[lengthLabel(book), p && p.pages_read > 0 ? `${p.percent}% read` : ''].filter(Boolean).join(' · ')}
+          {!!p?.notes && (
+            <>
+              {' · '}
+              <NotesButton bookId={book.id} count={p.notes} className={NOTES_LINK} />
+            </>
+          )}
+          {[p && p.minutes > 0 ? `${formatMinutes(p.minutes)} so far` : '', p?.quiz_average != null ? `quiz average ${p.quiz_average}%` : '']
             .filter(Boolean)
-            .join(' · ')}
+            .map((s) => ` · ${s}`)
+            .join('')}
         </div>
         {started && (
           <div className="mt-4 h-0.5 max-w-md overflow-hidden rounded-full bg-line">
@@ -279,11 +282,6 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
           <button className="btn-primary" onClick={() => openBook(book.id)}>
             {started ? `Continue on ${isSlides(book.original_name) ? 'slide' : 'page'} ${book.last_page}` : 'Open the book'}
           </button>
-          {notes > 0 && (
-            <button className="btn" onClick={() => openBookNotes(book.id)}>
-              <NotebookPen size={15} /> {plural(notes, 'note')}
-            </button>
-          )}
           {p && p.due > 0 && (
             <button className="btn" onClick={() => openStudy({ kind: 'book', id: book.id })}>
               Review {plural(p.due, 'card')}

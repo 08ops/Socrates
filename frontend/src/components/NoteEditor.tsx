@@ -1,13 +1,9 @@
 import Placeholder from '@tiptap/extension-placeholder'
-import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
-import StarterKit from '@tiptap/starter-kit'
-import { TableKit } from '@tiptap/extension-table'
 import type { Fragment } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
 import {
-  BookA,
   Bold,
   Check,
   ChevronDown,
@@ -15,7 +11,6 @@ import {
   Download,
   Eraser,
   FileText,
-  GraduationCap,
   Heading1,
   Heading2,
   Heading3,
@@ -23,15 +18,12 @@ import {
   ImagePlus,
   Italic,
   LayoutTemplate,
-  Lightbulb,
   List,
   ListOrdered,
   Loader2,
-  MessageCircle,
   Minus,
   Redo2,
   Sigma,
-  Smile,
   Sparkles,
   Strikethrough,
   TextQuote,
@@ -41,10 +33,11 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import { api, streamPost, type DraftPart, type Mode, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { api, streamPost, type DraftPart, type Note, type NotePlace, type NoteSummary } from '../lib/api'
 import { needsKey, openConnect, reasonFor } from '../lib/connect'
-import { NOTE_HIGHLIGHTS, NoteHighlight, NoteImage, type ImageAlign } from '../lib/noteExtensions'
-import { BlockMath, InlineMath, MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
+import { noteContent, stored } from '../lib/noteDoc'
+import { NOTE_HIGHLIGHTS, type ImageAlign } from '../lib/noteExtensions'
+import { MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
 import {
   AiEditMarks,
   aiEditKey,
@@ -75,25 +68,9 @@ export interface NoteEditorHandle {
   label: () => string
   /** True for a new note that hasn't been written in. */
   isBlank: () => boolean
-  /** Put the cursor at the end of the note. */
-  focus: () => void
 }
 
 type SaveState = 'new' | 'saved' | 'saving' | 'dirty' | 'error'
-
-/** Saved notes are Markdown; notebooks from before that are a TipTap JSON document until they're next saved. */
-function stored(content: string): { content: string | Record<string, unknown>; contentType: 'markdown' | 'json' } {
-  const text = content.trim()
-  if (text.startsWith('{')) {
-    try {
-      const doc = JSON.parse(text)
-      if (doc?.type === 'doc') return { content: doc, contentType: 'json' }
-    } catch {
-      /* Markdown that happens to start with a brace */
-    }
-  }
-  return { content, contentType: 'markdown' }
-}
 
 /**
  * Save a file the page made. In the desktop app this asks where to save it (a native Save dialog) and returns
@@ -136,7 +113,6 @@ export default function NoteEditor({
   onFormulaSheet,
   onHighlightSummary,
   onProcesses,
-  onAsk,
 }: {
   ref?: Ref<NoteEditorHandle>
   note: Note | null
@@ -156,8 +132,6 @@ export default function NoteEditor({
   onHighlightSummary?: () => void
   /** Adds "Processes" to the templates menu (in the reader). */
   onProcesses?: () => void
-  /** Adds Socrates' Explain, Simplify, Socratic, Define and Ask to the menu over selected text (the notes page). */
-  onAsk?: (mode: Mode, text: string) => void
 }) {
   const toast = useToast()
   const [title, setTitle] = useState(note?.title ?? '')
@@ -255,13 +229,7 @@ export default function NoteEditor({
   const [initial] = useState(() => stored(note?.content ?? ''))
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
-      NoteImage,
-      NoteHighlight,
-      InlineMath,
-      BlockMath,
-      TableKit.configure({ table: { resizable: false } }),
-      Markdown,
+      ...noteContent(),
       AiEditMarks,
       Placeholder.configure({
         placeholder: 'Start writing…',
@@ -336,7 +304,6 @@ export default function NoteEditor({
       flush,
       label: () => noteLabel({ title: latest.current.shownTitle, text: editor?.getText({ blockSeparator: '\n' }) ?? '' }),
       isBlank: () => id.current === null && !('content' in pending.current) && !!editor?.isEmpty,
-      focus: () => editor?.commands.focus('end'),
     }),
     [appendAtEnd, flush, editor],
   )
@@ -724,7 +691,7 @@ export default function NoteEditor({
           onClose={() => setAiEdit(null)}
         />
       )}
-      {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} onEdit={openAiEdit} onAsk={onAsk} />}
+      {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} onEdit={openAiEdit} />}
       {editor && <ImageMenu editor={editor} />}
       <input
         ref={fileInput}
@@ -1016,26 +983,8 @@ function Swatches({ current, onPick }: { current?: string; onPick: (css: string)
   )
 }
 
-const ASKS: { mode: Mode; label: string; icon: ReactNode }[] = [
-  { mode: 'explain', label: 'Explain', icon: <Lightbulb size={14} /> },
-  { mode: 'simplify', label: 'Simplify', icon: <Smile size={14} /> },
-  { mode: 'socratic', label: 'Socratic', icon: <GraduationCap size={14} /> },
-  { mode: 'define', label: 'Define', icon: <BookA size={14} /> },
-  { mode: 'ask', label: 'Ask…', icon: <MessageCircle size={14} /> },
-]
-
-/** Over selected text: the formatting used most, so it's next to what is being formatted (and on the notes page, Socrates). */
-function SelectionMenu({
-  editor,
-  onFormat,
-  onEdit,
-  onAsk,
-}: {
-  editor: Editor
-  onFormat: () => void
-  onEdit: () => void
-  onAsk?: (mode: Mode, text: string) => void
-}) {
+/** Over selected text: the formatting used most, so it's next to what is being formatted. */
+function SelectionMenu({ editor, onFormat, onEdit }: { editor: Editor; onFormat: () => void; onEdit: () => void }) {
   const [color, setColor] = useHighlightColor()
   const s = useEditorState({
     editor,
@@ -1049,13 +998,6 @@ function SelectionMenu({
     }),
   })
   const c = () => editor.chain().focus()
-  const ask = (mode: Mode) => {
-    const { from, to } = editor.state.selection
-    // Formulas go as LaTeX, so Socrates can read them.
-    const text = editor.state.doc.textBetween(from, to, '\n', (n) => (n.attrs.latex ? `$${n.attrs.latex}$` : '')).trim()
-    editor.commands.setTextSelection(to)
-    if (text) onAsk?.(mode, text)
-  }
   return (
     <BubbleMenu
       editor={editor}
@@ -1064,72 +1006,55 @@ function SelectionMenu({
         e.isEditable && !state.selection.empty && !e.isActive('image') && !e.isActive('codeBlock') && !e.isActive('inlineMath') && !e.isActive('blockMath')
       }
       options={{ placement: 'top', offset: 8 }}
-      className="z-30 rounded-lg border border-line bg-surface p-1 shadow-xl"
+      className="z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-xl"
     >
-      <div className="flex items-center gap-0.5">
-        <B label="Bold" active={s.bold} on={() => c().toggleBold().run()}>
-          <Bold size={14} />
-        </B>
-        <B label="Italic" active={s.italic} on={() => c().toggleItalic().run()}>
-          <Italic size={14} />
-        </B>
-        <B label="Underline" active={s.underline} on={() => c().toggleUnderline().run()}>
-          <Underline size={14} />
-        </B>
-        <B label="Heading 2" active={s.h2} on={() => c().toggleHeading({ level: 2 }).run()}>
-          <Heading2 size={14} />
-        </B>
-        <B label="Heading 3" active={s.h3} on={() => c().toggleHeading({ level: 3 }).run()}>
-          <Heading3 size={14} />
-        </B>
-        <Sep />
-        <div className="flex items-center gap-1 px-1">
-          <Swatches
-            current={s.highlight ? undefined : color}
-            onPick={(css) => {
-              setColor(css)
-              c().setHighlight({ color: css }).run()
-            }}
-          />
-        </div>
-        {s.highlight && (
-          <B label="Remove highlight" on={() => c().unsetHighlight().run()}>
-            <Eraser size={14} />
-          </B>
-        )}
-        <Sep />
-        <button
-          type="button"
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
-          onClick={onFormat}
-          title="Format the selected part with AI"
-        >
-          <Sparkles size={14} /> Format
-        </button>
-        <button
-          type="button"
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
-          onClick={onEdit}
-          title="Edit the selected part with AI"
-        >
-          <WandSparkles size={14} /> Edit
-        </button>
+      <B label="Bold" active={s.bold} on={() => c().toggleBold().run()}>
+        <Bold size={14} />
+      </B>
+      <B label="Italic" active={s.italic} on={() => c().toggleItalic().run()}>
+        <Italic size={14} />
+      </B>
+      <B label="Underline" active={s.underline} on={() => c().toggleUnderline().run()}>
+        <Underline size={14} />
+      </B>
+      <B label="Heading 2" active={s.h2} on={() => c().toggleHeading({ level: 2 }).run()}>
+        <Heading2 size={14} />
+      </B>
+      <B label="Heading 3" active={s.h3} on={() => c().toggleHeading({ level: 3 }).run()}>
+        <Heading3 size={14} />
+      </B>
+      <Sep />
+      <div className="flex items-center gap-1 px-1">
+        <Swatches
+          current={s.highlight ? undefined : color}
+          onPick={(css) => {
+            setColor(css)
+            c().setHighlight({ color: css }).run()
+          }}
+        />
       </div>
-      {onAsk && (
-        <div className="mt-1 flex items-center gap-0.5 border-t border-line pt-1">
-          <img src="/favicon.svg" alt="" className="mx-1 h-4 w-4" />
-          {ASKS.map((a) => (
-            <button
-              key={a.mode}
-              type="button"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
-              onClick={() => ask(a.mode)}
-            >
-              {a.icon} {a.label}
-            </button>
-          ))}
-        </div>
+      {s.highlight && (
+        <B label="Remove highlight" on={() => c().unsetHighlight().run()}>
+          <Eraser size={14} />
+        </B>
       )}
+      <Sep />
+      <button
+        type="button"
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
+        onClick={onFormat}
+        title="Format the selected part with AI"
+      >
+        <Sparkles size={14} /> Format
+      </button>
+      <button
+        type="button"
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
+        onClick={onEdit}
+        title="Edit the selected part with AI"
+      >
+        <WandSparkles size={14} /> Edit
+      </button>
     </BubbleMenu>
   )
 }

@@ -432,6 +432,23 @@ def _styles() -> dict[str, ParagraphStyle]:
     return s
 
 
+class _Heading(Paragraph):
+    """A heading that also goes in the PDF's outline, so the note's contents can be listed when it's read."""
+
+    outline_label = ""
+    outline_level = 1
+
+    def draw(self):
+        if self.outline_label:
+            # An outline can't skip a level (a ### straight after the title): it nests one deeper at most.
+            depth = min(self.outline_level - 1, getattr(self.canv, "_outline_depth", -1) + 1)
+            self.canv._outline_depth = depth
+            key = f"h{id(self)}"
+            self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(self.outline_label, key, level=depth)
+        super().draw()
+
+
 def _rl_math(latex: str, size: float) -> str:
     """A formula in a line of the PDF: a picture lowered onto the baseline, or the LaTeX as written."""
     pic = math_render.render(latex, size)
@@ -557,7 +574,9 @@ def _rl_blocks(nodes: list[Node], st: dict[str, ParagraphStyle], quote: bool = F
             flow.append(Paragraph(markup or "&nbsp;", st["quote" if quote else "body"]))
         elif t == "heading":
             level = min(max(int((node.get("attrs") or {}).get("level", 1)), 1), 6)
-            flow.append(Paragraph(_rl_inline(_children(node), st[f"h{level}"].fontSize), st[f"h{level}"]))
+            heading = _Heading(_rl_inline(_children(node), st[f"h{level}"].fontSize), st[f"h{level}"])
+            heading.outline_label, heading.outline_level = " ".join(plain_text(node).split())[:200], level
+            flow.append(heading)
         elif t in ("bulletList", "orderedList", "taskList"):
             items = []
             for item in _children(node):

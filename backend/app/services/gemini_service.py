@@ -195,10 +195,12 @@ class AskInput:
     library_books: list[tuple[str, str]] = field(default_factory=list)
     library_pages: list[tuple[str, int, str]] = field(default_factory=list)
     scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
-    # Asked on the notes page: about one of the student's notes rather than a page (its text, when there is any).
+    # Asked while reading one of the student's notes, laid out in pages like a book: `page` is a page of the note,
+    # `note_text` the whole note and `note_page_text` the page they're on.
     about_note: bool = False
     note_title: str = ""
     note_text: str = ""
+    note_page_text: str = ""
     # A job that isn't tutoring (e.g. tidying notes): the whole system prompt, with `question` as the whole request.
     system: str = ""
     # How freely the model words its reply; None for the usual 0.6. Low for jobs that must copy faithfully.
@@ -260,10 +262,11 @@ def visible_prompt(inp: AskInput) -> str:
     if inp.quote:
         parts.append(f'Replying to this part of your earlier answer:\n"""\n{inp.quote.strip()}\n"""')
     if inp.selection:
-        where = " (from my note)" if inp.about_note else f" (page {inp.page})" if inp.page else ""
+        page = f"page {inp.page} of my note" if inp.about_note and inp.page else "my note" if inp.about_note else f"page {inp.page}" if inp.page else ""
+        where = f" (from {page})" if inp.about_note else f" ({page})" if page else ""
         parts.append(f'Selected passage{where}:\n"""\n{inp.selection.strip()}\n"""')
     if inp.snip_png:
-        parts.append(f"[An image snipped from page {inp.page} is attached.]")
+        parts.append(f"[An image snipped from page {inp.page}{' of my note' if inp.about_note else ''} is attached.]")
     question = inp.question.strip()
     if inp.mode == "answers" and PAGE_RANGE.fullmatch(question):
         question = ""  # just which pages: the book context above says so
@@ -275,7 +278,7 @@ def visible_prompt(inp: AskInput) -> str:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
         if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify", "process"):
             if inp.about_note:
-                question = "The note I'm reading."
+                question = f"Page {inp.page} of my note, the page I'm on." if inp.page else "The note I'm reading."
             elif inp.page:
                 question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
@@ -283,9 +286,9 @@ def visible_prompt(inp: AskInput) -> str:
 
 
 NOTE_RULE = (
-    "\nRight now the student is reading one of their own notes on this book, not a page of it. Treat the note as "
-    "the material being studied: where a task speaks of pages, it means the note. Don't give page numbers for "
-    "what comes from the note."
+    "\nRight now the student is reading one of their own notes on this book, laid out in pages like a book, rather "
+    "than the book itself. Treat the note as the material being studied: where a task or the student speaks of "
+    "pages, it means the note's pages, and any page number you give is a page of the note."
 )
 
 
@@ -321,9 +324,11 @@ def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
     """The surrounding book pages as one text block ("" if there is no text)."""
     if inp.mode in LIBRARY_MODES:
         return library_block(inp, per_page_chars)
-    if inp.note_text.strip() and inp.mode != "book":
+    if inp.about_note:
         title = f' "{inp.note_title}"' if inp.note_title else ""
-        return f"[My note{title}, the one I'm reading]\n<<<\n{inp.note_text.strip()[: per_page_chars * 3]}\n>>>"
+        whole = f"[My note{title}, the one I'm reading]\n<<<\n{inp.note_text.strip()[: per_page_chars * 3]}\n>>>" if inp.note_text.strip() else ""
+        here = f"[Page {inp.page} of the note, the page I'm on]\n<<<\n{inp.note_page_text.strip()[:per_page_chars]}\n>>>" if inp.page and inp.note_page_text.strip() else ""
+        return "\n\n".join(x for x in (whole, here) if x)
     if not inp.context_pages:
         return ""
     first, last = inp.context_pages[0][0], inp.context_pages[-1][0]

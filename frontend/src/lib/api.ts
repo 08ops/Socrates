@@ -182,8 +182,27 @@ export interface NoteQuery {
   book_id?: number
   folder_id?: number
   unfiled?: boolean
+  quoting?: boolean // with book_id: also the folder's notes that quote the book
   q?: string
 }
+
+/** A note laid out as pages, to read like a book. */
+export interface NoteRender {
+  id: number
+  title: string
+  book_id: number | null
+  version: string // changes when the note does
+  page_count: number
+  contents: Chapter[] // its headings
+}
+
+export interface SearchResults {
+  results: SearchHit[]
+  searchable_pages: number
+}
+export type SnipBox = { page: number; x0: number; y0: number; x1: number; y1: number }
+export type NewHighlight = Pick<Highlight, 'page' | 'color' | 'rects'> & Partial<Pick<Highlight, 'text' | 'note' | 'kind' | 'image'>>
+export type HighlightPatch = Partial<Pick<Highlight, 'color' | 'note'>>
 
 export interface Summary {
   id: number
@@ -577,8 +596,7 @@ export const api = {
   /** The book for the reader, disguised on the way (read it with fetchFile from lib/transport). */
   bookDataUrl: (id: number) => `/api/books/${id}/data`,
   pageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/books/${id}/pages/${page}/text`),
-  search: (id: number, q: string, signal?: AbortSignal) =>
-    request<{ results: SearchHit[]; searchable_pages: number }>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
+  search: (id: number, q: string, signal?: AbortSignal) => request<SearchResults>(`/api/books/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
 
   chapters: (id: number) => request<Chapter[]>(`/api/books/${id}/chapters`),
   addChapter: (id: number, c: { title: string; start_page: number; end_page: number }) =>
@@ -586,11 +604,10 @@ export const api = {
   deleteChapter: (id: number, chapterId: number) =>
     request<{ ok: boolean }>(`/api/books/${id}/chapters/${chapterId}`, { method: 'DELETE' }),
 
-  snip: (id: number, s: { page: number; x0: number; y0: number; x1: number; y1: number }) =>
-    request<Snip>(`/api/books/${id}/snip`, json('POST', s)),
+  snip: (id: number, s: SnipBox) => request<Snip>(`/api/books/${id}/snip`, json('POST', s)),
 
   highlights: (id: number) => request<Highlight[]>(`/api/books/${id}/highlights`),
-  addHighlight: (id: number, h: Pick<Highlight, 'page' | 'color' | 'rects'> & Partial<Pick<Highlight, 'text' | 'note' | 'kind' | 'image'>>) =>
+  addHighlight: (id: number, h: NewHighlight) =>
     // One over highlights already there joins them: `merged` are the ones it took in (now gone).
     request<Highlight & { merged: number[] }>(`/api/books/${id}/highlights`, json('POST', h)),
   /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
@@ -605,8 +622,7 @@ export const api = {
   saveAllQuestions: (id: number, page: number) => request<PageQuestion[]>(`/api/books/${id}/pages/${page}/questions/save-all`, { method: 'POST' }),
   unsaveQuestion: (id: number, qid: number) => request<{ ok: boolean }>(`/api/books/${id}/questions/${qid}`, { method: 'DELETE' }),
   questionPicture: (id: number, parts: QuestionPart[]) => request<Snip>(`/api/books/${id}/questions/picture`, json('POST', { parts })),
-  updateHighlight: (id: number, hid: number, patch: Partial<Pick<Highlight, 'color' | 'note'>>) =>
-    request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
+  updateHighlight: (id: number, hid: number, patch: HighlightPatch) => request<Highlight>(`/api/books/${id}/highlights/${hid}`, json('PATCH', patch)),
   deleteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/books/${id}/highlights/${hid}`, { method: 'DELETE' }),
 
   makeStudySet: (id: number, chapterId: number) =>
@@ -642,8 +658,10 @@ export const api = {
   activity: (id: number, body: { seconds: number; pages: number[] }) =>
     fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
 
-  chat: (id: number) => request<ChatMessage[]>(`/api/books/${id}/chat`),
-  clearChat: (id: number) => request<{ ok: boolean }>(`/api/books/${id}/chat`, { method: 'DELETE' }),
+  /** A book's conversation with Socrates, or one of its notes' (each note read as pages has its own). */
+  chat: (id: number, noteId?: number | null) => request<ChatMessage[]>(`/api/books/${id}/chat${noteId ? `?note_id=${noteId}` : ''}`),
+  clearChat: (id: number, noteId?: number | null) =>
+    request<{ ok: boolean }>(`/api/books/${id}/chat${noteId ? `?note_id=${noteId}` : ''}`, { method: 'DELETE' }),
   summaries: (id: number) => request<Summary[]>(`/api/books/${id}/summaries`),
 
   notes: (query: NoteQuery = {}, signal?: AbortSignal) => {
@@ -652,6 +670,18 @@ export const api = {
     return request<NoteSummary[]>(`/api/notebooks${params.size ? `?${params}` : ''}`, { signal })
   },
   note: (id: number) => request<Note>(`/api/notebooks/${id}`),
+  /** Lay a note out as pages (`doc`: the note as the editor reads it); the same note gives the same pages. */
+  renderNote: (id: number, doc: unknown) => request<NoteRender>(`/api/notebooks/${id}/render`, json('POST', { doc })),
+  notePdfUrl: (id: number, version: string) => `/api/notebooks/${id}/pdf?v=${version}`,
+  notePageText: (id: number, page: number) => request<{ page: number; text: string }>(`/api/notebooks/${id}/pages/${page}/text`),
+  notePagePictures: (id: number, page: number) => request<number[][]>(`/api/notebooks/${id}/pages/${page}/pictures`),
+  noteSnip: (id: number, s: SnipBox) => request<Snip>(`/api/notebooks/${id}/snip`, json('POST', s)),
+  noteSearch: (id: number, q: string, signal?: AbortSignal) => request<SearchResults>(`/api/notebooks/${id}/search?q=${encodeURIComponent(q)}`, { signal }),
+  noteHighlights: (id: number) => request<Highlight[]>(`/api/notebooks/${id}/highlights`),
+  addNoteHighlight: (id: number, h: NewHighlight) => request<Highlight & { merged: number[] }>(`/api/notebooks/${id}/highlights`, json('POST', h)),
+  updateNoteHighlight: (id: number, hid: number, patch: HighlightPatch) =>
+    request<Highlight>(`/api/notebooks/${id}/highlights/${hid}`, json('PATCH', patch)),
+  deleteNoteHighlight: (id: number, hid: number) => request<{ ok: boolean }>(`/api/notebooks/${id}/highlights/${hid}`, { method: 'DELETE' }),
   formulaState: (bookId: number) => request<FormulaState>(`/api/books/${bookId}/formulas`),
   highlightSummaryState: (bookId: number) => request<HighlightSummaryState>(`/api/books/${bookId}/highlights/summary`),
   draft: (bookId: number, kind: DraftKind) => request<Draft | null>(`/api/books/${bookId}/drafts/${kind}`),

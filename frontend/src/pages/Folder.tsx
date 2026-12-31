@@ -279,7 +279,14 @@ export default function FolderPage({ folderId }: { folderId: number }) {
                 </div>
               )}
               {books.length > 1 && view === 'order' ? (
-                <ReadingOrderList books={books} order={order} current={latest && latest.last_page > 1 ? latest.id : null} busy={arranging} onMove={moveInOrder} />
+                <ReadingOrderList
+                  books={books}
+                  order={order}
+                  current={latest && latest.last_page > 1 ? latest.id : null}
+                  busy={arranging}
+                  onMove={moveInOrder}
+                  notes={new Map([...bookProgress].map(([id, b]) => [id, b.notes]))}
+                />
               ) : (
                 <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                   {books.map((b) => (

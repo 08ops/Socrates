@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import time
-from collections import Counter
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends
@@ -14,9 +13,10 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from ..db import get_session
-from ..models import Book, Card, Notebook, QuizAttempt, ReadingDay, ReviewLog
+from ..models import Book, Card, QuizAttempt, ReadingDay, ReviewLog
 from ..services import plan
 from .books import get_book
+from .notebooks import notes_per_book
 
 router = APIRouter(tags=["progress"])
 
@@ -65,7 +65,7 @@ def book_stats(session: Session, books: list[Book], week: set[str] | None = None
     reading = session.exec(select(ReadingDay).where(ReadingDay.book_id.in_(ids))).all()  # type: ignore[union-attr]
     cards = session.exec(select(Card).where(Card.book_id.in_(ids))).all()  # type: ignore[union-attr]
     attempts = session.exec(select(QuizAttempt).where(QuizAttempt.book_id.in_(ids))).all()  # type: ignore[union-attr]
-    notes = Counter(session.exec(select(Notebook.book_id).where(Notebook.book_id.in_(ids))).all())  # type: ignore[union-attr]
+    notes = notes_per_book(session)
     out = {}
     for b in books:
         rows = [r for r in reading if r.book_id == b.id]

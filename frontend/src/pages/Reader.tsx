@@ -16,6 +16,7 @@ import {
   Scissors,
   Settings as SettingsIcon,
   Smile,
+  SquarePen,
   Sun,
   SunMoon,
   Trash2,
@@ -30,6 +31,7 @@ import AnswerPreview, { type AnswerForNotes } from '../components/AnswerPreview'
 import ChapterList from '../components/ChapterList'
 import FigureMarks, { type FigureHit } from '../components/FigureMarks'
 import HighlightList from '../components/HighlightList'
+import NotesButton from '../components/NotesButton'
 import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import QuestionMarks, { QuestionPopover, type QuestionHit } from '../components/QuestionMarks'
@@ -48,6 +50,7 @@ import {
   type Highlight,
   type HighlightColor,
   type Mode,
+  type NoteRender,
   type PageFigure,
   type PageQuestion,
   type SavedQuestion,
@@ -58,8 +61,9 @@ import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { plural } from '../lib/library'
 import { overlap, pageMarks, type MarkedQuestion } from '../lib/questions'
 import { escapeHtml } from '../lib/markdown'
+import { bookPages, notePages } from '../lib/pages'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
-import { openBookNotes, openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
+import { openFolder, openLibrary, openNotes, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
 import { useUpdates } from '../lib/updates'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
@@ -81,15 +85,21 @@ interface SnipState {
 /**
  * The reader. `options` come from the address (see lib/route): open at a page, search for words, or ask a
  * question straight away. They are used once, when the reader opens.
+ *
+ * With `note`, it reads one of the book's notes laid out as pages, the same way, less what makes notes (the notes
+ * panel, quotes, summaries, processes), what belongs to the book itself (marked questions and pictures, reading
+ * time) and putting things in study.
  */
 export default function Reader({
   bookId,
+  note,
   options,
   dark,
   onToggleTheme,
   onOpenSettings,
 }: {
   bookId: number
+  note?: NoteRender
   options: BookOptions
   dark: boolean
   onToggleTheme: () => void
@@ -133,12 +143,16 @@ export default function Reader({
   const [qHit, setQHit] = useState<QuestionHit | null>(null)
   const [qFound, setQFound] = useState<PageQuestion[]>([]) // the questions on the page of the one open
   const saveTimer = useRef<number | undefined>(undefined)
+  // What's read: the book, or the note, as pages.
+  const source = useMemo(() => (note ? notePages(note) : bookPages(bookId)), [note, bookId])
 
   useEffect(() => {
     api
       .book(bookId)
       .then((b) => {
-        const first = Math.max(1, Math.min(b.page_count, options.page ?? b.last_page))
+        const first = note
+          ? Math.max(1, Math.min(note.page_count, options.page ?? reading.notePage(note.id)))
+          : Math.max(1, Math.min(b.page_count, options.page ?? b.last_page))
         setBook(b)
         setStartPage(first)
         setPage(first)
@@ -147,23 +161,27 @@ export default function Reader({
       })
       .catch((e: Error) => toast(e.message, 'error'))
     // The address's one-time options are in state now; drop them so a reload doesn't repeat them.
-    if (options.page || options.q || options.ask) settleBookRoute(bookId)
-    api.chapters(bookId).then(setChapters)
-    api.highlights(bookId).then(setHighlights)
-    api
-      .savedQuestions(bookId)
-      .then(setSavedQs)
-      .catch(() => undefined)
+    if (options.page || options.q || options.ask) settleBookRoute(bookId, note?.id)
+    if (note) setChapters(note.contents)
+    else api.chapters(bookId).then(setChapters)
+    source.highlights().then(setHighlights)
+    if (!note)
+      api
+        .savedQuestions(bookId)
+        .then(setSavedQs)
+        .catch(() => undefined)
     // Only when the reader opens: `options` belong to the address it was opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookId, toast])
+  }, [bookId, source, toast])
 
   useEffect(() => {
-    if (book) document.title = `${book.title} · Socrates`
+    if (book) document.title = `${note?.title ?? book.title} · Socrates`
     return () => {
       document.title = 'Socrates'
     }
-  }, [book])
+  }, [book, note])
+  const pageCount = note?.page_count ?? book?.page_count ?? 1
+  const hasText = note ? true : !!book?.has_text
 
   useEffect(() => reading.setZoom(zoom), [zoom])
   useEffect(() => reading.setOutline(showOutline), [showOutline])
@@ -179,9 +197,9 @@ export default function Reader({
       setPage(p)
       setPageInput(String(p))
       window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(() => api.updateBook(bookId, { last_page: p }), 800)
+      saveTimer.current = window.setTimeout(() => (note ? reading.setNotePage(note.id, p) : api.updateBook(bookId, { last_page: p })), 800)
     },
-    [bookId],
+    [bookId, note],
   )
 
   const jump = useCallback((p: number) => viewer.current?.scrollToPage(p, false), [])
@@ -203,18 +221,18 @@ export default function Reader({
       const token = ++readToken.current // any stop or new reading changes this
       const readPage = async (p: number, silent: number): Promise<void> => {
         try {
-          const { text } = await api.pageText(bookId, p)
+          const { text } = await source.pageText(p)
           if (token !== readToken.current) return // stopped while loading
           const clean = pdfTextToSpeech(text)
           if (clean.length < 20) {
-            if (p < book.page_count && silent < MAX_SILENT_PAGES) return readPage(p + 1, silent + 1)
+            if (p < pageCount && silent < MAX_SILENT_PAGES) return readPage(p + 1, silent + 1)
             stopSpeaking()
-            toast(book.has_text ? 'Nothing more to read here.' : 'This book is scanned, so there is no text to read aloud.')
+            toast(hasText ? 'Nothing more to read here.' : 'This book is scanned, so there is no text to read aloud.')
             return
           }
           jump(p)
           speak(`book-${p}`, clean, () => {
-            if (p < book.page_count && token === readToken.current) readPage(p + 1, 0)
+            if (p < pageCount && token === readToken.current) readPage(p + 1, 0)
           })
         } catch (e) {
           toast((e as Error).message, 'error')
@@ -222,7 +240,7 @@ export default function Reader({
       }
       readPage(start, 0)
     },
-    [book, bookId, jump, toast],
+    [book, source, pageCount, hasText, jump, toast],
   )
   const toggleReadAloud = () => {
     if (readingBook) {
@@ -249,6 +267,7 @@ export default function Reader({
     return () => window.clearTimeout(t)
   }, [page])
   useEffect(() => {
+    if (note) return
     let lastActive = Date.now()
     let lastBeat = Date.now()
     const bump = () => {
@@ -273,13 +292,10 @@ export default function Reader({
       window.removeEventListener('pagehide', report)
       events.forEach((ev) => window.removeEventListener(ev, bump, { capture: true }))
     }
-  }, [bookId])
+  }, [bookId, note])
 
-  // New notes belong to this book, or to its folder as a whole (Settings > Reading).
-  const notePlace = useMemo(
-    () => (folder && reading.notesTarget() === 'folder' ? { book_id: null, folder_id: folder.id } : { book_id: bookId, folder_id: null }),
-    [folder, bookId],
-  )
+  // New notes belong to this book.
+  const notePlace = useMemo(() => ({ book_id: bookId, folder_id: null }), [bookId])
   /** Add to the note being written, and say which note it went to ("Quote added to “Chapter 2”"). */
   const addToNotes = useCallback(
     (html: string, message = 'Added to notes') => {
@@ -333,7 +349,7 @@ export default function Reader({
     try {
       for (const part of sel.parts) {
         // One over highlights already there comes back joined with them; those are gone.
-        const { merged, ...h } = await api.addHighlight(bookId, { page: part.page, text: part.text, color: c, rects: part.rects })
+        const { merged, ...h } = await source.addHighlight({ page: part.page, text: part.text, color: c, rects: part.rects })
         setHighlights((hs) => [...hs.filter((x) => x.id !== h.id && !merged.includes(x.id)), h].sort((a, b) => a.page - b.page || a.id - b.id))
       }
     } catch (e) {
@@ -342,12 +358,12 @@ export default function Reader({
   }
   const updateHighlight = async (h: Highlight, patch: { color?: HighlightColor; note?: string }) => {
     if (patch.color) reading.setHighlightColor(patch.color)
-    const next = await api.updateHighlight(bookId, h.id, patch)
+    const next = await source.updateHighlight(h.id, patch)
     setHighlights((hs) => hs.map((x) => (x.id === h.id ? next : x)))
     setHlHit((hit) => (hit && hit.highlight.id === h.id ? { ...hit, highlight: next } : hit))
   }
   const deleteHighlight = async (h: Highlight) => {
-    await api.deleteHighlight(bookId, h.id)
+    await source.deleteHighlight(h.id)
     setHighlights((hs) => hs.filter((x) => x.id !== h.id))
     setHlHit(null)
   }
@@ -449,8 +465,8 @@ export default function Reader({
     }
   }
 
-  const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip; question?: string }) => {
-    setRequest({ key: Date.now(), mode, page: p, ...extra, autoSend: mode !== 'ask' })
+  const ask = (mode: Mode, p: number, extra: { selection?: string; snip?: Snip; question?: string }, autoSend = mode !== 'ask') => {
+    setRequest({ key: Date.now(), mode, page: p, ...extra, autoSend })
     setTab('socrates')
     setShowPanel(true)
   }
@@ -485,7 +501,7 @@ export default function Reader({
   const onSnip = async (region: SnipRegion, figure?: SnipState['figure']) => {
     setSnipState({ region, figure })
     try {
-      const snip = await api.snip(bookId, region)
+      const snip = await source.snip(region)
       setSnipState((s) => (s?.region === region ? { region, snip, figure } : s))
     } catch (e) {
       setSnipState((s) => (s?.region === region ? { region, figure, error: (e as Error).message } : s))
@@ -501,7 +517,7 @@ export default function Reader({
     const { page, x0, y0, x1, y1 } = state.region
     reading.setHighlightColor(color)
     try {
-      const h = await api.addHighlight(bookId, { page, color, rects: [[x0, y0, x1, y1]], kind: 'area', image: state.snip.url })
+      const h = await source.addHighlight({ page, color, rects: [[x0, y0, x1, y1]], kind: 'area', image: state.snip.url })
       setHighlights((hs) => [...hs, h].sort((a, b) => a.page - b.page || a.id - b.id))
       endSnip()
     } catch (e) {
@@ -514,14 +530,14 @@ export default function Reader({
     async (page: number, x: number, y: number) => {
       let boxes = pictureBoxes.current.get(page)
       if (!boxes) {
-        boxes = api.pagePictures(bookId, page).catch(() => [])
+        boxes = source.pagePictures(page).catch(() => [])
         pictureBoxes.current.set(page, boxes)
       }
       const pad = 0.004
       const around = (await boxes).filter(([x0, y0, x1, y1]) => x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad)
       return around.sort((a, b) => (a[2] - a[0]) * (a[3] - a[1]) - (b[2] - b[0]) * (b[3] - b[1]))[0] ?? null
     },
-    [bookId],
+    [source],
   )
   const onSnipAction = (action: Mode | 'notes') => {
     const snip = snipState?.snip
@@ -603,7 +619,7 @@ export default function Reader({
         e.preventDefault()
         setSnipState(null)
         setSnipMode((m) => !m)
-      } else if (e.key === 'n' || e.key === 'N') {
+      } else if ((e.key === 'n' || e.key === 'N') && !note) {
         setShowPanel(true)
         setTab((t) => (t === 'notes' ? 'socrates' : 'notes'))
       } else if (e.key === '+' || e.key === '=') {
@@ -623,7 +639,7 @@ export default function Reader({
   // Dragging a highlight or a snip opens the notes, so there is somewhere to drop it.
   useEffect(() => {
     const onDragStart = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes(NOTE_DRAG)) return
+      if (note || !e.dataTransfer?.types.includes(NOTE_DRAG)) return
       window.setTimeout(() => {
         setShowPanel(true)
         setTab('notes')
@@ -631,7 +647,7 @@ export default function Reader({
     }
     window.addEventListener('dragstart', onDragStart)
     return () => window.removeEventListener('dragstart', onDragStart)
-  }, [])
+  }, [note])
 
   // ---- panel resize
   const startResize = (e: React.PointerEvent) => {
@@ -672,17 +688,27 @@ export default function Reader({
         <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
           <PanelLeft size={17} />
         </button>
-        <h1 className="mx-2 min-w-0 flex-1 truncate font-serif text-[1.05rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
-          {book.title}
-          {currentChapter && <span className="text-[0.95rem] text-muted italic"> · {currentChapter.title}</span>}
-          {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
-        </h1>
+        {note ? (
+          <h1 className="mx-2 flex min-w-0 flex-1 items-baseline font-serif text-[1.05rem]" title={`${note.title} · ${book.title}`}>
+            {/* The title opens the book's other notes. */}
+            <NotesButton bookId={bookId} count={0} current={note.id} title="The book's notes" className="min-w-0 truncate rounded text-left hover:underline">
+              {note.title}
+            </NotesButton>
+            {currentChapter && <span className="min-w-0 truncate text-[0.95rem] text-muted italic">&nbsp;· {currentChapter.title}</span>}
+          </h1>
+        ) : (
+          <h1 className="mx-2 min-w-0 flex-1 truncate font-serif text-[1.05rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
+            {book.title}
+            {currentChapter && <span className="text-[0.95rem] text-muted italic"> · {currentChapter.title}</span>}
+            {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
+          </h1>
+        )}
 
         <form
           className="flex items-center gap-1 text-sm"
           onSubmit={(e) => {
             e.preventDefault()
-            const n = Math.max(1, Math.min(book.page_count, parseInt(pageInput) || page))
+            const n = Math.max(1, Math.min(pageCount, parseInt(pageInput) || page))
             jump(n)
             setPageInput(String(n))
             // Hand the keyboard back to the reader so shortcuts like S work right away.
@@ -696,7 +722,7 @@ export default function Reader({
             onBlur={() => setPageInput(String(page))}
             aria-label="Page number"
           />
-          <span className="text-muted tabular-nums">of {book.page_count}</span>
+          <span className="text-muted tabular-nums">of {pageCount}</span>
         </form>
         <Sep />
 
@@ -727,9 +753,18 @@ export default function Reader({
           <button
             className={`btn-icon ${readingBook ? 'active' : ''}`}
             onClick={toggleReadAloud}
-            title={readingBook ? 'Stop reading aloud' : 'Read the book aloud from this page'}
+            title={readingBook ? 'Stop reading aloud' : `Read the ${note ? 'note' : 'book'} aloud from this page`}
           >
             <Headphones size={16} />
+          </button>
+        )}
+        {note && (
+          <button
+            className="btn-icon"
+            onClick={() => openNotes(note.book_id ? { kind: 'book', id: note.book_id } : folder ? { kind: 'folder', id: folder.id } : { kind: 'all' }, note.id)}
+            title="Edit the note"
+          >
+            <SquarePen size={16} />
           </button>
         )}
         <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
@@ -752,11 +787,11 @@ export default function Reader({
           <SettingsIcon size={16} />
           {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-surface" />}
         </button>
-        <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title="Socrates, notes and study">
+        <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title={note ? 'Socrates' : 'Socrates, notes and study'}>
           <PanelRight size={17} />
         </button>
         <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5" aria-hidden>
-          <div className="h-full bg-ribbon/70 transition-[width] duration-300" style={{ width: `${(100 * page) / Math.max(1, book.page_count)}%` }} />
+          <div className="h-full bg-ribbon/70 transition-[width] duration-300" style={{ width: `${(100 * page) / Math.max(1, pageCount)}%` }} />
         </div>
       </header>
 
@@ -776,33 +811,48 @@ export default function Reader({
             </div>
             <div className="min-h-0 flex-1">
               {sideTab === 'contents' ? (
-                <ChapterList
-                  book={book}
-                  chapters={chapters}
-                  page={page}
-                  onJump={jump}
-                  onSummarize={summarizeChapter}
-                  onAddRange={async (r) => {
-                    const c = await api.addChapter(bookId, r)
-                    setChapters((cs) => [...cs, c])
-                    summarizeChapter(c)
-                  }}
-                  onDeleteRange={async (c) => {
-                    await api.deleteChapter(bookId, c.id)
-                    setChapters((cs) => cs.filter((x) => x.id !== c.id))
-                  }}
-                />
+                note ? (
+                  <ChapterList book={book} chapters={chapters} page={page} heading="Headings" onJump={jump} />
+                ) : (
+                  <ChapterList
+                    book={book}
+                    chapters={chapters}
+                    page={page}
+                    onJump={jump}
+                    onSummarize={summarizeChapter}
+                    onAddRange={async (r) => {
+                      const c = await api.addChapter(bookId, r)
+                      setChapters((cs) => [...cs, c])
+                      summarizeChapter(c)
+                    }}
+                    onDeleteRange={async (c) => {
+                      await api.deleteChapter(bookId, c.id)
+                      setChapters((cs) => cs.filter((x) => x.id !== c.id))
+                    }}
+                  />
+                )
               ) : sideTab === 'highlights' ? (
                 <HighlightList
                   highlights={highlights}
-                  bookTitle={book.title}
+                  bookTitle={note?.title ?? book.title}
                   chapters={chapters}
                   onJump={(h) => viewer.current?.showHighlight(h)}
-                  onAddToNotes={(hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)}
-                  onSummary={openHighlightNotes}
+                  onAddToNotes={
+                    note ? undefined : (hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)
+                  }
+                  onSummary={note ? undefined : openHighlightNotes}
                 />
               ) : (
-                <SearchPanel bookId={bookId} folder={folder} initialQuery={options.q} onJump={jump} onAsk={(scope, q) => ask(scope, page, { question: q })} />
+                <SearchPanel
+                  bookId={bookId}
+                  pages={source}
+                  isNote={!!note}
+                  folder={folder}
+                  initialQuery={options.q}
+                  onJump={jump}
+                  // In a note, asking about the words searched for asks about the note.
+                  onAsk={(scope, q) => (note && scope === 'book' ? ask('ask', page, { question: q }, true) : ask(scope, page, { question: q }))}
+                />
               )}
             </div>
           </aside>
@@ -816,7 +866,7 @@ export default function Reader({
           )}
           <PdfViewer
             ref={viewer}
-            url={api.bookDataUrl(bookId)}
+            url={source.url}
             initialPage={startPage}
             zoom={zoom}
             snipMode={snipMode}
@@ -827,7 +877,7 @@ export default function Reader({
             highlights={highlights}
             onHighlightClick={onHighlightHit}
             pageOverlay={
-              (marksOn && book.has_text) || figuresOn
+              !note && ((marksOn && book.has_text) || figuresOn)
                 ? (n) => (
                     <>
                       {marksOn && book.has_text && (
@@ -860,11 +910,11 @@ export default function Reader({
                 <BarButton icon={<Smile size={14} />} label="Simplify" onClick={() => onSelectionAction('simplify')} />
                 <BarButton icon={<GraduationCap size={14} />} label="Socratic" onClick={() => onSelectionAction('socratic')} />
                 <BarButton icon={<BookA size={14} />} label="Define" onClick={() => onSelectionAction('define')} />
-                <BarButton icon={<Workflow size={14} />} label="Process" onClick={() => onSelectionAction('process')} />
+                {!note && <BarButton icon={<Workflow size={14} />} label="Process" onClick={() => onSelectionAction('process')} />}
                 <BarButton icon={<MessageCircle size={14} />} label="Ask…" onClick={() => onSelectionAction('ask')} />
-                <span className="mx-0.5 h-5 w-px bg-white/20" />
-                <BarButton icon={<BookmarkPlus size={15} />} title="Add to study as a question" onClick={() => onSelectionAction('study')} />
-                <BarButton icon={<Quote size={15} />} title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />
+                {(!note || speechSupported) && <span className="mx-0.5 h-5 w-px bg-white/20" />}
+                {!note && <BarButton icon={<BookmarkPlus size={15} />} title="Add to study as a question" onClick={() => onSelectionAction('study')} />}
+                {!note && <BarButton icon={<Quote size={15} />} title="Add as a quote to your notes" onClick={() => onSelectionAction('quote')} />}
                 {speechSupported && <BarButton icon={<Volume2 size={15} />} title="Read aloud" onClick={() => onSelectionAction('listen')} />}
               </FloatingBar>
             )}
@@ -872,6 +922,7 @@ export default function Reader({
               <SnipPopover
                 state={snipState}
                 bookTitle={book.title}
+                forNotes={!note}
                 onAction={onSnipAction}
                 onAll={noteAllFigures}
                 onHighlight={highlightSnip}
@@ -903,10 +954,14 @@ export default function Reader({
                   else ask('explain', h.page, { selection: h.text })
                   setHlHit(null)
                 }}
-                onNotes={() => {
-                  addToNotes(highlightsToHtml([hlHit.highlight], book.title), 'Highlight added to notes')
-                  setHlHit(null)
-                }}
+                onNotes={
+                  note
+                    ? undefined
+                    : () => {
+                        addToNotes(highlightsToHtml([hlHit.highlight], book.title), 'Highlight added to notes')
+                        setHlHit(null)
+                      }
+                }
                 onDelete={() => deleteHighlight(hlHit.highlight)}
                 onClose={() => setHlHit(null)}
               />
@@ -922,37 +977,42 @@ export default function Reader({
             title="Drag to resize"
           />
           <div className="flex shrink-0 border-b border-line px-2">
-            <TabButton active={tab === 'socrates'} onClick={() => setTab('socrates')} label="Socrates" />
-            <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />
+            <TabButton active={tab === 'socrates' || !!note} onClick={() => setTab('socrates')} label="Socrates" />
+            {!note && <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />}
           </div>
-          <div className={`min-h-0 flex-1 ${tab === 'socrates' ? 'block' : 'hidden'}`}>
-            <SocratesPanel
-              book={book}
-              folder={folder}
-              page={page}
-              request={request}
-              onJump={jump}
-              onAddToNotes={(answer) => setAnswerPreview({ answer, noteId: notes.current?.currentNoteId() ?? null })}
-              onSummarize={summarizeHere}
-              onStudy={study}
-              onFormulaSheet={() => setFormulaSheet(true)}
-              onHighlightSummary={openHighlightNotes}
-              onProcesses={openProcesses}
-              onNote={(id) => openBookNotes(bookId, id)}
-            />
+          <div className={`min-h-0 flex-1 ${tab === 'socrates' || note ? 'block' : 'hidden'}`}>
+            {note ? (
+              <SocratesPanel book={book} folder={folder} note={note} page={page} request={request} onJump={jump} onStudy={study} />
+            ) : (
+              <SocratesPanel
+                book={book}
+                folder={folder}
+                page={page}
+                request={request}
+                onJump={jump}
+                onAddToNotes={(answer) => setAnswerPreview({ answer, noteId: notes.current?.currentNoteId() ?? null })}
+                onSummarize={summarizeHere}
+                onStudy={study}
+                onFormulaSheet={() => setFormulaSheet(true)}
+                onHighlightSummary={openHighlightNotes}
+                onProcesses={openProcesses}
+              />
+            )}
           </div>
-          <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
-            <NotesPanel
-              ref={notes}
-              book={book}
-              folder={folder}
-              place={notePlace}
-              suggestedTitle={noteTitle}
-              onFormulaSheet={() => setFormulaSheet(true)}
-              onHighlightSummary={openHighlightNotes}
-              onProcesses={openProcesses}
-            />
-          </div>
+          {!note && (
+            <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>
+              <NotesPanel
+                ref={notes}
+                book={book}
+                folder={folder}
+                place={notePlace}
+                suggestedTitle={noteTitle}
+                onFormulaSheet={() => setFormulaSheet(true)}
+                onHighlightSummary={openHighlightNotes}
+                onProcesses={openProcesses}
+              />
+            </div>
+          )}
         </aside>
       </div>
 
@@ -1074,7 +1134,7 @@ function HighlightPopover({
   onColor: (c: HighlightColor) => void
   onNote: (note: string) => void
   onExplain: () => void
-  onNotes: () => void
+  onNotes?: () => void
   onDelete: () => void
   onClose: () => void
 }) {
@@ -1125,9 +1185,11 @@ function HighlightPopover({
         <button className="btn flex-1 justify-center py-1 text-xs" onClick={onExplain}>
           <Lightbulb size={13} /> Explain
         </button>
-        <button className="btn flex-1 justify-center py-1 text-xs" onClick={onNotes}>
-          <NotebookPen size={13} /> To notes
-        </button>
+        {onNotes && (
+          <button className="btn flex-1 justify-center py-1 text-xs" onClick={onNotes}>
+            <NotebookPen size={13} /> To notes
+          </button>
+        )}
         <button className="btn-icon h-7 w-7" onClick={onDelete} title="Remove highlight">
           <Trash2 size={13} />
         </button>
@@ -1174,6 +1236,7 @@ function figureHtml(snip: Snip, fig: PageFigure, bookTitle: string) {
 function SnipPopover({
   state,
   bookTitle,
+  forNotes,
   onAction,
   onAll,
   onHighlight,
@@ -1182,6 +1245,7 @@ function SnipPopover({
 }: {
   state: SnipState
   bookTitle: string
+  forNotes: boolean // it can go into notes (not when reading a note)
   onAction: (a: Mode | 'notes') => void
   onAll: () => Promise<void>
   onHighlight: (c: HighlightColor) => void
@@ -1224,13 +1288,14 @@ function SnipPopover({
             <img
               src={state.snip.url}
               alt=""
-              draggable
+              draggable={forNotes}
               onDragStart={(e) => {
+                if (!forNotes) return
                 const alt = `${bookTitle}, p. ${state.region.page}`
                 dragToNotes(e, `<img src="${state.snip!.url}" alt="${escapeHtml(alt)}">`, alt)
               }}
               onDragEnd={(e) => e.dataTransfer.dropEffect !== 'none' && onDropped()}
-              className="mb-2.5 max-h-40 w-full cursor-grab rounded border border-line bg-white object-contain active:cursor-grabbing"
+              className={`mb-2.5 max-h-40 w-full rounded border border-line bg-white object-contain ${forNotes ? 'cursor-grab active:cursor-grabbing' : ''}`}
             />
             {fig?.figure.caption && <p className="-mt-1 mb-2.5 line-clamp-2 font-serif text-xs text-muted italic">{fig.figure.caption}</p>}
             <div className="mb-2.5 flex items-center gap-1.5">
@@ -1255,10 +1320,12 @@ function SnipPopover({
               <button className="btn justify-center" onClick={() => onAction('ask')}>
                 <MessageCircle size={14} /> Ask…
               </button>
-              <button className="btn-primary col-span-2 justify-center" onClick={() => onAction('notes')}>
-                <NotebookPen size={14} /> Add to notes
-              </button>
-              {fig && fig.all.length > 1 && (
+              {forNotes && (
+                <button className="btn-primary col-span-2 justify-center" onClick={() => onAction('notes')}>
+                  <NotebookPen size={14} /> Add to notes
+                </button>
+              )}
+              {forNotes && fig && fig.all.length > 1 && (
                 <button
                   className="btn col-span-2 justify-center"
                   disabled={all}

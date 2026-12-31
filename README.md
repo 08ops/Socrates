@@ -58,11 +58,10 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
     goes through it a section at a time and you watch the text change in place; sections the request doesn't
     touch are left alone, and changed ones are marked in the margin. Then **Keep** or **Undo** (Ctrl+Z also
     takes the whole edit back).
-  - **A book's notes, read like the book.** In the library, a book with notes has a tab on the side of its
-    cover. It opens that book's notes side by side, like pages: scroll sideways (or use the arrows, the dots,
-    ← and →) to go from one to the next, and write in any of them. Socrates is beside them and answers about the
-    note you're on; select text for Explain, Simplify, Socratic, Define or Ask. Summaries, formula sheets, notes
-    from highlights and processes are made from the book, so they're in the reader, not here.
+  - **A book's notes, read like the book.** Every note is kept with its book, and the book's line of details
+    counts them ("244 pages · 50% · 3 notes"). Click it to open the note (or choose one, when there are
+    several): it opens in the reader as pages, with page numbers, its headings as contents, search, highlights,
+    reading aloud and Socrates answering about the page you're on. What writes notes stays with the book.
 - **Study.** Socrates makes flashcards, quizzes, a glossary and practice for each chapter, shaped by what the
   chapter's pages are: problems for maths, coding tasks for code, cases for medicine and law, translation for
   languages, essay questions for the humanities, and a mix where a chapter mixes them. It allows for lecture

@@ -19,10 +19,10 @@ export function commandsFor(
   canSummarize = false,
   inNotes = false,
 ): Command[] {
-  // On the notes page questions are about the note showing, and what makes notes is left out.
+  // Reading a note as pages: questions are about the note, and what makes notes is left out.
   if (inNotes)
     return [
-      { name: 'explain', mode: 'explain', does: 'Explain this note or selection' },
+      { name: 'explain', mode: 'explain', does: 'Explain this page or selection' },
       { name: 'simplify', mode: 'simplify', does: 'Explain it simply' },
       { name: 'define', mode: 'define', does: 'Define a term', arg: { label: 'term', required: true } },
       { name: 'quiz', mode: 'quiz', does: 'Quiz me on this note', session: 'quiz' },

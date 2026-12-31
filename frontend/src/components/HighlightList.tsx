@@ -18,7 +18,7 @@ export default function HighlightList({
   chapters?: Chapter[]
   bookTitle: string
   onJump: (h: Highlight) => void
-  onAddToNotes: (hs: Highlight[]) => void
+  onAddToNotes?: (hs: Highlight[]) => void
   /** Write the book's highlights up as study notes in a note. */
   onSummary?: () => void
 }) {
@@ -75,9 +75,13 @@ export default function HighlightList({
               <span className="text-[0.6875rem] tabular-nums">{highlights.filter((h) => h.color === c.id).length}</span>
             </button>
           ))}
-          <button className="btn-icon ml-auto h-7 w-7" onClick={() => onAddToNotes(shown)} title="Copy these into your notes" disabled={!shown.length}>
-            <NotebookPen size={14} />
-          </button>
+          {onAddToNotes ? (
+            <button className="btn-icon ml-auto h-7 w-7" onClick={() => onAddToNotes(shown)} title="Copy these into your notes" disabled={!shown.length}>
+              <NotebookPen size={14} />
+            </button>
+          ) : (
+            <span className="ml-auto" />
+          )}
           {onSummary && (
             <button className="btn-icon h-7 w-7" onClick={onSummary} title="Write notes from your highlights">
               <ScrollText size={14} />
@@ -97,7 +101,7 @@ export default function HighlightList({
             )}
             <ul className="space-y-1">
               {g.items.map((h) => (
-                <li key={h.id} draggable onDragStart={(e) => dragToNotes(e, highlightsToHtml([h], bookTitle), h.text)}>
+                <li key={h.id} draggable={!!onAddToNotes} onDragStart={(e) => onAddToNotes && dragToNotes(e, highlightsToHtml([h], bookTitle), h.text)}>
                   <button onClick={() => onJump(h)} className="flex w-full cursor-grab gap-2 rounded-md p-2 text-left hover:bg-sunken active:cursor-grabbing">
                     <span className="w-1 shrink-0 self-stretch rounded-full" style={{ background: colorCss(h.color) }} />
                     <span className="min-w-0 flex-1">

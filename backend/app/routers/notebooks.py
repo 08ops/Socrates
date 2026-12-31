@@ -4,16 +4,17 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
 from ..config import IMAGES_DIR
 from ..db import get_session
-from ..models import Book, Folder, Notebook, now
+from ..models import Book, ChatMessage, Folder, Notebook, NoteHighlight, now
 from ..services import exporter, note_edit, note_format, transport
 from ..services.gemini_service import GeminiError
 
@@ -87,6 +88,37 @@ def note_markdown(content: str) -> str:
         return f"[picture: {alt}]" if alt else "[picture]"
 
     return re.sub(r"<img\b[^>]*>", "[picture]", re.sub(r"!\[([^\]]*)\]\([^)]*\)", picture, content))
+
+
+# --------------------------------------------------------------------------- notes kept by book
+# A title credited the way the reader credits a passage or a picture: "*Title, p. 12*", "(Title, pp. 3, 4)",
+# "![Title, p. 5|320](…)", "Caption · Title, p. 7".
+_CREDIT_BEFORE = r"(?:^|(?<=[*_\[(>\"|])|(?<=· ))"
+
+
+def quoted_books(content: str, books: list[tuple[int, str]]) -> list[int]:
+    """Which of these books (id, title) a note quotes."""
+    text = re.sub(r"\\(.)", r"\1", content or "")  # Markdown's escapes ("C\_lang")
+    return [book_id for book_id, title in books if title and re.search(_CREDIT_BEFORE + re.escape(title) + r", pp?\. ?\d", text, re.M)]
+
+
+def _folder_books(session: Session) -> dict[int, list[tuple[int, str]]]:
+    out: dict[int, list[tuple[int, str]]] = defaultdict(list)
+    for b in session.exec(select(Book).where(Book.folder_id != None)).all():  # noqa: E711
+        out[b.folder_id].append((b.id, b.title))
+    return out
+
+
+def notes_per_book(session: Session) -> Counter:
+    """How many notes each book has: its own, and its folder's notes that quote it."""
+    counts: Counter = Counter()
+    folders = _folder_books(session)
+    for nb in session.exec(select(Notebook).where((Notebook.book_id != None) | (Notebook.folder_id != None))).all():  # noqa: E711
+        if nb.book_id is not None:
+            counts[nb.book_id] += 1
+        else:
+            counts.update(quoted_books(nb.content, folders.get(nb.folder_id, [])))
+    return counts
 
 
 def _snippet(text: str, q: str) -> str:
@@ -164,16 +196,22 @@ def list_notes(
     book_id: int | None = None,
     folder_id: int | None = None,
     unfiled: bool = False,
+    quoting: bool = False,
     q: str = Query("", max_length=200),
     session: Session = Depends(get_session),
 ) -> list[dict]:
-    """Notes, most recently edited first. A folder's notes include those of its books. `q` searches titles and text."""
+    """Notes, most recently edited first. A folder's notes include those of its books. `q` searches titles and text.
+
+    With `quoting`, a book's notes include its folder's notes that quote it (book_id null in those)."""
     places = _Places(session)
     q = q.strip()
+    book = places.books.get(book_id) if quoting and book_id is not None else None
     out = []
     for nb in session.exec(select(Notebook).order_by(Notebook.updated_at.desc())).all():  # type: ignore[attr-defined]
         if book_id is not None and nb.book_id != book_id:
-            continue
+            shared = book and book.folder_id is not None and nb.book_id is None and nb.folder_id == book.folder_id
+            if not (shared and quoted_books(nb.content, [(book.id, book.title)])):
+                continue
         if folder_id is not None and places.folder_of(nb) != folder_id:
             continue
         if unfiled and (nb.book_id is not None or nb.folder_id is not None):
@@ -279,8 +317,14 @@ def edit_note(body: EditIn) -> StreamingResponse:
 
 @router.delete("/notebooks/{notebook_id}")
 def delete_note(notebook_id: int, session: Session = Depends(get_session)) -> dict:
+    from .note_pages import drop_renders
+
     session.delete(_get(session, notebook_id))
+    # What went with reading it: its highlights, its conversation with Socrates, its pages.
+    session.exec(delete(NoteHighlight).where(NoteHighlight.note_id == notebook_id))  # type: ignore[arg-type]
+    session.exec(delete(ChatMessage).where(ChatMessage.note_id == notebook_id))  # type: ignore[arg-type]
     session.commit()
+    drop_renders(notebook_id)
     return {"ok": True}
 
 

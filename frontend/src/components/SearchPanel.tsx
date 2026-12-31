@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react'
-import { api, type Folder, type Scope, type SearchHit } from '../lib/api'
+import { type Folder, type Scope, type SearchHit } from '../lib/api'
+import type { PageSource } from '../lib/pages'
 import { useLibrarySearch } from '../lib/library'
 import { openBook } from '../lib/route'
 import { AskRow, LibraryResults, SearchBox, Snippet } from './LibrarySearch'
 
-/** Find words in this book, its folder, or every book (runs on this computer, no AI). */
+/** Find words in this book (or the note being read), its folder, or every book (runs on this computer, no AI). */
 export default function SearchPanel({
   bookId,
+  pages,
+  isNote = false,
   folder,
   initialQuery = '',
   onJump,
   onAsk,
 }: {
   bookId: number
+  pages: PageSource // what's being read: the book, or a note laid out as pages
+  isNote?: boolean
   folder: Folder | null
   initialQuery?: string
   onJump: (page: number) => void
@@ -24,7 +29,7 @@ export default function SearchPanel({
   const words = q.trim()
 
   const scopes: { id: Scope; label: string }[] = [
-    { id: 'book', label: 'This book' },
+    { id: 'book', label: isNote ? 'This note' : 'This book' },
     ...(folder ? [{ id: 'folder' as const, label: folder.name }] : []),
     { id: 'library', label: 'All books' },
   ]
@@ -37,7 +42,7 @@ export default function SearchPanel({
           value={q}
           onChange={setQ}
           autoFocus
-          placeholder={scope === 'book' ? 'Search this book' : scope === 'folder' ? 'Search this folder' : 'Search all your books'}
+          placeholder={scope === 'book' ? `Search this ${isNote ? 'note' : 'book'}` : scope === 'folder' ? 'Search this folder' : 'Search all your books'}
         />
         <div className="flex rounded-md bg-sunken p-0.5" role="radiogroup" aria-label="Where to search">
           {scopes.map((s) => (
@@ -59,7 +64,7 @@ export default function SearchPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {scope === 'book' ? (
-          <BookResults bookId={bookId} q={words} onJump={onJump} onAsk={() => onAsk('book', words)} />
+          <BookResults pages={pages} q={words} onJump={onJump} onAsk={() => onAsk('book', words)} />
         ) : (
           <ManyResults
             key={scope}
@@ -77,7 +82,7 @@ export default function SearchPanel({
   )
 }
 
-function BookResults({ bookId, q, onJump, onAsk }: { bookId: number; q: string; onJump: (page: number) => void; onAsk: () => void }) {
+function BookResults({ pages, q, onJump, onAsk }: { pages: PageSource; q: string; onJump: (page: number) => void; onAsk: () => void }) {
   const [result, setResult] = useState<{ q: string; hits: SearchHit[]; searchable: number } | null>(null)
 
   // Search as the student types (after a short pause). An empty search still says whether the book has text.
@@ -85,7 +90,7 @@ function BookResults({ bookId, q, onJump, onAsk }: { bookId: number; q: string; 
     const ctrl = new AbortController()
     const t = setTimeout(async () => {
       try {
-        const r = await api.search(bookId, q, ctrl.signal)
+        const r = await pages.search(q, ctrl.signal)
         setResult({ q, hits: r.results, searchable: r.searchable_pages })
       } catch (e) {
         if ((e as Error).name !== 'AbortError') setResult({ q, hits: [], searchable: -1 })
@@ -95,7 +100,7 @@ function BookResults({ bookId, q, onJump, onAsk }: { bookId: number; q: string; 
       clearTimeout(t)
       ctrl.abort()
     }
-  }, [bookId, q])
+  }, [pages, q])
 
   if (result?.searchable === 0)
     return <p className="px-2 pt-1 text-xs text-muted">This book is scanned, so it can't be searched.</p>

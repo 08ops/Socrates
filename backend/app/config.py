@@ -18,6 +18,7 @@ DATA_DIR = Path(os.environ.get("SOCRATES_DATA_DIR", ROOT_DIR / "data"))
 BOOKS_DIR = DATA_DIR / "books"
 IMAGES_DIR = DATA_DIR / "images"
 COVERS_DIR = DATA_DIR / "covers"
+RENDERS_DIR = DATA_DIR / "renders"  # notes laid out as pages, to read like a book
 DB_PATH = DATA_DIR / "socrates.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 # The desktop app (desktop/socrates_desktop.py) points these at its bundle and at %LOCALAPPDATA%\Socrates.
@@ -52,7 +53,7 @@ INSTALL_KIND = os.environ.get("SOCRATES_INSTALL_KIND", "source")
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv(DATA_DIR / ".env")  # a .env beside the library also works (handy for the desktop app)
 
-for _d in (DATA_DIR, BOOKS_DIR, IMAGES_DIR, COVERS_DIR):
+for _d in (DATA_DIR, BOOKS_DIR, IMAGES_DIR, COVERS_DIR, RENDERS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 

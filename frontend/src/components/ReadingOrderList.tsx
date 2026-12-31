@@ -3,7 +3,8 @@ import { useState, type DragEvent } from 'react'
 import type { Book, ReadingOrder } from '../lib/api'
 import { position } from '../lib/library'
 import { openBook } from '../lib/route'
-import { Cover } from './BookCard'
+import { Cover, NOTES_LINK } from './BookCard'
+import NotesButton from './NotesButton'
 
 const ORDER_DRAG = 'application/x-socrates-order'
 
@@ -14,12 +15,14 @@ export default function ReadingOrderList({
   current,
   busy,
   onMove,
+  notes,
 }: {
   books: Book[]
   order: ReadingOrder | null
   current: number | null // the book being read, marked in ribbon red
   busy: boolean
   onMove: (ids: number[]) => void
+  notes?: Map<number, number> // how many notes each book has
 }) {
   const [dragging, setDragging] = useState<number | null>(null)
   const [gap, setGap] = useState<number | null>(null) // where it would go: before the book at this index
@@ -86,6 +89,7 @@ export default function ReadingOrderList({
               {why && <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink/80">{why}</p>}
               {builds.length > 0 && <p className="mt-1 text-xs text-muted">Builds on {builds.join(' · ')}</p>}
             </div>
+            {!!notes?.get(id) && <NotesButton bookId={id} count={notes.get(id)!} className={`shrink-0 pt-1 text-xs ${NOTES_LINK}`} />}
             {pct > 0 && (
               <div className="flex shrink-0 items-center gap-2 pt-1.5">
                 <div className="h-1 w-16 overflow-hidden rounded-full bg-sunken">

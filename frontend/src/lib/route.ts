@@ -1,7 +1,7 @@
 import type { CourseRef } from './api'
 
 /**
- * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/book/5/notes?note=12,
+ * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/book/5/note/12?page=3,
  * #/study, #/study/folder/3, #/notes, #/notes/folder/3?note=12 (also /book/5 and /unfiled), #/plan, #/settings/appearance
  */
 
@@ -23,7 +23,7 @@ export type Route =
   | { view: 'notes'; place: NotesPlace; note: number | null }
   | { view: 'folder'; id: number }
   | ({ view: 'book'; id: number } & BookOptions)
-  | { view: 'bookNotes'; id: number; note: number | null } // a book's notes, read like the book
+  | { view: 'bookNote'; id: number; note: number; page?: number } // one of a book's notes, read like the book
   | { view: 'study'; course: CourseRef | null } // null: every course
   | { view: 'plan' }
   | { view: 'settings'; section: SettingsSection }
@@ -48,10 +48,10 @@ export function parseRoute(hash = window.location.hash): Route {
   if (folder) return { view: 'folder', id: Number(folder[1]) }
   const study = path.match(/^\/study(?:\/(folder|book)\/(\d+))?/)
   if (study) return { view: 'study', course: study[1] ? { kind: study[1] as CourseRef['kind'], id: Number(study[2]) } : null }
-  const book = path.match(/^\/book\/(\d+)(\/study|\/notes)?/)
+  const book = path.match(/^\/book\/(\d+)(\/study|\/note\/(\d+))?/)
   if (!book) return { view: 'library' }
   const params = new URLSearchParams(query)
-  if (book[2] === '/notes') return { view: 'bookNotes', id: Number(book[1]), note: Number(params.get('note')) || null }
+  if (book[3]) return { view: 'bookNote', id: Number(book[1]), note: Number(book[3]), page: Number(params.get('page')) || undefined }
   if (book[2]) return { view: 'study', course: { kind: 'book', id: Number(book[1]) } } // older links
   const page = Number(params.get('page')) || undefined
   const scope = params.get('scope')
@@ -78,13 +78,11 @@ export function bookHash(id: number, o: BookOptions = {}) {
 export const openBook = (id: number, o?: BookOptions) => {
   window.location.hash = bookHash(id, o)
 }
-export const bookNotesHash = (id: number, note?: number | null) => `#/book/${id}/notes${note ? `?note=${note}` : ''}`
-/** A book's notes, side by side, read like the book. */
-export const openBookNotes = (id: number, note?: number | null) => {
-  window.location.hash = bookNotesHash(id, note)
+export const bookNoteHash = (id: number, note: number, page?: number) => `#/book/${id}/note/${note}${page ? `?page=${page}` : ''}`
+/** One of a book's notes, read like the book. */
+export const openBookNote = (id: number, note: number, page?: number) => {
+  window.location.hash = bookNoteHash(id, note, page)
 }
-/** Note which of a book's notes is showing, without adding a step to Back. */
-export const showBookNote = (id: number, note: number | null) => window.history.replaceState(window.history.state, '', bookNotesHash(id, note))
 export const openFolder = (id: number) => {
   window.location.hash = `#/folder/${id}`
 }
@@ -138,4 +136,4 @@ export const leaveSettings = () => {
 }
 
 /** Drop one-time options (like "ask this") from the address, so reloading doesn't repeat them. */
-export const settleBookRoute = (id: number) => window.history.replaceState(null, '', bookHash(id))
+export const settleBookRoute = (id: number, note?: number) => window.history.replaceState(null, '', note ? bookNoteHash(id, note) : bookHash(id))

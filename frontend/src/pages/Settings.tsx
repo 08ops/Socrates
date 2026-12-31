@@ -343,7 +343,6 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
   const [outline, setOutline] = useState(reading.outline)
   const [width, setWidth] = useState(reading.panelWidth)
   const [color, setColor] = useState(reading.highlightColor)
-  const [notes, setNotes] = useState(reading.notesTarget)
   const [activity, setActivity] = useState(reading.activityView)
   const [marks, setMarks] = useState(reading.questionMarks)
   const [figureMarks, setFigureMarks] = useState(reading.figureMarks)
@@ -457,20 +456,6 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
               onChange={(v) => {
                 setFigureMarks(v)
                 reading.setFigureMarks(v)
-              }}
-            />
-          </Row>
-          <Row label="New notes for a book in a folder">
-            <Segmented
-              label="New notes for a book in a folder"
-              value={notes}
-              options={[
-                { id: 'book', label: 'File under the book' },
-                { id: 'folder', label: 'File under the folder' },
-              ]}
-              onChange={(t) => {
-                setNotes(t)
-                reading.setNotesTarget(t)
               }}
             />
           </Row>

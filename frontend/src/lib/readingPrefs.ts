@@ -30,12 +30,11 @@ export type FolderView = 'order' | 'recent'
 const KEYS = {
   zoom: 'socrates-zoom',
   outline: 'socrates-outline',
-  notesList: 'socrates-notes-list',
+  notePages: 'socrates-note-pages', // where each note read as pages was left
   pages: 'socrates-pages',
   oldInvert: 'socrates-invert', // before page styles: '1' meant dark pages
   panelWidth: 'socrates-panel-width',
   highlightColor: 'socrates-highlight-color',
-  notesTarget: 'socrates-notes-target',
   summaryStyle: 'socrates-summary-style',
   activityView: 'socrates-activity-view',
   folderView: 'socrates-folder-view',
@@ -58,6 +57,16 @@ function set(key: string, value: string) {
   }
 }
 
+/** [[note id, page], …] */
+function notePages(): [number, number][] {
+  try {
+    const pairs = JSON.parse(get(KEYS.notePages) ?? '[]')
+    return Array.isArray(pairs) ? pairs : []
+  } catch {
+    return []
+  }
+}
+
 export const reading = {
   zoom: () => {
     const z = Number(get(KEYS.zoom))
@@ -68,9 +77,10 @@ export const reading = {
   outline: () => get(KEYS.outline) !== '0',
   setOutline: (on: boolean) => set(KEYS.outline, on ? '1' : '0'),
 
-  /** The list beside a book's notes. */
-  notesList: () => get(KEYS.notesList) === '1',
-  setNotesList: (on: boolean) => set(KEYS.notesList, on ? '1' : '0'),
+  /** The page a note read as pages was left at (a book's is kept with the book). */
+  notePage: (id: number): number => notePages().find(([n]) => n === id)?.[1] || 1,
+  // The most recent last; the last 200 notes are remembered.
+  setNotePage: (id: number, page: number) => set(KEYS.notePages, JSON.stringify([...notePages().filter(([n]) => n !== id), [id, page]].slice(-200))),
 
   pages: (): PageStyle => {
     const v = get(KEYS.pages)
@@ -90,9 +100,6 @@ export const reading = {
     return HIGHLIGHT_COLORS.some((x) => x.id === c) ? (c as HighlightColor) : 'yellow'
   },
   setHighlightColor: (c: HighlightColor) => set(KEYS.highlightColor, c),
-
-  notesTarget: (): 'book' | 'folder' => (get(KEYS.notesTarget) === 'folder' ? 'folder' : 'book'),
-  setNotesTarget: (t: 'book' | 'folder') => set(KEYS.notesTarget, t),
 
   summaryStyle: (): SummaryStyle => {
     const s = get(KEYS.summaryStyle)

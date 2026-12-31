@@ -19,22 +19,14 @@ export interface AskRequest {
   page: number
   selection?: string
   snip?: Snip
-  note?: NoteRef // the selection is from this note
   question?: string
   autoSend: boolean
-}
-
-/** A note a question is about (on the notes page). */
-export interface NoteRef {
-  id: number
-  title: string
 }
 
 interface Attachment {
   page: number
   selection?: string
   snip?: Snip
-  note?: NoteRef // the selection is from this note
   quote?: string // replying to this part of an answer
 }
 
@@ -59,6 +51,7 @@ const quote = (text: string) => text.split('\n').map((line) => `> ${line}`.trimE
 export default function SocratesPanel({
   book,
   folder,
+  note,
   page,
   request,
   onJump,
@@ -68,26 +61,22 @@ export default function SocratesPanel({
   onHighlightSummary,
   onProcesses,
   onSummarize,
-  notes,
-  onNote,
 }: {
   book: Book
   folder: Folder | null // the folder the book is in, if any
+  /** Reading one of the book's notes as pages: `page` is the note's, and the note has its own conversation. */
+  note?: { id: number; title: string }
   page: number
   request: AskRequest | null
   onJump: (page: number) => void
   /** Show an answer as it will go into notes, to add it from there. */
-  onAddToNotes: (answer: AnswerForNotes) => void
+  onAddToNotes?: (answer: AnswerForNotes) => void
   onStudy?: () => void
   onFormulaSheet?: () => void
   onHighlightSummary?: () => void
   onProcesses?: () => void
   /** /summarize: a summary of these pages ("12-18"), or of the chapter being read (""), for notes. */
   onSummarize?: (pages: string) => void
-  /** On the notes page: questions are about the note showing. `current` saves it and says which it is (null: nothing written yet). */
-  notes?: { current: () => Promise<NoteRef | null> }
-  /** Show the note a question was about. */
-  onNote?: (id: number) => void
 }) {
   const toast = useToast()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -107,20 +96,21 @@ export default function SocratesPanel({
   const lastRequest = useRef<number>(-1)
   // Questions from the reader wait for the history, or it would load over the question just sent.
   const [loaded, setLoaded] = useState(false)
-  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses, !!onSummarize, !!notes)
+  const commands = commandsFor(folder, !!onStudy, !!onFormulaSheet, !!onHighlightSummary, !!onProcesses, !!onSummarize, !!note)
+  const noteId = note?.id ?? null
 
   // Opening a book's chat shows its latest messages, as does an answer finishing while you're at the bottom.
   const toEnd = useRef(false)
   useEffect(() => {
     api
-      .chat(book.id)
+      .chat(book.id, noteId)
       .then((m) => {
         toEnd.current = true
         setMessages(m)
       })
       .catch(() => undefined)
       .finally(() => setLoaded(true))
-  }, [book.id])
+  }, [book.id, noteId])
   useLayoutEffect(() => {
     const box = scrollBox.current
     if (!toEnd.current || !box) return
@@ -146,10 +136,6 @@ export default function SocratesPanel({
       const q = question.trim()
       if (sendMode === 'ask' && !q && !att) return
       const effectiveMode: Mode = sendMode === 'ask' && !q ? 'explain' : sendMode
-      const ctrl = new AbortController()
-      abort.current = ctrl
-      // On the notes page a question is about the note showing (saved first), or the note the selection is from.
-      const about = att?.note ?? (notes && !att?.snip && !SEARCH_MODES.includes(effectiveMode) ? await notes.current().catch(() => null) : null)
       const tempId = -Date.now()
       const temp: ChatMessage = {
         id: tempId,
@@ -160,8 +146,8 @@ export default function SocratesPanel({
         selection: att?.selection ?? null,
         quote: att?.quote ?? null,
         image: att?.snip?.name ?? null,
-        page: about ? null : (att?.page ?? page),
-        note_id: about?.id ?? null,
+        page: att?.page ?? page,
+        note_id: noteId,
         created_at: new Date().toISOString(),
       }
       setMessages((ms) => [...ms, temp])
@@ -170,6 +156,8 @@ export default function SocratesPanel({
       setStreamText('')
       scrollDown()
 
+      const ctrl = new AbortController()
+      abort.current = ctrl
       let text = ''
       let provider: string | null = null
       let sources: Source[] = []
@@ -186,9 +174,9 @@ export default function SocratesPanel({
             question: q,
             selection: att?.selection ?? '',
             quote: att?.quote ?? '',
-            page: about ? null : (att?.page ?? page),
+            page: att?.page ?? page,
             image: att?.snip?.name ?? null,
-            note_id: about?.id ?? null,
+            note_id: noteId,
           },
           {
             signal: ctrl.signal,
@@ -259,7 +247,7 @@ export default function SocratesPanel({
         }
       }
     },
-    [book.id, page, toast, session, notes],
+    [book.id, noteId, page, toast, session],
   )
 
   // Requests coming from the reader (selection toolbar, snip popover, search).
@@ -267,7 +255,7 @@ export default function SocratesPanel({
     if (!request || !loaded || request.key === lastRequest.current) return
     lastRequest.current = request.key
     const att: Attachment | null =
-      request.selection || request.snip ? { page: request.page, selection: request.selection, snip: request.snip, note: request.note } : null
+      request.selection || request.snip ? { page: request.page, selection: request.selection, snip: request.snip } : null
     setSession(request.mode === 'socratic' || request.mode === 'quiz' ? request.mode : null)
     if (request.autoSend) send(request.mode, request.question ?? '', att)
     else {
@@ -280,7 +268,7 @@ export default function SocratesPanel({
 
   const clear = async () => {
     if (!messages.length || !confirm('Clear this conversation?')) return
-    await api.clearChat(book.id)
+    await api.clearChat(book.id, noteId)
     setMessages([])
     setSession(null)
   }
@@ -359,12 +347,12 @@ export default function SocratesPanel({
     const page = answer.page ?? user?.page ?? null
     const from = sources.length
       ? `from ${sources.map((s) => `${s.title} (${pageList(s.pages)})`).join('; ')}`
-      : mode === 'book' || mode === 'summarize' || mode === 'quiz' || page === null
+      : mode === 'book' || mode === 'summarize' || mode === 'quiz'
         ? book.title
         : `${book.title}, p. ${page ?? ''}`
     const name = mode === 'folder' && folder ? `Folder · ${folder.name}` : MODE_NAMES[mode]
     const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(content)?.[1]?.replace(/[*_`]/g, '')
-    onAddToNotes({
+    onAddToNotes?.({
       before: before.join('\n\n'),
       // In notes, citations become plain "(Title, p. 12)" text so they still make sense outside the chat.
       markdown: sources.length ? citeSources(content, sources) : content,
@@ -433,7 +421,7 @@ export default function SocratesPanel({
           <div className="space-y-6">
             {messages.map((m) =>
               m.role === 'user' ? (
-                <UserTurn key={m.id} m={m} onJump={onJump} onNote={onNote} />
+                <UserTurn key={m.id} m={m} onJump={onJump} />
               ) : (
                 <div key={m.id} className="group">
                   <AnswerHead />
@@ -441,9 +429,11 @@ export default function SocratesPanel({
                     <Answer text={m.content} sources={parseSources(m.sources)} onJump={onJump} onSource={openSource} />
                   </div>
                   <div className="mt-2 flex items-center gap-1 opacity-70 transition group-hover:opacity-100">
-                    <button className="btn py-0.5 text-xs" onClick={() => addToNotes(m)} disabled={added.has(m.id)}>
-                      {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
-                    </button>
+                    {onAddToNotes && (
+                      <button className="btn py-0.5 text-xs" onClick={() => addToNotes(m)} disabled={added.has(m.id)}>
+                        {added.has(m.id) ? <Check size={12} /> : <NotebookPen size={12} />} {added.has(m.id) ? 'Added' : 'Add to notes'}
+                      </button>
+                    )}
                     <button className="btn-icon h-6 w-6" onClick={() => replyTo(m)} title="Reply" aria-label="Reply">
                       <Reply size={12} />
                     </button>
@@ -538,11 +528,7 @@ export default function SocratesPanel({
             )}
             <div className="min-w-0 flex-1">
               <div className="font-medium text-muted">
-                {attachment.quote
-                  ? 'Reply'
-                  : attachment.note
-                    ? `Selection · ${attachment.note.title}`
-                    : `${attachment.snip ? 'Snip' : 'Selection'} · page ${attachment.page}`}
+                {attachment.quote ? 'Reply' : `${attachment.snip ? 'Snip' : 'Selection'} · page ${attachment.page}`}
               </div>
               {attachment.quote && <Quoted text={attachment.quote} />}
               {attachment.selection && <div className="line-clamp-2 text-ink">“{attachment.selection}”</div>}
@@ -588,9 +574,7 @@ export default function SocratesPanel({
               }
             }}
             rows={1}
-            placeholder={
-              session ? 'Your answer…' : attachment ? 'Ask about this, or type /' : notes ? 'Ask about this note, or type /' : `Ask about page ${page}, or type /`
-            }
+            placeholder={session ? 'Your answer…' : attachment ? 'Ask about this, or type /' : `Ask about page ${page}, or type /`}
             className="input max-h-40 min-h-[2.375rem] resize-none py-2"
             aria-label="Message Socrates"
           />
@@ -647,27 +631,21 @@ function Answer({
   )
 }
 
-function UserTurn({ m, onJump, onNote }: { m: ChatMessage; onJump: (p: number) => void; onNote?: (id: number) => void }) {
+function UserTurn({ m, onJump }: { m: ChatMessage; onJump: (p: number) => void }) {
   const mode = m.mode ?? 'ask'
   // Replies inside a quiz or a Socratic dialogue read as plain messages.
   const reply = (mode === 'quiz' || mode === 'socratic') && !!m.content && !m.selection && !m.image
   const command = reply ? null : COMMAND_OF[mode]
   const showPage = !!m.page && !SEARCH_MODES.includes(mode) && mode !== 'summarize' && mode !== 'quiz' && !reply
-  const note = m.note_id != null && !reply ? m.note_id : null
   return (
     <div className="flex justify-end pl-8">
       <div className="chat-text min-w-0 rounded-2xl rounded-tr-md bg-sunken px-3.5 py-2 dark:bg-ink/8">
-        {(command || showPage || note !== null) && (
+        {(command || showPage) && (
           <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
             {command && <span className="font-mono font-medium text-accent">/{command}</span>}
             {showPage && (
               <button className="underline-offset-2 hover:underline" onClick={() => onJump(m.page!)}>
                 p. {m.page}
-              </button>
-            )}
-            {note !== null && (
-              <button className="flex items-center gap-1 underline-offset-2 enabled:hover:underline" onClick={() => onNote?.(note)} disabled={!onNote}>
-                <NotebookPen size={11} /> note
               </button>
             )}
           </div>
