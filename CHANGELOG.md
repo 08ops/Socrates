@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.14.0 (31 December 2026)
 
 - **Socrates on your phone.** An Android app shows Socrates from your computer over Wi-Fi: the library, the
   reader, notes, study and the plan, with your books, notes and keys staying on the computer. Turn on
