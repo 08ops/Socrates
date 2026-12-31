@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.16.0 (31 December 2026)
 
 - **Connect a phone**, at the top of the library: it turns phone access on and shows a QR code. Scan it with the
   phone's camera and Socrates opens in the phone's browser, paired, with no address or code to type. The window
