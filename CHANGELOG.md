@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.13.0 (31 December 2026)
 
 - **A book's notes are opened like the book.** The tabs on the covers are gone: a book's notes are counted in
   its line of details, beside how far you've read ("244 pages · 50% · 3 notes"), in the library, its folder and
