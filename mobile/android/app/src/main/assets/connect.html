@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Socrates</title>
+    <style>
+      :root { --paper: #f5f1e8; --surface: #fbf9f4; --ink: #1f1b16; --muted: #6f675c; --line: #e2dccf; --accent: #2f4b7c; --ribbon: #b3261e; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; background: var(--paper); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; display: flex; justify-content: center; }
+      main { width: 100%; max-width: 420px; padding: 56px 24px 32px; }
+      .logo { width: 56px; height: 56px; }
+      h1 { font: 400 2.2rem/1.1 Georgia, 'Times New Roman', serif; margin: 20px 0 28px; }
+      button { font: inherit; cursor: pointer; }
+      .primary { width: 100%; padding: 13px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; }
+      .primary:disabled { opacity: 0.6; }
+      ul { list-style: none; margin: 14px 0 0; padding: 0; }
+      li button { width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+      li small { display: block; color: var(--muted); }
+      label { display: block; margin: 30px 0 6px; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+      .row { display: flex; gap: 8px; }
+      input { flex: 1; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+      .go { padding: 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-weight: 600; }
+      .problem { color: var(--ribbon); font-size: 0.9rem; margin: 0 0 18px; }
+      .none { color: var(--muted); font-size: 0.9rem; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="logo" src="icon.png" alt="" />
+      <h1>Socrates</h1>
+      <p class="problem" id="problem" hidden></p>
+      <button class="primary" id="find">Find my computer</button>
+      <ul id="list"></ul>
+      <p class="none" id="none" hidden>None found</p>
+      <label for="address">Computer's address</label>
+      <div class="row">
+        <input id="address" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20:48766" />
+        <button class="go" id="go">Connect</button>
+      </div>
+    </main>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const address = document.getElementById('address')
+      const find = document.getElementById('find')
+      const list = document.getElementById('list')
+      address.value = params.get('server') || ''
+      if (params.get('problem') === 'unreachable' && address.value) {
+        const p = document.getElementById('problem')
+        p.textContent = `Can't reach ${address.value}`
+        p.hidden = false
+      }
+      const connect = (a) => a.trim() && window.SocratesApp.connect(a.trim())
+      document.getElementById('go').onclick = () => connect(address.value)
+      address.onkeydown = (e) => e.key === 'Enter' && connect(address.value)
+      window.found = (computers) => {
+        find.disabled = false
+        find.textContent = 'Find my computer'
+        list.innerHTML = ''
+        document.getElementById('none').hidden = computers.length > 0
+        for (const c of computers) {
+          const li = document.createElement('li')
+          const b = document.createElement('button')
+          b.textContent = c.name || c.address
+          const small = document.createElement('small')
+          small.textContent = c.address
+          b.appendChild(small)
+          b.onclick = () => connect(c.address)
+          li.appendChild(b)
+          list.appendChild(li)
+        }
+        if (computers.length === 1 && !params.get('problem')) connect(computers[0].address)
+      }
+      find.onclick = () => {
+        find.disabled = true
+        find.textContent = 'Looking…'
+        window.SocratesApp.discover()
+      }
+      if (!address.value) find.click()
+    </script>
+  </body>
+</html>

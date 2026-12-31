@@ -1,0 +1,29 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.socratesstudy.app"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.socratesstudy.app"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.13.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with the debug key until there's a release key (see mobile/README.md).
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

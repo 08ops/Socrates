@@ -35,6 +35,7 @@ import {
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, streamPost, type DraftPart, type Note, type NotePlace, type NoteSummary } from '../lib/api'
 import { needsKey, openConnect, reasonFor } from '../lib/connect'
+import { useNarrow } from '../lib/narrow'
 import { noteContent, stored } from '../lib/noteDoc'
 import { NOTE_HIGHLIGHTS, type ImageAlign } from '../lib/noteExtensions'
 import { MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
@@ -78,11 +79,15 @@ type SaveState = 'new' | 'saved' | 'saving' | 'dirty' | 'error'
  */
 async function saveFile(blob: Blob, name: string): Promise<string | null | undefined> {
   const desktop = window.pywebview?.api?.save_file
-  if (desktop) {
+  const phone = window.SocratesApp?.saveFile // the Android app: into Downloads
+  if (desktop || phone) {
     const bytes = new Uint8Array(await blob.arrayBuffer())
     let binary = ''
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return desktop(name, btoa(binary))
+    if (desktop) return desktop(name, btoa(binary))
+    const where = phone!(name, btoa(binary))
+    if (!where) throw new Error("Couldn't save it in Downloads")
+    return where
   }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -108,7 +113,7 @@ export default function NoteEditor({
   onSaved,
   leading,
   trailing,
-  compact,
+  compact: compactProp,
   autoFocus,
   onFormulaSheet,
   onHighlightSummary,
@@ -134,6 +139,7 @@ export default function NoteEditor({
   onProcesses?: () => void
 }) {
   const toast = useToast()
+  const compact = useNarrow() || compactProp // icons only: in the reader's panel, and on a phone
   const [title, setTitle] = useState(note?.title ?? '')
   const [ownTitle, setOwnTitle] = useState(!!note) // false: a new note still showing suggestedTitle
   const shownTitle = ownTitle ? title : suggestedTitle

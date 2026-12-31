@@ -9,9 +9,11 @@ import {
   Loader2,
   Monitor,
   Moon,
+  RefreshCw,
   Scale,
   ScrollText,
   ShieldCheck,
+  Smartphone,
   Sun,
   Volume2,
   X,
@@ -21,7 +23,7 @@ import AiSettings from '../components/AiSettings'
 import Markdown from '../components/Markdown'
 import { Group, Heading, Row, Segmented, Slider, Stepper, Tiles, Toggle, type Option } from '../components/SettingsControls'
 import { useToast } from '../components/Toast'
-import { api, type AnswerLength, type Level, type Settings, type SettingsUpdate, type StudySetSize, type SummaryStyle } from '../lib/api'
+import { api, ON_PHONE, type AnswerLength, type Level, type PhoneStatus, type Settings, type SettingsUpdate, type StudySetSize, type SummaryStyle } from '../lib/api'
 import {
   ACCENTS,
   accentSwatch,
@@ -54,6 +56,7 @@ const NAV: { id: SettingsSection; label: string }[] = [
   { id: 'ai', label: 'AI models' },
   { id: 'study', label: 'Study' },
   { id: 'updates', label: 'Updates' },
+  { id: 'phone', label: 'Phone' },
   { id: 'feedback', label: 'Feedback' },
   { id: 'about', label: 'About' },
 ]
@@ -130,7 +133,7 @@ export default function SettingsPage({ section, shared, onSaved }: { section: Se
 
       <div className="mt-8 grid gap-10 md:grid-cols-[11rem_minmax(0,1fr)]">
         <nav className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:sticky md:top-20 md:mx-0 md:flex-col md:self-start md:overflow-visible md:px-0" aria-label="Settings">
-          {NAV.map((n) => (
+          {NAV.filter((n) => !ON_PHONE || (n.id !== 'updates' && n.id !== 'phone')).map((n) => (
             <button
               key={n.id}
               className={`nav-link shrink-0 text-sm ${section === n.id ? 'active' : ''}`}
@@ -151,6 +154,7 @@ export default function SettingsPage({ section, shared, onSaved }: { section: Se
           {section === 'socrates' && (server ? <SocratesSection settings={server} save={save} saved={saved} /> : loading)}
           {section === 'study' && (server ? <StudySection settings={server} save={save} saved={saved} /> : loading)}
           {section === 'updates' && (server ? <UpdatesSection save={save} saved={saved} /> : loading)}
+          {section === 'phone' && <PhoneSection />}
           {section === 'feedback' && <FeedbackSection />}
           {section === 'about' && (server ? <AboutSection settings={server} /> : loading)}
           {/* Kept mounted so typed changes survive a visit to another section. */}
@@ -839,6 +843,104 @@ function UpdatesSection({ save, saved }: { save: (patch: SettingsUpdate) => Prom
   )
 }
 
+// --------------------------------------------------------------------------- Phone
+function PhoneSection() {
+  const toast = useToast()
+  const [s, setS] = useState<PhoneStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Kept fresh while open: a phone pairing (which uses up the code) shows up here.
+  useEffect(() => {
+    if (ON_PHONE) return
+    const load = () => api.phone().then(setS, (e: Error) => toast(e.message, 'error'))
+    load()
+    const timer = window.setInterval(load, 3000)
+    return () => window.clearInterval(timer)
+  }, [toast])
+
+  const act = async (p: Promise<PhoneStatus>) => {
+    setBusy(true)
+    try {
+      setS(await p)
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast('Copied'))
+
+  if (!s)
+    return (
+      <div className="flex justify-center py-24 text-muted">
+        <Loader2 className="animate-spin" />
+      </div>
+    )
+  return (
+    <>
+      <Heading title="Phone" />
+      <div className="space-y-7">
+        <Group>
+          <Row label={<><Smartphone size={15} className="text-muted" /> Phone access</>}>
+            <div className="flex items-center gap-3">
+              {busy && <Loader2 size={14} className="animate-spin text-muted" />}
+              <Toggle label="Phone access" checked={s.enabled} onChange={(on) => act(api.setPhone(on))} />
+            </div>
+          </Row>
+          {s.enabled && s.error && (
+            <div className="px-5 py-3.5 text-sm text-danger" role="alert">
+              {s.error}
+            </div>
+          )}
+          {s.running && (
+            <>
+              <Row label="Address" stack>
+                <div className="space-y-2">
+                  {s.addresses.length === 0 && <span className="text-sm text-muted">Not on a network</span>}
+                  {s.addresses.map((ip) => (
+                    <div key={ip} className="flex items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-2 font-mono text-sm select-all">
+                        {ip}:{s.port}
+                      </code>
+                      <button className="btn-icon shrink-0" onClick={() => copy(`${ip}:${s.port}`)} title="Copy">
+                        <Copy size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </Row>
+              <Row label="Pairing code">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-2xl font-semibold tracking-[0.3em] tabular-nums select-all">{s.code}</span>
+                  <button className="btn-icon" onClick={() => act(api.newPhoneCode())} title="New code">
+                    <RefreshCw size={15} />
+                  </button>
+                </div>
+              </Row>
+            </>
+          )}
+        </Group>
+        {s.devices.length > 0 && (
+          <Group title="Paired phones">
+            {s.devices.map((d) => (
+              <div key={d.id} className="flex items-center gap-3 px-5 py-3">
+                <Smartphone size={16} className="shrink-0 text-muted" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{d.name}</div>
+                  <div className="text-xs text-muted">Last used {ago(d.seen_at)}</div>
+                </div>
+                <button className="btn-icon shrink-0" onClick={() => act(api.forgetPhone(d.id))} title="Unpair">
+                  <X size={15} />
+                </button>
+              </div>
+            ))}
+          </Group>
+        )}
+      </div>
+    </>
+  )
+}
+
 // --------------------------------------------------------------------------- About
 type FeedbackKind = 'suggestion' | 'problem'
 const FEEDBACK_KINDS: Option<FeedbackKind>[] = [
@@ -960,9 +1062,11 @@ function AboutSection({ settings }: { settings: Settings }) {
             <code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-2 font-mono text-xs select-all" title={settings.app.data_dir}>
               {settings.app.data_dir}
             </code>
-            <button className="btn shrink-0" onClick={open}>
-              <FolderOpen size={14} /> Open
-            </button>
+            {!ON_PHONE && (
+              <button className="btn shrink-0" onClick={open}>
+                <FolderOpen size={14} /> Open
+              </button>
+            )}
           </div>
         </Row>
         <Row label="Welcome tour">

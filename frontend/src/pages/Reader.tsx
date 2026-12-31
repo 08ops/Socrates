@@ -9,6 +9,7 @@ import {
   Loader2,
   MessageCircle,
   Moon,
+  MoreVertical,
   NotebookPen,
   PanelLeft,
   PanelRight,
@@ -31,6 +32,7 @@ import AnswerPreview, { type AnswerForNotes } from '../components/AnswerPreview'
 import ChapterList from '../components/ChapterList'
 import FigureMarks, { type FigureHit } from '../components/FigureMarks'
 import HighlightList from '../components/HighlightList'
+import Menu, { MenuItem, MenuSep } from '../components/Menu'
 import NotesButton from '../components/NotesButton'
 import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
@@ -61,6 +63,7 @@ import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { plural } from '../lib/library'
 import { overlap, pageMarks, type MarkedQuestion } from '../lib/questions'
 import { escapeHtml } from '../lib/markdown'
+import { isNarrow, useNarrow } from '../lib/narrow'
 import { bookPages, notePages } from '../lib/pages'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { openFolder, openLibrary, openNotes, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
@@ -124,8 +127,10 @@ export default function Reader({
   )
   const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
   const [notesDot, setNotesDot] = useState(false)
-  const [showOutline, setShowOutline] = useState(() => !!options.q || reading.outline())
-  const [showPanel, setShowPanel] = useState(true)
+  const narrow = useNarrow() // a phone: the side panels open over the page, one at a time
+  const [showOutline, setShowOutline] = useState(() => !!options.q || (!isNarrow() && reading.outline()))
+  const [showPanel, setShowPanel] = useState(() => !isNarrow())
+  const [more, setMore] = useState<HTMLElement | null>(null) // the phone's menu of the top bar's other buttons
   const [panelWidth, setPanelWidth] = useState(reading.panelWidth)
   const [pages, setPages] = useState(reading.pages)
   const lightPages = useRef<PageStyle>(pages === 'dark' ? 'original' : pages) // what "Dark pages" switches back to
@@ -184,7 +189,9 @@ export default function Reader({
   const hasText = note ? true : !!book?.has_text
 
   useEffect(() => reading.setZoom(zoom), [zoom])
-  useEffect(() => reading.setOutline(showOutline), [showOutline])
+  useEffect(() => {
+    if (!isNarrow()) reading.setOutline(showOutline)
+  }, [showOutline])
   useEffect(() => reading.setPages(pages), [pages])
   const toggleDarkPages = () =>
     setPages((p) => {
@@ -203,6 +210,20 @@ export default function Reader({
   )
 
   const jump = useCallback((p: number) => viewer.current?.scrollToPage(p, false), [])
+  const fromMore = (act: () => void) => () => {
+    setMore(null)
+    act()
+  }
+  // On a phone a panel covers the page: going to a page from one closes it.
+  const outlineOpen = showOutline && !(narrow && showPanel)
+  const jumpFromOutline = (p: number) => {
+    jump(p)
+    if (narrow) setShowOutline(false)
+  }
+  const jumpFromPanel = (p: number) => {
+    jump(p)
+    if (narrow) setShowPanel(false)
+  }
 
   // The deepest outline entry that contains the current page (shown beside the title).
   const currentChapter = useMemo(() => {
@@ -685,7 +706,16 @@ export default function Reader({
         >
           <ArrowLeft size={17} />
         </button>
-        <button className={`btn-icon ${showOutline ? 'active' : ''}`} onClick={() => setShowOutline((s) => !s)} title="Contents, highlights and search">
+        <button
+          className={`btn-icon ${outlineOpen ? 'active' : ''}`}
+          onClick={() => {
+            if (narrow && showPanel) {
+              setShowPanel(false)
+              setShowOutline(true)
+            } else setShowOutline((s) => !s)
+          }}
+          title="Contents, highlights and search"
+        >
           <PanelLeft size={17} />
         </button>
         {note ? (
@@ -694,13 +724,13 @@ export default function Reader({
             <NotesButton bookId={bookId} count={0} current={note.id} title="The book's notes" className="min-w-0 truncate rounded text-left hover:underline">
               {note.title}
             </NotesButton>
-            {currentChapter && <span className="min-w-0 truncate text-[0.95rem] text-muted italic">&nbsp;· {currentChapter.title}</span>}
+            {currentChapter && !narrow && <span className="min-w-0 truncate text-[0.95rem] text-muted italic">&nbsp;· {currentChapter.title}</span>}
           </h1>
         ) : (
           <h1 className="mx-2 min-w-0 flex-1 truncate font-serif text-[1.05rem]" title={currentChapter ? `${book.title} · ${currentChapter.title}` : book.title}>
             {book.title}
-            {currentChapter && <span className="text-[0.95rem] text-muted italic"> · {currentChapter.title}</span>}
-            {!book.has_text && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
+            {currentChapter && !narrow && <span className="text-[0.95rem] text-muted italic"> · {currentChapter.title}</span>}
+            {!book.has_text && !narrow && <span className="ml-2 rounded bg-sunken px-1.5 py-0.5 text-[0.6875rem] text-muted">scanned: snip to ask</span>}
           </h1>
         )}
 
@@ -724,9 +754,9 @@ export default function Reader({
           />
           <span className="text-muted tabular-nums">of {pageCount}</span>
         </form>
-        <Sep />
+        {!narrow && <Sep />}
 
-        <div className="flex items-center">
+        <div className={`items-center ${narrow ? 'hidden' : 'flex'}`}>
           <button className="btn-icon" onClick={() => setZoom((z) => [...ZOOMS].reverse().find((x) => x < z) ?? z)} title="Zoom out (-)">
             <ZoomOut size={16} />
           </button>
@@ -737,10 +767,10 @@ export default function Reader({
             <ZoomIn size={16} />
           </button>
         </div>
-        <Sep />
+        {!narrow && <Sep />}
 
         <button
-          className={`btn-icon ${snipMode ? 'active' : ''}`}
+          className={`btn-icon ${snipMode ? 'active' : ''} ${narrow && !snipMode ? 'hidden' : ''}`}
           onClick={() => {
             setSnipState(null)
             setSnipMode((m) => !m)
@@ -749,7 +779,66 @@ export default function Reader({
         >
           <Scissors size={16} />
         </button>
-        {speechSupported && (
+        {narrow && (
+          <button className={`btn-icon relative ${more ? 'active' : ''}`} onClick={(e) => setMore(e.currentTarget)} title="More">
+            <MoreVertical size={17} />
+            {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-surface" />}
+          </button>
+        )}
+        {more && (
+          <Menu anchor={more} onClose={() => setMore(null)}>
+            <div className="flex items-center gap-1 px-2 pb-1">
+              <button className="btn-icon" onClick={() => setZoom((z) => [...ZOOMS].reverse().find((x) => x < z) ?? z)} title="Zoom out">
+                <ZoomOut size={16} />
+              </button>
+              <button className="flex-1 text-center text-xs text-muted tabular-nums" onClick={() => setZoom(1)} title="Fit width">
+                {Math.round(zoom * 100)}%
+              </button>
+              <button className="btn-icon" onClick={() => setZoom((z) => ZOOMS.find((x) => x > z) ?? z)} title="Zoom in">
+                <ZoomIn size={16} />
+              </button>
+            </div>
+            <MenuSep />
+            <MenuItem
+              icon={<Scissors size={15} />}
+              onClick={fromMore(() => {
+                setSnipState(null)
+                setSnipMode(true)
+              })}
+            >
+              Snip a picture
+            </MenuItem>
+            {speechSupported && (
+              <MenuItem icon={<Headphones size={15} />} checked={readingBook} onClick={fromMore(() => toggleReadAloud())}>
+                {readingBook ? 'Stop reading aloud' : 'Read aloud'}
+              </MenuItem>
+            )}
+            {note && (
+              <MenuItem
+                icon={<SquarePen size={15} />}
+                onClick={fromMore(() => openNotes(note.book_id ? { kind: 'book', id: note.book_id } : folder ? { kind: 'folder', id: folder.id } : { kind: 'all' }, note.id))}
+              >
+                Edit the note
+              </MenuItem>
+            )}
+            <MenuItem icon={<GraduationCap size={15} />} onClick={fromMore(() => study())}>
+              Study
+            </MenuItem>
+            <MenuSep />
+            {(dark || pages === 'dark') && (
+              <MenuItem icon={<SunMoon size={15} />} checked={pages === 'dark'} onClick={fromMore(() => toggleDarkPages())}>
+                Dark pages
+              </MenuItem>
+            )}
+            <MenuItem icon={dark ? <Sun size={15} /> : <Moon size={15} />} onClick={fromMore(() => onToggleTheme())}>
+              {dark ? 'Light theme' : 'Dark theme'}
+            </MenuItem>
+            <MenuItem icon={<SettingsIcon size={15} />} onClick={fromMore(() => updates?.available ? openSettings('updates') : onOpenSettings())}>
+              {updates?.available ? 'Update available' : 'Settings'}
+            </MenuItem>
+          </Menu>
+        )}
+        {speechSupported && !narrow && (
           <button
             className={`btn-icon ${readingBook ? 'active' : ''}`}
             onClick={toggleReadAloud}
@@ -758,7 +847,7 @@ export default function Reader({
             <Headphones size={16} />
           </button>
         )}
-        {note && (
+        {note && !narrow && (
           <button
             className="btn-icon"
             onClick={() => openNotes(note.book_id ? { kind: 'book', id: note.book_id } : folder ? { kind: 'folder', id: folder.id } : { kind: 'all' }, note.id)}
@@ -767,27 +856,38 @@ export default function Reader({
             <SquarePen size={16} />
           </button>
         )}
-        <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
-          Study
-        </button>
-        <Sep />
-        {(dark || pages === 'dark') && (
-          <button className={`btn-icon ${pages === 'dark' ? 'active' : ''}`} onClick={toggleDarkPages} title="Dark pages">
-            <SunMoon size={16} />
-          </button>
+        {!narrow && (
+          <>
+            <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
+              Study
+            </button>
+            <Sep />
+            {(dark || pages === 'dark') && (
+              <button className={`btn-icon ${pages === 'dark' ? 'active' : ''}`} onClick={toggleDarkPages} title="Dark pages">
+                <SunMoon size={16} />
+              </button>
+            )}
+            <button className="btn-icon" onClick={onToggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
+              {dark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button
+              className="btn-icon relative"
+              onClick={() => (updates?.available ? openSettings('updates') : onOpenSettings())}
+              title={updates?.available ? 'Update available' : 'Settings'}
+            >
+              <SettingsIcon size={16} />
+              {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-surface" />}
+            </button>
+          </>
         )}
-        <button className="btn-icon" onClick={onToggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
-          {dark ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
         <button
-          className="btn-icon relative"
-          onClick={() => (updates?.available ? openSettings('updates') : onOpenSettings())}
-          title={updates?.available ? 'Update available' : 'Settings'}
+          className={`btn-icon ${showPanel ? 'active' : ''}`}
+          onClick={() => {
+            setShowPanel((s) => !s)
+            if (narrow) setShowOutline(false)
+          }}
+          title={note ? 'Socrates' : 'Socrates, notes and study'}
         >
-          <SettingsIcon size={16} />
-          {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-surface" />}
-        </button>
-        <button className={`btn-icon ${showPanel ? 'active' : ''}`} onClick={() => setShowPanel((s) => !s)} title={note ? 'Socrates' : 'Socrates, notes and study'}>
           <PanelRight size={17} />
         </button>
         <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5" aria-hidden>
@@ -795,9 +895,11 @@ export default function Reader({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        {showOutline && (
-          <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-surface">
+      <div className="relative flex min-h-0 flex-1">
+        {outlineOpen && (
+          <aside
+            className={`flex flex-col border-r border-line bg-surface ${narrow ? 'absolute inset-y-0 left-0 z-30 w-[min(20rem,88vw)] shadow-xl' : 'w-72 shrink-0'}`}
+          >
             <div className="flex shrink-0 border-b border-line px-1">
               <TabButton active={sideTab === 'contents'} onClick={() => setSideTab('contents')} label="Contents" small />
               <TabButton
@@ -812,13 +914,13 @@ export default function Reader({
             <div className="min-h-0 flex-1">
               {sideTab === 'contents' ? (
                 note ? (
-                  <ChapterList book={book} chapters={chapters} page={page} heading="Headings" onJump={jump} />
+                  <ChapterList book={book} chapters={chapters} page={page} heading="Headings" onJump={jumpFromOutline} />
                 ) : (
                   <ChapterList
                     book={book}
                     chapters={chapters}
                     page={page}
-                    onJump={jump}
+                    onJump={jumpFromOutline}
                     onSummarize={summarizeChapter}
                     onAddRange={async (r) => {
                       const c = await api.addChapter(bookId, r)
@@ -836,7 +938,10 @@ export default function Reader({
                   highlights={highlights}
                   bookTitle={note?.title ?? book.title}
                   chapters={chapters}
-                  onJump={(h) => viewer.current?.showHighlight(h)}
+                  onJump={(h) => {
+                    viewer.current?.showHighlight(h)
+                    if (narrow) setShowOutline(false)
+                  }}
                   onAddToNotes={
                     note ? undefined : (hs) => addToNotes(highlightsToHtml(hs, book.title), `${hs.length} highlight${hs.length === 1 ? '' : 's'} added to notes`)
                   }
@@ -849,7 +954,7 @@ export default function Reader({
                   isNote={!!note}
                   folder={folder}
                   initialQuery={options.q}
-                  onJump={jump}
+                  onJump={jumpFromOutline}
                   // In a note, asking about the words searched for asks about the note.
                   onAsk={(scope, q) => (note && scope === 'book' ? ask('ask', page, { question: q }, true) : ask(scope, page, { question: q }))}
                 />
@@ -970,26 +1075,31 @@ export default function Reader({
         </main>
 
         {/* Right panel: Socrates + Notebook (both stay mounted) */}
-        <aside className={`relative shrink-0 border-l border-line bg-surface ${showPanel ? 'flex' : 'hidden'} flex-col`} style={{ width: panelWidth }}>
-          <div
-            onPointerDown={startResize}
-            className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-accent/20"
-            title="Drag to resize"
-          />
+        <aside
+          className={`border-l border-line bg-surface ${showPanel ? 'flex' : 'hidden'} flex-col ${narrow ? 'absolute inset-0 z-30' : 'relative shrink-0'}`}
+          style={narrow ? undefined : { width: panelWidth }}
+        >
+          {!narrow && (
+            <div
+              onPointerDown={startResize}
+              className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-accent/20"
+              title="Drag to resize"
+            />
+          )}
           <div className="flex shrink-0 border-b border-line px-2">
             <TabButton active={tab === 'socrates' || !!note} onClick={() => setTab('socrates')} label="Socrates" />
             {!note && <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />}
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' || note ? 'block' : 'hidden'}`}>
             {note ? (
-              <SocratesPanel book={book} folder={folder} note={note} page={page} request={request} onJump={jump} onStudy={study} />
+              <SocratesPanel book={book} folder={folder} note={note} page={page} request={request} onJump={jumpFromPanel} onStudy={study} />
             ) : (
               <SocratesPanel
                 book={book}
                 folder={folder}
                 page={page}
                 request={request}
-                onJump={jump}
+                onJump={jumpFromPanel}
                 onAddToNotes={(answer) => setAnswerPreview({ answer, noteId: notes.current?.currentNoteId() ?? null })}
                 onSummarize={summarizeHere}
                 onStudy={study}
@@ -1095,11 +1205,14 @@ function useKeepInside<T extends HTMLElement>(x: number, y: number) {
 
 function FloatingBar({ x, y, children }: { x: number; y: number; children: ReactNode }) {
   const ref = useKeepInside<HTMLDivElement>(x, y)
+  const narrow = useNarrow()
   return (
     <div
-      ref={ref}
-      className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-lg bg-[#1f1b16] p-1 text-white shadow-xl ring-1 ring-black/20"
-      style={{ left: x, top: y }}
+      ref={narrow ? undefined : ref}
+      className={`z-30 flex items-center gap-0.5 rounded-lg bg-[#1f1b16] p-1 text-white shadow-xl ring-1 ring-black/20 select-none ${
+        narrow ? 'fixed inset-x-2 bottom-2 flex-wrap justify-center' : 'absolute -translate-x-1/2'
+      }`}
+      style={narrow ? undefined : { left: x, top: y }}
       onMouseDown={(e) => e.preventDefault()}
       onMouseUp={(e) => e.stopPropagation()}
     >
@@ -1116,7 +1229,7 @@ function BarButton({ icon, label, title, onClick }: { icon: ReactNode; label?: s
       title={title ?? label}
       aria-label={title ?? label}
     >
-      {icon} {label}
+      {icon} {label && <span className="max-md:hidden">{label}</span>}
     </button>
   )
 }

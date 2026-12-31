@@ -97,7 +97,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
             ) : (
               <>
                 {latest && (
-                  <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
                     <ReadingNow book={latest} p={bookProgress.get(latest.id)} folder={latestFolder} />
                     {progress && <Almanac progress={progress} />}
                   </div>
@@ -229,10 +229,10 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
     ? chapters.reduce<Chapter | null>((best, c) => (!c.manual && c.start_page <= book.last_page && c.end_page >= book.last_page && (!best || c.level >= best.level) ? c : best), null)
     : null
   return (
-    <div className="flex gap-8">
+    <div className="flex gap-8 max-sm:gap-5">
       <button
         onClick={() => openBook(book.id)}
-        className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5"
+        className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5 max-sm:w-24"
         aria-label={`Open ${book.title}`}
       >
         <span className="relative block overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_8px_24px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10">
@@ -252,7 +252,7 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
             </>
           )}
         </div>
-        <h1 className="mt-1.5 line-clamp-2 font-serif text-[2.6rem] leading-[1.05] tracking-tight" title={book.title}>
+        <h1 className="mt-1.5 line-clamp-2 font-serif text-[2.6rem] leading-[1.05] tracking-tight [overflow-wrap:anywhere] max-sm:text-[1.8rem]" title={book.title}>
           {book.title}
         </h1>
         {chapter && (

@@ -11,18 +11,28 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 import os  # noqa: E402
 import time  # noqa: E402
+from contextlib import asynccontextmanager  # noqa: E402
 
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .config import DATA_DIR, FRONTEND_DIST, IMAGES_DIR
 from .db import init_db
-from .routers import ai, books, docs, drafts, feedback, folders, formulas, highlight_summary, highlights, note_pages, notebooks, plan, processes, progress, questions, search, settings, study, study_course, updates
+from .routers import ai, books, docs, drafts, feedback, folders, formulas, highlight_summary, highlights, note_pages, notebooks, phone, plan, processes, progress, questions, search, settings, study, study_course, updates
+from .services import phone as phone_access
 
-app = FastAPI(title="Socrates", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    phone_access.start_if_enabled()  # if it was left on
+    yield
+    phone_access.stop()
+
+
+app = FastAPI(title="Socrates", version="0.1.0", lifespan=lifespan)
 
 # The Vite dev server (npm run dev) runs on another port during development.
 app.add_middleware(
@@ -54,6 +64,7 @@ app.include_router(search.router)
 app.include_router(feedback.router)
 app.include_router(docs.router)
 app.include_router(drafts.router)
+app.include_router(phone.router)
 app.mount("/api/images", StaticFiles(directory=IMAGES_DIR), name="images")
 
 
@@ -76,6 +87,28 @@ async def note_activity(request: Request, call_next):
     if request.url.path != "/api/idle":
         _last_seen["t"] = time.monotonic()
     return await call_next(request)
+
+
+# Requests on the phone port (services/phone.py) come from the network: only paired phones get in, and never to
+# what changes the computer itself (phone access, opening its folders, installing updates).
+OPEN_TO_PHONES = {"/pair", "/api/phone/pair", "/icon-192.png", "/favicon.ico", "/favicon.svg"}
+COMPUTER_ONLY = ("/api/phone", "/api/settings/open", "/api/updates")
+
+
+@app.middleware("http")
+async def phone_guard(request: Request, call_next):
+    server = request.scope.get("server")
+    if not server or server[1] != phone_access.PORT:
+        return await call_next(request)
+    path = request.url.path
+    if path in OPEN_TO_PHONES:
+        return await call_next(request)
+    if not phone_access.allowed(request.cookies.get(phone_access.COOKIE)):
+        return JSONResponse({"detail": "Pair this phone first."}, 401) if path.startswith("/api/") else RedirectResponse("/pair", 303)
+    if path.startswith(COMPUTER_ONLY) and not (path.startswith("/api/updates") and request.method == "GET"):
+        return JSONResponse({"detail": "Only on the computer."}, 403)
+    return await call_next(request)
+
 
 
 @app.get("/api/idle")

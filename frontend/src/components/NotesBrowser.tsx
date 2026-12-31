@@ -1,6 +1,7 @@
-import { BookOpen, ChevronDown, Folder as FolderIcon, Inbox, Loader2, NotebookPen, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, ChevronDown, Folder as FolderIcon, Inbox, Loader2, NotebookPen, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Book, type Folder, type Note, type NotePlace, type NoteQuery, type NoteSummary } from '../lib/api'
+import { useNarrow } from '../lib/narrow'
 import { editedWhen, noteLabel, upsert } from '../lib/notes'
 import { openBook, type NotesPlace } from '../lib/route'
 import { SearchBox } from './LibrarySearch'
@@ -66,6 +67,7 @@ export default function NotesBrowser({
   const editor = useRef<NoteEditorHandle>(null)
   const openId = useRef<number | null>(null) // the note in the editor, including a new one once it is stored
   const placeKey = JSON.stringify(place)
+  const narrow = useNarrow() // a phone: the list or a note, one at a time
 
   // The list for this place (and search). After notes were moved from outside (`refresh`), a note that has left
   // this place is closed.
@@ -133,11 +135,18 @@ export default function NotesBrowser({
     [onOpen, toast],
   )
 
-  // Follow the owner's choice; with nothing chosen, open the newest note.
+  // Follow the owner's choice; with nothing chosen, open the newest note (on a phone, show the list).
   useEffect(() => {
     if (noteId !== null && noteId !== openId.current) show(noteId)
-    else if (noteId === null && !open && list?.length && !q) onOpen(list[0].id)
-  }, [noteId, list, open, q, show, onOpen])
+    else if (noteId === null && !open && list?.length && !q && !narrow) onOpen(list[0].id)
+  }, [noteId, list, open, q, show, onOpen, narrow])
+
+  const back = async () => {
+    await editor.current?.flush()
+    openId.current = null
+    setOpen(null)
+    onOpen(null)
+  }
 
   const newNote = async () => {
     await editor.current?.flush()
@@ -214,7 +223,7 @@ export default function NotesBrowser({
 
   return (
     <div className={`flex min-h-0 ${className}`}>
-      <div className="flex w-80 shrink-0 flex-col border-r border-line">
+      <div className={`flex shrink-0 flex-col border-line ${narrow ? (open ? 'hidden' : 'w-full') : 'w-80 border-r'}`}>
         <div className="space-y-2 border-b border-line p-3">
           {picker}
           <div className="flex gap-2">
@@ -251,10 +260,15 @@ export default function NotesBrowser({
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={`min-w-0 flex-1 flex-col ${narrow && !open ? 'hidden' : 'flex'}`}>
         {open ? (
           <>
-            <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-xs text-muted">
+            <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-xs text-muted max-md:px-2">
+              {narrow && (
+                <button className="btn-icon h-7 w-7 shrink-0" onClick={back} title="Back">
+                  <ArrowLeft size={15} />
+                </button>
+              )}
               <button
                 className="inline-flex max-w-[60%] min-w-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-1 font-medium text-ink transition hover:border-accent"
                 onClick={(e) => setMoveMenu(e.currentTarget)}
@@ -265,11 +279,11 @@ export default function NotesBrowser({
                 <span className="truncate">{book ? book.title : folder ? folder.name : 'No folder'}</span>
                 <ChevronDown size={12} className="shrink-0 text-muted" />
               </button>
-              <span className="truncate">{current ? editedWhen(current.updated_at) : 'New note'}</span>
+              <span className="truncate max-md:hidden">{current ? editedWhen(current.updated_at) : 'New note'}</span>
               <div className="ml-auto flex items-center gap-1">
                 {book && (
-                  <button className="btn py-1 text-xs" onClick={() => openBook(book.id)}>
-                    <BookOpen size={13} /> Open book
+                  <button className="btn py-1 text-xs" onClick={() => openBook(book.id)} title="Open book">
+                    <BookOpen size={13} /> <span className="max-md:hidden">Open book</span>
                   </button>
                 )}
                 <button className="btn-icon h-7 w-7" onClick={remove} title={current ? 'Delete note' : 'Discard'}>

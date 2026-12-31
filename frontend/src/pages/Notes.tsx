@@ -1,8 +1,10 @@
-import { BookOpen, Folder as FolderIcon, Inbox, NotebookPen } from 'lucide-react'
+import { BookOpen, ChevronDown, Folder as FolderIcon, Inbox, NotebookPen } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import Menu, { MenuItem, MenuLabel, MenuSep } from '../components/Menu'
 import NotesBrowser from '../components/NotesBrowser'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Folder, type NotePlace, type NoteSummary } from '../lib/api'
+import { useNarrow } from '../lib/narrow'
 import { NOTE_ITEM_DRAG } from '../lib/notes'
 import { openNotes, showNote, type NotesPlace } from '../lib/route'
 
@@ -15,6 +17,12 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
   const [folders, setFolders] = useState<Folder[]>([])
   const [all, setAll] = useState<NoteSummary[]>([]) // for the counts
   const [refresh, setRefresh] = useState(0)
+  const narrow = useNarrow() // a phone: the places are in a menu on the title
+  const [placeMenu, setPlaceMenu] = useState<HTMLElement | null>(null)
+  const go = (p: NotesPlace) => {
+    setPlaceMenu(null)
+    openNotes(p)
+  }
   const placeKey = JSON.stringify(place)
   // placeKey stands for place
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,8 +92,8 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
   )
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-3.5rem-1px)] max-w-7xl gap-6 px-6 pt-6 pb-6">
-      <nav className="flex w-60 shrink-0 flex-col overflow-y-auto" aria-label="Notes by place">
+    <div className="mx-auto flex h-[calc(100vh-3.5rem-1px)] max-w-7xl gap-6 px-6 pt-6 pb-6 max-sm:h-[calc(100dvh-7.5rem-1px)] max-sm:p-2">
+      <nav className="flex w-60 shrink-0 flex-col overflow-y-auto max-md:hidden" aria-label="Notes by place">
         <h1 className="mb-5 px-2 font-serif text-[2.2rem] leading-tight tracking-tight">Notes</h1>
         <div className="space-y-0.5">
           {item({ kind: 'all' }, <NotebookPen size={15} />, 'All notes', counts.all)}
@@ -126,9 +134,59 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
           onChanged={loadCounts}
           refresh={refresh}
           className="flex-1"
-          picker={<h2 className="truncate px-1 font-serif text-lg leading-tight">{title}</h2>}
+          picker={
+            narrow ? (
+              <button className="flex max-w-full min-w-0 items-center gap-1 px-1 font-serif text-lg leading-tight" onClick={(e) => setPlaceMenu(e.currentTarget)} aria-haspopup="menu">
+                <span className="truncate">{title}</span>
+                <ChevronDown size={16} className="shrink-0 text-muted" />
+              </button>
+            ) : (
+              <h2 className="truncate px-1 font-serif text-lg leading-tight">{title}</h2>
+            )
+          }
         />
       </section>
+
+      {placeMenu && (
+        <Menu anchor={placeMenu} onClose={() => setPlaceMenu(null)} width={260}>
+          {(
+            [
+              [{ kind: 'all' }, <NotebookPen key="a" size={14} />, 'All notes', counts.all],
+              [{ kind: 'unfiled' }, <Inbox key="u" size={14} />, 'No folder', counts.unfiled],
+            ] as const
+          ).map(([p, icon, label, count]) => (
+            <MenuItem key={label} icon={icon} checked={same(p, place)} onClick={() => go(p)}>
+              {label} <span className="text-xs text-muted tabular-nums">{count}</span>
+            </MenuItem>
+          ))}
+          {folders.map((f) => (
+            <div key={f.id}>
+              <MenuSep />
+              <MenuItem icon={<FolderIcon size={14} />} checked={same({ kind: 'folder', id: f.id }, place)} onClick={() => go({ kind: 'folder', id: f.id })}>
+                {f.name} <span className="text-xs text-muted tabular-nums">{counts.folder.get(f.id) ?? 0}</span>
+              </MenuItem>
+              {books
+                .filter((b) => b.folder_id === f.id && counts.book.get(b.id))
+                .map((b) => (
+                  <MenuItem key={b.id} icon={<BookOpen size={13} />} checked={same({ kind: 'book', id: b.id }, place)} onClick={() => go({ kind: 'book', id: b.id })}>
+                    <span className="pl-3">{b.title}</span> <span className="text-xs text-muted tabular-nums">{counts.book.get(b.id)}</span>
+                  </MenuItem>
+                ))}
+            </div>
+          ))}
+          {loose.length > 0 && (
+            <>
+              <MenuSep />
+              <MenuLabel>Books</MenuLabel>
+              {loose.map((b) => (
+                <MenuItem key={b.id} icon={<BookOpen size={13} />} checked={same({ kind: 'book', id: b.id }, place)} onClick={() => go({ kind: 'book', id: b.id })}>
+                  {b.title} <span className="text-xs text-muted tabular-nums">{counts.book.get(b.id)}</span>
+                </MenuItem>
+              ))}
+            </>
+          )}
+        </Menu>
+      )}
     </div>
   )
 }

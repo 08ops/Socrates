@@ -3,6 +3,17 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Socrates on your phone.** An Android app shows Socrates from your computer over Wi-Fi: the library, the
+  reader, notes, study and the plan, with your books, notes and keys staying on the computer. Turn on
+  **Settings > Phone** on the computer, open the app, tap **Find my computer** (or type the address Settings
+  shows) and enter the pairing code once. Settings lists the paired phones and unpairs them. Exported notes
+  are saved in the phone's Downloads.
+- Socrates fits a phone's screen: the pages are along the bottom, the reader's panels open over the page, the
+  reader's other buttons are in a menu, text selected with a finger brings up the highlight and Socrates bar
+  along the bottom, and Notes shows the list or a note, choosing the place from the title.
+
 ## 1.13.0 (31 December 2026)
 
 - **A book's notes are opened like the book.** The tabs on the covers are gone: a book's notes are counted in

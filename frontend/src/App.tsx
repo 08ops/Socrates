@@ -1,4 +1,4 @@
-import { Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { CalendarDays, GraduationCap, Library as LibraryIcon, Moon, NotebookPen, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
 import ConnectDialog from './components/GeminiConnect'
@@ -81,14 +81,14 @@ export default function App() {
       {tour}
     </ErrorBoundary>
   ) : (
-    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+    <div className="h-full overflow-y-auto pb-16 [scrollbar-gutter:stable] sm:pb-0">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
-        <div className={`mx-auto flex h-14 items-center gap-3 px-6 ${route.view === 'notes' ? 'max-w-7xl' : 'max-w-6xl'}`}>
-          <button onClick={openLibrary} className="flex items-center gap-2.5" title="Your library">
+        <div className={`mx-auto flex h-14 items-center gap-3 px-4 sm:px-6 ${route.view === 'notes' ? 'max-w-7xl' : 'max-w-6xl'}`}>
+          <button onClick={openLibrary} className="flex shrink-0 items-center gap-2.5" title="Your library">
             <img src="/favicon.svg" alt="" className="h-7 w-7" />
-            <span className="font-serif text-[1.45rem] tracking-tight text-ink">Socrates</span>
+            <span className="font-serif text-[1.45rem] tracking-tight text-ink max-sm:hidden">Socrates</span>
           </button>
-          <nav className="ml-7 flex h-full items-stretch gap-6 text-sm">
+          <nav className="ml-7 hidden h-full items-stretch gap-6 text-sm sm:flex">
             <button className={`tab ${route.view === 'library' || route.view === 'folder' ? 'active' : ''}`} onClick={openLibrary}>
               Library
             </button>
@@ -118,6 +118,27 @@ export default function App() {
           </div>
         </div>
       </header>
+      {/* On a phone the pages are along the bottom, in reach of a thumb. */}
+      <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+        {(
+          [
+            ['Library', <LibraryIcon key="l" size={20} />, route.view === 'library' || route.view === 'folder', openLibrary],
+            ['Study', <GraduationCap key="s" size={20} />, route.view === 'study', () => openStudy()],
+            ['Notes', <NotebookPen key="n" size={20} />, route.view === 'notes', () => openNotes()],
+            ['Plan', <CalendarDays key="p" size={20} />, route.view === 'plan', openPlan],
+          ] as const
+        ).map(([label, icon, active, open]) => (
+          <button
+            key={label}
+            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[0.6875rem] font-medium ${active ? 'text-ink' : 'text-muted'}`}
+            aria-current={active ? 'page' : undefined}
+            onClick={open}
+          >
+            <span className={`rounded-full px-4 py-0.5 ${active ? 'bg-sunken' : ''}`}>{icon}</span>
+            {label}
+          </button>
+        ))}
+      </nav>
       <HeaderSlot.Provider value={slot}>
         {/* One boundary for all of Settings, so moving between its sections keeps unsaved typing. */}
         <ErrorBoundary key={route.view === 'settings' ? 'settings' : route.view === 'notes' ? `notes${JSON.stringify(route.place)}` : JSON.stringify(route)}>

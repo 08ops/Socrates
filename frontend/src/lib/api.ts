@@ -558,6 +558,20 @@ export interface Plan {
   books: Record<string, { id: number; title: string; page_count: number; last_page: number; original_name: string }>
 }
 
+/** Phone access (Settings → Phone): the computer serving Socrates to paired phones over Wi-Fi. */
+export interface PhoneStatus {
+  enabled: boolean
+  running: boolean
+  error: string
+  port: number
+  addresses: string[]
+  code: string
+  devices: { id: string; name: string; paired_at: number; seen_at: number }[]
+}
+
+/** This page is on a phone, served by the computer's phone port (see backend services/phone.py). */
+export const ON_PHONE = location.port === '48766'
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
@@ -727,6 +741,10 @@ export const api = {
   feedbackDetails: () => request<{ details: string; repo: string }>('/api/feedback'),
   connectGemini: (key: string) => request<Settings & { warning: string }>('/api/settings/gemini-key', json('POST', { api_key: key })),
   openDataFolder: () => request<{ opened: string }>('/api/settings/open', json('POST', { folder: 'data' })),
+  phone: () => request<PhoneStatus>('/api/phone'),
+  setPhone: (enabled: boolean) => request<PhoneStatus>('/api/phone', json('PUT', { enabled })),
+  newPhoneCode: () => request<PhoneStatus>('/api/phone/code', { method: 'POST' }),
+  forgetPhone: (id: string) => request<PhoneStatus>(`/api/phone/devices/${id}`, { method: 'DELETE' }),
   updates: () => request<UpdateStatus>('/api/updates'),
   checkUpdates: () => request<UpdateStatus>('/api/updates/check', { method: 'POST' }),
   downloadUpdate: () => request<UpdateStatus>('/api/updates/download', { method: 'POST' }),

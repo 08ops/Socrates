@@ -9,4 +9,9 @@ interface Window {
       gemini_key_on_clipboard?: () => Promise<string | null>
     }
   }
+  /** What the Android app (mobile/android) adds to the page. */
+  SocratesApp?: {
+    /** Saves in the phone's Downloads; returns where, or null. */
+    saveFile?: (name: string, dataBase64: string) => string | null
+  }
 }

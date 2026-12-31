@@ -3,7 +3,7 @@
  * server check GitHub (when automatic updates are on); while a check or a download runs, this follows along.
  */
 import { useSyncExternalStore } from 'react'
-import { api, type UpdateStatus } from './api'
+import { api, ON_PHONE, type UpdateStatus } from './api'
 
 let current: UpdateStatus | null = null
 let started = false
@@ -34,7 +34,8 @@ export async function installUpdate(): Promise<string | null> {
 
 function subscribe(listener: () => void) {
   listeners.add(listener)
-  if (!started) {
+  if (!started && !ON_PHONE) {
+    // a phone isn't where Socrates is updated
     started = true
     refreshUpdates()
   }

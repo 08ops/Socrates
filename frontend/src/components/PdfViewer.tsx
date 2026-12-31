@@ -134,7 +134,9 @@ export default function PdfViewer({
   const currentPage = useRef(initialPage)
   const didInitialScroll = useRef(false)
 
-  const width = Math.max(200, Math.round(Math.min(containerWidth - 48, MAX_BASE_WIDTH) * zoom))
+  const gutter = containerWidth < 640 ? 16 : 48 // the page's margin each side, narrower on a phone
+  const width = Math.max(200, Math.round(Math.min(containerWidth - gutter, MAX_BASE_WIDTH) * zoom))
+  const touching = useRef(false) // the last press was a finger
   // The book is fetched here (disguised on the way, see lib/transport) and handed to pdf.js as bytes:
   // given a URL, pdf.js would fetch a recognisable PDF, which Edge or a download manager can swallow.
   const [file, setFile] = useState<{ url: string; data: Uint8Array } | null>(null)
@@ -340,13 +342,20 @@ export default function PdfViewer({
   )
 
   useEffect(() => {
+    let timer: number | undefined
     const onChange = () => {
       const sel = window.getSelection()
+      window.clearTimeout(timer)
       if (!sel || sel.isCollapsed) onSelection(null)
+      // A finger selects by holding and dragging handles, with no mouseup at the end: the bar shows once they rest.
+      else if (touching.current) timer = window.setTimeout(() => reportSelection(), 450)
     }
     document.addEventListener('selectionchange', onChange)
-    return () => document.removeEventListener('selectionchange', onChange)
-  }, [onSelection])
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('selectionchange', onChange)
+    }
+  }, [onSelection, reportSelection])
 
   // ---- snip drawing
   useEffect(() => {
@@ -435,8 +444,9 @@ export default function PdfViewer({
       >
         <div
           ref={content}
-          className="relative px-6 py-3"
-          style={{ minWidth: width + 48 }}
+          className="relative py-3"
+          style={{ minWidth: width + gutter, paddingInline: gutter / 2 }}
+          onPointerDown={(e) => (touching.current = e.pointerType === 'touch')}
           onMouseUp={(e) => {
             const pt = { x: e.clientX, y: e.clientY }
             setTimeout(() => reportSelection(pt), 0)
