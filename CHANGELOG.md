@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.15.0 (31 December 2026)
 
 - An iPhone can keep Socrates on its home screen: in Safari, open the address in **Settings > Phone**, pair,
   then Share > **Add to Home Screen**. It opens full screen with Socrates's icon.
