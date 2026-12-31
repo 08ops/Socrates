@@ -59,7 +59,7 @@ import { plural } from '../lib/library'
 import { overlap, pageMarks, type MarkedQuestion } from '../lib/questions'
 import { escapeHtml } from '../lib/markdown'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
-import { openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
+import { openBookNotes, openFolder, openLibrary, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
 import { useUpdates } from '../lib/updates'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
@@ -938,6 +938,7 @@ export default function Reader({
               onFormulaSheet={() => setFormulaSheet(true)}
               onHighlightSummary={openHighlightNotes}
               onProcesses={openProcesses}
+              onNote={(id) => openBookNotes(bookId, id)}
             />
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'notes' ? 'block' : 'hidden'}`}>

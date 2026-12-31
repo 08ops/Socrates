@@ -30,6 +30,7 @@ export type FolderView = 'order' | 'recent'
 const KEYS = {
   zoom: 'socrates-zoom',
   outline: 'socrates-outline',
+  notesList: 'socrates-notes-list',
   pages: 'socrates-pages',
   oldInvert: 'socrates-invert', // before page styles: '1' meant dark pages
   panelWidth: 'socrates-panel-width',
@@ -66,6 +67,10 @@ export const reading = {
 
   outline: () => get(KEYS.outline) !== '0',
   setOutline: (on: boolean) => set(KEYS.outline, on ? '1' : '0'),
+
+  /** The list beside a book's notes. */
+  notesList: () => get(KEYS.notesList) === '1',
+  setNotesList: (on: boolean) => set(KEYS.notesList, on ? '1' : '0'),
 
   pages: (): PageStyle => {
     const v = get(KEYS.pages)

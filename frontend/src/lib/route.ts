@@ -1,8 +1,8 @@
 import type { CourseRef } from './api'
 
 /**
- * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/study,
- * #/study/folder/3, #/notes, #/notes/folder/3?note=12 (also /book/5 and /unfiled), #/plan, #/settings/appearance
+ * Hash routes: #/ (library), #/folder/3, #/book/5?page=12&q=words&ask=question&scope=library, #/book/5/notes?note=12,
+ * #/study, #/study/folder/3, #/notes, #/notes/folder/3?note=12 (also /book/5 and /unfiled), #/plan, #/settings/appearance
  */
 
 export const SETTINGS_SECTIONS = ['appearance', 'text', 'reading', 'socrates', 'ai', 'study', 'updates', 'feedback', 'about'] as const
@@ -23,6 +23,7 @@ export type Route =
   | { view: 'notes'; place: NotesPlace; note: number | null }
   | { view: 'folder'; id: number }
   | ({ view: 'book'; id: number } & BookOptions)
+  | { view: 'bookNotes'; id: number; note: number | null } // a book's notes, read like the book
   | { view: 'study'; course: CourseRef | null } // null: every course
   | { view: 'plan' }
   | { view: 'settings'; section: SettingsSection }
@@ -47,10 +48,11 @@ export function parseRoute(hash = window.location.hash): Route {
   if (folder) return { view: 'folder', id: Number(folder[1]) }
   const study = path.match(/^\/study(?:\/(folder|book)\/(\d+))?/)
   if (study) return { view: 'study', course: study[1] ? { kind: study[1] as CourseRef['kind'], id: Number(study[2]) } : null }
-  const book = path.match(/^\/book\/(\d+)(\/study)?/)
+  const book = path.match(/^\/book\/(\d+)(\/study|\/notes)?/)
   if (!book) return { view: 'library' }
-  if (book[2]) return { view: 'study', course: { kind: 'book', id: Number(book[1]) } } // older links
   const params = new URLSearchParams(query)
+  if (book[2] === '/notes') return { view: 'bookNotes', id: Number(book[1]), note: Number(params.get('note')) || null }
+  if (book[2]) return { view: 'study', course: { kind: 'book', id: Number(book[1]) } } // older links
   const page = Number(params.get('page')) || undefined
   const scope = params.get('scope')
   return {
@@ -76,6 +78,13 @@ export function bookHash(id: number, o: BookOptions = {}) {
 export const openBook = (id: number, o?: BookOptions) => {
   window.location.hash = bookHash(id, o)
 }
+export const bookNotesHash = (id: number, note?: number | null) => `#/book/${id}/notes${note ? `?note=${note}` : ''}`
+/** A book's notes, side by side, read like the book. */
+export const openBookNotes = (id: number, note?: number | null) => {
+  window.location.hash = bookNotesHash(id, note)
+}
+/** Note which of a book's notes is showing, without adding a step to Back. */
+export const showBookNote = (id: number, note: number | null) => window.history.replaceState(window.history.state, '', bookNotesHash(id, note))
 export const openFolder = (id: number) => {
   window.location.hash = `#/folder/${id}`
 }

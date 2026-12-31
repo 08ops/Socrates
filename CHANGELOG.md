@@ -10,6 +10,13 @@ What changed in each version of Socrates. Downloads are on the
   place, a section at a time, the part it's on lit up as the new text comes in. Sections the request doesn't
   touch are left alone, and changed ones are marked in the margin. Keep the changes or Undo them; Ctrl+Z also
   takes the whole edit back in one step. Pictures in the note stay where they are.
+- **A book's notes, from the library.** A book with notes has a tab on the side of its cover with how many
+  there are (the book you're reading has a Notes button too). It opens the notes like the book: one note after
+  another, side by side, with Socrates beside them. Scroll sideways to go from note to note (a trackpad, Shift
+  and the mouse wheel, the wheel over the notes at the edges, the arrows, the dots, ← and →, or the list).
+  Socrates answers about the note you're on, and Explain, Simplify, Socratic, Define and Ask are in the menu
+  over text you select. What writes notes (summaries, formula sheets, notes from highlights, processes) stays in
+  the book. In the book's chat, a question asked from the notes says so; click it to go to that note.
 
 ## 1.11.0 (30 December 2026)
 

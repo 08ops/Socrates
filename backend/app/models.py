@@ -83,6 +83,7 @@ class ChatMessage(SQLModel, table=True):
     quote: Optional[str] = None  # the part of an earlier answer the student is replying to
     image: Optional[str] = None  # file name in data/images
     page: Optional[int] = None
+    note_id: Optional[int] = None  # asked on the notes page: about this note rather than a page
     provider: Optional[str] = None  # which model answered, e.g. "Gemini (gemini-2.5-flash-lite)"
     # For answers drawn from several books: JSON [{"tag": "B1", "book_id": 3, "title": "...", "pages": [12, 14]}]
     sources: Optional[str] = None

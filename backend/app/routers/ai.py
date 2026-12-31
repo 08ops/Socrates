@@ -13,10 +13,11 @@ from sqlmodel import Session, delete, select
 
 from ..config import IMAGES_DIR
 from ..db import engine, get_session
-from ..models import Book, Chapter, ChatMessage, Folder, Summary
+from ..models import Book, Chapter, ChatMessage, Folder, Notebook, Summary
 from ..services import gemini_service as gem
 from ..services import drafts, formula_sheet, pdf_service, processes, search_service, tutor
 from .books import book_path, get_book
+from .notebooks import note_markdown
 from .search import scope_books, searchable
 
 router = APIRouter(prefix="/api/books", tags=["ai"])
@@ -117,6 +118,7 @@ class AskIn(BaseModel):
     quote: str = ""  # replying to this part of an earlier answer
     page: int | None = None
     image: str | None = None  # name of a snip in data/images
+    note_id: int | None = None  # asked on the notes page: about this note instead of a page
 
 
 def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
@@ -135,6 +137,7 @@ def _history(session: Session, book_id: int) -> list[tuple[str, str]]:
                     quote=m.quote or "",
                     page=m.page,
                     snip_png=b"1" if m.image else None,
+                    about_note=m.note_id is not None,
                 )
             )
         else:
@@ -153,6 +156,9 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     if not (body.question.strip() or body.selection.strip() or body.quote.strip() or body.image or mode in CHAPTER_MODES | PAGE_MODES):
         raise HTTPException(400, "Ask a question, select some text, or snip part of a page first.")
 
+    about = session.get(Notebook, body.note_id) if body.note_id is not None else None
+    if body.note_id is not None and not about:
+        raise HTTPException(404, "That note isn't here any more.")
     page = max(1, min(book.page_count, body.page or book.last_page))
     path = book_path(book)
     chapter = chapter_for_page(session, book_id, page)
@@ -163,6 +169,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
     figs: list[processes.Figure] = []
     if mode in gem.LIBRARY_MODES:
         sources, library = _search_books(session, book, mode, f"{body.question} {body.selection}".strip(), body.question)
+        context_pages, chapter = [], None
+    elif about and mode != "book":  # the note is what's being read
         context_pages, chapter = [], None
     elif mode in CHAPTER_MODES and not (body.selection.strip() or body.image):
         start, end, chapter = chapter_range(session, book, page, body.question)
@@ -191,6 +199,8 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
             # Scanned page: let Gemini look at the page itself.
             context_images.append((page, pdf_service.render_page_png(path, page, zoom=1.5)))
 
+    if about:
+        page = None  # a note has no page
     inp = gem.AskInput(
         mode=mode,
         book_title=book.title,
@@ -198,6 +208,9 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         selection=body.selection.strip()[:8000],
         quote=body.quote.strip()[:8000],
         page=page,
+        about_note=about is not None,
+        note_title=about.title.strip() if about else "",
+        note_text=note_markdown(about.content) if about else "",
         chapter_title=chapter.title if chapter else None,
         context_pages=context_pages,
         context_images=context_images,
@@ -225,11 +238,13 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         quote=inp.quote or None,
         image=body.image if inp.snip_png else None,
         page=page,
+        note_id=about.id if about else None,
     )
     session.add(user_msg)
     session.commit()
     session.refresh(user_msg)
     user_id = user_msg.id
+    note_id = user_msg.note_id
 
     def run() -> Iterator[str]:
         yield sse({"user": user_msg.model_dump(mode="json")})
@@ -269,7 +284,9 @@ def ask(book_id: int, body: AskIn, session: Session = Depends(get_session)) -> S
         if mode == "process":  # each [[FIGURE n]] becomes the figure, cut out of the page (none when they weren't seen)
             content = processes.place_figures(content, figs, lambda f: processes.save_figure(path, f))
         with Session(engine) as s:
-            reply = ChatMessage(book_id=book_id, role="model", content=content, mode=mode, page=page, provider=provider, sources=sources_json)
+            reply = ChatMessage(
+                book_id=book_id, role="model", content=content, mode=mode, page=page, note_id=note_id, provider=provider, sources=sources_json
+            )
             s.add(reply)
             s.commit()
             s.refresh(reply)

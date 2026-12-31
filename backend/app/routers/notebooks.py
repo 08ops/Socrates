@@ -75,6 +75,20 @@ def plain_text(content: str) -> tuple[str, int]:
     return "\n".join(out), images
 
 
+def note_markdown(content: str) -> str:
+    """A note as Markdown for Socrates to read: pictures become their captions (notes from before Markdown, plain text)."""
+    content = content or ""
+    if content.lstrip().startswith("{"):
+        text, _images = plain_text(content)
+        return text
+
+    def picture(m: re.Match) -> str:
+        alt = m.group(1).split("|")[0].strip()
+        return f"[picture: {alt}]" if alt else "[picture]"
+
+    return re.sub(r"<img\b[^>]*>", "[picture]", re.sub(r"!\[([^\]]*)\]\([^)]*\)", picture, content))
+
+
 def _snippet(text: str, q: str) -> str:
     """The start of the text, or the part around the first match of `q`."""
     i = text.lower().find(q.lower()) if q else -1

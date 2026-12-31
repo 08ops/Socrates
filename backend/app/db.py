@@ -26,7 +26,7 @@ def init_db() -> None:
 _NEW_COLUMNS = {
     "book": {"folder_id": "INTEGER", "course_type": "VARCHAR"},
     "folder": {"course_type": "VARCHAR"},
-    "chatmessage": {"provider": "VARCHAR", "sources": "VARCHAR", "quote": "VARCHAR"},
+    "chatmessage": {"provider": "VARCHAR", "sources": "VARCHAR", "quote": "VARCHAR", "note_id": "INTEGER"},
     "notebook": {"folder_id": "INTEGER", "created_at": "DATETIME"},
     "summary": {"provider": "VARCHAR"},
     "highlight": {"kind": "VARCHAR NOT NULL DEFAULT 'text'", "image": "VARCHAR NOT NULL DEFAULT ''"},

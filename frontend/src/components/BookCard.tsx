@@ -1,8 +1,8 @@
-import { Folder as FolderIcon, FolderMinus, FolderPlus, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { Folder as FolderIcon, FolderMinus, FolderPlus, Loader2, MoreHorizontal, NotebookPen, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Book, BookProgress, Folder } from '../lib/api'
 import { BOOK_DRAG, position, type MoveTarget } from '../lib/library'
-import { openBook } from '../lib/route'
+import { openBook, openBookNotes } from '../lib/route'
 import { lengthLabel } from '../lib/slides'
 import Menu, { MenuItem, MenuLabel, MenuSep } from './Menu'
 
@@ -37,6 +37,31 @@ export function Cover({ book, className = '' }: { book: Pick<Book, 'id' | 'title
   )
 }
 
+/** The edges of a few pages tucked in behind a cover: the book has notes. Goes just before the cover, in a box around it. */
+export function NoteSheets() {
+  return (
+    <>
+      <span className="absolute top-3 bottom-4 -right-2 w-4 rounded-r-sm bg-[#efe8d8] ring-1 ring-black/10" aria-hidden />
+      <span className="absolute top-1.5 bottom-2 -right-1 w-4 rounded-r-sm bg-[#f8f4ea] ring-1 ring-black/10" aria-hidden />
+    </>
+  )
+}
+
+/** A tab sticking out of the side of a cover, with how many notes the book has: opens them. */
+export function NotesTab({ book, count, className = '' }: { book: Pick<Book, 'id' | 'title'>; count: number; className?: string }) {
+  return (
+    <button
+      onClick={() => openBookNotes(book.id)}
+      className={`absolute z-10 flex flex-col items-center gap-1 rounded-r-md bg-[#fbf8f0] py-1.5 pr-1 pl-1.5 text-[#6b5531] shadow-[0_1px_2px_rgb(0_0_0/0.2),0_3px_8px_-2px_rgb(0_0_0/0.25)] ring-1 ring-black/10 transition hover:translate-x-0.5 hover:bg-white focus-visible:outline-2 focus-visible:outline-accent ${className}`}
+      aria-label={`${count} note${count === 1 ? '' : 's'} on ${book.title}`}
+      title="Notes"
+    >
+      <NotebookPen size={13} />
+      <span className="text-[0.6875rem] leading-none font-semibold tabular-nums">{count}</span>
+    </button>
+  )
+}
+
 export function BookCard({
   book: b,
   p,
@@ -51,6 +76,7 @@ export function BookCard({
   onRemove: (b: Book) => void
 }) {
   const pct = position(b)
+  const notes = p?.notes ?? 0
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const [dragged, setDragged] = useState(false)
   const current = folders.find((f) => f.id === b.folder_id)
@@ -69,6 +95,7 @@ export function BookCard({
     >
       <button onClick={() => openBook(b.id)} className="block w-full text-left">
         <div className="relative transition duration-200 group-hover:-translate-y-1">
+          {notes > 0 && <NoteSheets />}
           <div className="relative overflow-hidden rounded-[3px] shadow-[0_1px_2px_rgb(0_0_0/0.18),0_6px_16px_-6px_rgb(0_0_0/0.3)] ring-1 ring-black/10 transition-shadow duration-200 group-hover:shadow-[0_1px_2px_rgb(0_0_0/0.18),0_14px_28px_-8px_rgb(0_0_0/0.35)]">
             <Cover book={b} className="aspect-[3/4] w-full" />
             <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-r from-black/25 to-transparent" />
@@ -89,6 +116,7 @@ export function BookCard({
           {p && p.due > 0 && <span className="font-semibold text-ribbon"> · {p.due} due</span>}
         </div>
       </button>
+      {notes > 0 && <NotesTab book={b} count={notes} className="top-6 -right-3.5 duration-200 group-hover:-translate-y-1" />}
       <button
         onClick={(e) => setMenu(e.currentTarget)}
         className={`absolute top-2 right-2 rounded-md bg-black/45 p-1.5 text-white transition group-hover:opacity-100 hover:bg-black/65 focus:opacity-100 ${menu ? 'opacity-100' : 'opacity-0'}`}

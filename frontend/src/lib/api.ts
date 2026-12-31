@@ -86,6 +86,7 @@ export interface ChatMessage {
   quote?: string | null // the part of an earlier answer this question replies to
   image: string | null
   page: number | null
+  note_id?: number | null // asked on the notes page, about this note
   provider?: string | null
   sources?: string | null // JSON Source[] for answers from several books
   created_at: string
@@ -420,6 +421,7 @@ export interface BookProgress {
   due: number
   quiz_average: number | null
   quizzes: number
+  notes: number
 }
 
 export interface Progress {

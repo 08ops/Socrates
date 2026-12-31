@@ -10,6 +10,7 @@ import { HeaderSlot } from './lib/headerSlot'
 import { bookHash, openLibrary, openNotes, openPlan, openSettings, openStudy, parseRoute } from './lib/route'
 import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
+import BookNotes from './pages/BookNotes'
 import FolderPage from './pages/Folder'
 import Library from './pages/Library'
 import NotesPage from './pages/Notes'
@@ -64,6 +65,11 @@ export default function App() {
   return route.view === 'book' ? (
     <ErrorBoundary key={JSON.stringify(route)}>
       <Reader key={bookHash(route.id, route)} bookId={route.id} options={route} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={showSettings} />
+      {tour}
+    </ErrorBoundary>
+  ) : route.view === 'bookNotes' ? (
+    <ErrorBoundary key={`notes${route.id}`}>
+      <BookNotes key={route.id} bookId={route.id} noteId={route.note} dark={dark} onToggleTheme={toggleTheme} onOpenSettings={showSettings} />
       {tour}
     </ErrorBoundary>
   ) : (

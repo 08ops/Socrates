@@ -195,6 +195,10 @@ class AskInput:
     library_books: list[tuple[str, str]] = field(default_factory=list)
     library_pages: list[tuple[str, int, str]] = field(default_factory=list)
     scope_name: str = ""  # e.g. 'the folder "Physics"' or "your whole library"
+    # Asked on the notes page: about one of the student's notes rather than a page (its text, when there is any).
+    about_note: bool = False
+    note_title: str = ""
+    note_text: str = ""
     # A job that isn't tutoring (e.g. tidying notes): the whole system prompt, with `question` as the whole request.
     system: str = ""
     # How freely the model words its reply; None for the usual 0.6. Low for jobs that must copy faithfully.
@@ -256,7 +260,7 @@ def visible_prompt(inp: AskInput) -> str:
     if inp.quote:
         parts.append(f'Replying to this part of your earlier answer:\n"""\n{inp.quote.strip()}\n"""')
     if inp.selection:
-        where = f" (page {inp.page})" if inp.page else ""
+        where = " (from my note)" if inp.about_note else f" (page {inp.page})" if inp.page else ""
         parts.append(f'Selected passage{where}:\n"""\n{inp.selection.strip()}\n"""')
     if inp.snip_png:
         parts.append(f"[An image snipped from page {inp.page} is attached.]")
@@ -269,10 +273,20 @@ def visible_prompt(inp: AskInput) -> str:
         parts.append(question or ("Please explain this part." if inp.quote else "Please explain this."))
     else:
         task = MODE_INSTRUCTIONS.get(inp.mode, MODE_INSTRUCTIONS["explain"])
-        if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify", "process") and inp.page:
-            question = f"Page {inp.page}, the page I'm on."
+        if not (question or has_material or inp.quote) and inp.mode in ("explain", "simplify", "process"):
+            if inp.about_note:
+                question = "The note I'm reading."
+            elif inp.page:
+                question = f"Page {inp.page}, the page I'm on."
         parts.append(f"Task: {task}" + (f"\n\nMy question: {question}" if question else ""))
     return "\n\n".join(parts)
+
+
+NOTE_RULE = (
+    "\nRight now the student is reading one of their own notes on this book, not a page of it. Treat the note as "
+    "the material being studied: where a task speaks of pages, it means the note. Don't give page numbers for "
+    "what comes from the note."
+)
 
 
 def system_prompt(inp: AskInput) -> str:
@@ -288,6 +302,8 @@ def system_prompt(inp: AskInput) -> str:
             "\nFor this question you can also see pages from the student's other books. Each book has a tag "
             "such as [B1]; cite pages as [B1 p. 12] so the student can open them."
         )
+    if inp.about_note:
+        system += NOTE_RULE
     return system + preferences()
 
 
@@ -305,6 +321,9 @@ def context_block(inp: AskInput, per_page_chars: int = 6000) -> str:
     """The surrounding book pages as one text block ("" if there is no text)."""
     if inp.mode in LIBRARY_MODES:
         return library_block(inp, per_page_chars)
+    if inp.note_text.strip() and inp.mode != "book":
+        title = f' "{inp.note_title}"' if inp.note_title else ""
+        return f"[My note{title}, the one I'm reading]\n<<<\n{inp.note_text.strip()[: per_page_chars * 3]}\n>>>"
     if not inp.context_pages:
         return ""
     first, last = inp.context_pages[0][0], inp.context_pages[-1][0]

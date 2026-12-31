@@ -17,7 +17,24 @@ export function commandsFor(
   canHighlights = false,
   canProcesses = false,
   canSummarize = false,
+  inNotes = false,
 ): Command[] {
+  // On the notes page questions are about the note showing, and what makes notes is left out.
+  if (inNotes)
+    return [
+      { name: 'explain', mode: 'explain', does: 'Explain this note or selection' },
+      { name: 'simplify', mode: 'simplify', does: 'Explain it simply' },
+      { name: 'define', mode: 'define', does: 'Define a term', arg: { label: 'term', required: true } },
+      { name: 'quiz', mode: 'quiz', does: 'Quiz me on this note', session: 'quiz' },
+      { name: 'socratic', mode: 'socratic', does: 'Teach me with questions', session: 'socratic' },
+      { name: 'book', mode: 'book', does: 'Answer from the whole book', arg: { label: 'question', required: true } },
+      ...(folder
+        ? [{ name: 'folder', mode: 'folder' as const, does: `Answer from “${folder.name}”`, arg: { label: 'question', required: true } }]
+        : []),
+      { name: 'all', mode: 'library', does: 'Answer from all your books', arg: { label: 'question', required: true } },
+      ...(canStudy ? [{ name: 'study', action: 'study' as const, does: 'Open the study page' }] : []),
+      { name: 'clear', action: 'clear', does: 'Start a new conversation' },
+    ]
   return [
     { name: 'explain', mode: 'explain', does: 'Explain this page or selection' },
     { name: 'simplify', mode: 'simplify', does: 'Explain it simply' },
