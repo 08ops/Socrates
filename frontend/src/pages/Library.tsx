@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, ON_PHONE, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
 import { openConnect } from '../lib/connect'
+import { OFFLINE } from '../lib/offline'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { isSlides, lengthLabel } from '../lib/slides'
 import { openBook, openFolder, openStudy } from '../lib/route'
@@ -66,7 +67,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
       </InHeader>
 
       <div className="mx-auto max-w-6xl px-6 pt-10 pb-24">
-        {settings && !settings.has_key && (
+        {settings && !settings.has_key && !OFFLINE && (
           <button
             onClick={() => openConnect()}
             className="mb-10 flex w-full items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft/60 px-4 py-3 text-left text-sm transition hover:border-accent"
@@ -84,7 +85,11 @@ export default function Library({ settings }: { settings: Settings | null }) {
             <Loader2 className="animate-spin" />
           </div>
         ) : books.length === 0 && folders.length === 0 ? (
-          <Welcome uploading={upload.uploading} onPick={upload.pick} />
+          OFFLINE ? (
+            <div className="py-24 text-center text-muted">No books kept on this phone</div>
+          ) : (
+            <Welcome uploading={upload.uploading} onPick={upload.pick} />
+          )
         ) : (
           <>
             {q.trim() ? (
@@ -140,20 +145,22 @@ export default function Library({ settings }: { settings: Settings | null }) {
 
                 <section className="mt-16">
                   <SectionHead title={folders.length ? 'Not in a folder' : 'Books'} count={loose.length}>
-                    {folders.length === 0 && (
+                    {folders.length === 0 && !OFFLINE && (
                       <button className="btn" onClick={() => setCreating(true)}>
                         <FolderPlus size={15} /> New folder
                       </button>
                     )}
-                    <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
-                      {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
-                    </button>
+                    {!OFFLINE && (
+                      <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
+                        {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
+                      </button>
+                    )}
                   </SectionHead>
                   <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                     {loose.map((b) => (
                       <BookCard key={b.id} book={b} p={bookProgress.get(b.id)} folders={folders} onMove={move} onRemove={remove} />
                     ))}
-                    <AddTile uploading={upload.uploading} onPick={upload.pick} />
+                    {!OFFLINE && <AddTile uploading={upload.uploading} onPick={upload.pick} />}
                   </div>
                 </section>
 

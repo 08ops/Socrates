@@ -1,11 +1,14 @@
-import { Folder as FolderIcon, FolderMinus, FolderPlus, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { Download, Folder as FolderIcon, FolderMinus, FolderPlus, HardDriveDownload, Loader2, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import type { Book, BookProgress, Folder } from '../lib/api'
+import { ON_PHONE, type Book, type BookProgress, type Folder } from '../lib/api'
 import { BOOK_DRAG, position, type MoveTarget } from '../lib/library'
+import { CAN_KEEP, OFFLINE, useKept } from '../lib/offline'
+import { dropBook, keepBook, saveToPhone } from '../lib/offlineSync'
 import { openBook } from '../lib/route'
 import { lengthLabel } from '../lib/slides'
 import Menu, { MenuItem, MenuLabel, MenuSep } from './Menu'
 import NotesButton from './NotesButton'
+import { useToast } from './Toast'
 
 /** The notes count in a book's line of details ("244 pages · 50% · 3 notes"). */
 export const NOTES_LINK = 'inline-flex items-center gap-1 font-medium text-ink/75 underline-offset-2 hover:text-ink hover:underline'
@@ -59,6 +62,13 @@ export function BookCard({
   const [dragged, setDragged] = useState(false)
   const current = folders.find((f) => f.id === b.folder_id)
   const close = () => setMenu(null)
+  const kept = String(b.id) in useKept()
+  const toast = useToast()
+  const save = () =>
+    saveToPhone(b).then(
+      (where) => where !== '' && toast(where ? `Saved in ${where}` : "Couldn't save it on the phone", where ? 'info' : 'error'),
+      (e: Error) => toast(e.message, 'error'),
+    )
 
   return (
     <div
@@ -98,19 +108,49 @@ export function BookCard({
           </>
         )}
         {!b.has_text && ' · scanned'}
+        {kept && !OFFLINE && ' · on phone'}
         {p && p.due > 0 && <span className="font-semibold text-ribbon"> · {p.due} due</span>}
       </div>
-      <button
-        onClick={(e) => setMenu(e.currentTarget)}
-        className={`absolute top-2 right-2 rounded-md bg-black/45 p-1.5 text-white transition group-hover:opacity-100 hover:bg-black/65 focus:opacity-100 ${menu ? 'opacity-100' : 'opacity-0'}`}
-        aria-label={`Options for ${b.title}`}
-        aria-haspopup="menu"
-        title="Move or remove"
-      >
-        <MoreHorizontal size={15} />
-      </button>
+      {!OFFLINE && (
+        <button
+          onClick={(e) => setMenu(e.currentTarget)}
+          className={`absolute top-2 right-2 rounded-md bg-black/45 p-1.5 text-white transition group-hover:opacity-100 hover:bg-black/65 focus:opacity-100 max-md:opacity-100 ${menu ? 'opacity-100' : 'opacity-0'}`}
+          aria-label={`Options for ${b.title}`}
+          aria-haspopup="menu"
+          title="Move or remove"
+        >
+          <MoreHorizontal size={15} />
+        </button>
+      )}
       {menu && (
         <Menu anchor={menu} onClose={close}>
+          {ON_PHONE && (
+            <>
+              <MenuItem
+                icon={<Download size={14} />}
+                onClick={() => {
+                  close()
+                  save()
+                }}
+              >
+                Save to phone
+              </MenuItem>
+              {CAN_KEEP && (
+                <MenuItem
+                  icon={<HardDriveDownload size={14} />}
+                  checked={kept}
+                  onClick={() => {
+                    close()
+                    if (kept) dropBook(b.id)
+                    else keepBook(b)
+                  }}
+                >
+                  Keep on phone
+                </MenuItem>
+              )}
+              <MenuSep />
+            </>
+          )}
           <MenuLabel>Move to folder</MenuLabel>
           {folders.map((f) => (
             <MenuItem

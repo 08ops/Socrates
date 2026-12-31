@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
 import ConnectDialog from './components/GeminiConnect'
 import ErrorBoundary from './components/ErrorBoundary'
+import OfflineSync, { OfflineBar } from './components/Offline'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
 import { HeaderSlot } from './lib/headerSlot'
+import { OFFLINE } from './lib/offline'
 import { bookHash, openLibrary, openNotes, openPlan, openSettings, openStudy, parseRoute } from './lib/route'
 import { openTour } from './lib/tour'
 import { useUpdates } from './lib/updates'
@@ -59,6 +61,7 @@ export default function App() {
       <Tour settings={settings} onSettings={setSettings} />
       <ConnectDialog settings={settings} onSettings={setSettings} />
       <DocViewer />
+      <OfflineSync />
     </>
   )
 
@@ -92,15 +95,19 @@ export default function App() {
             <button className={`tab ${route.view === 'library' || route.view === 'folder' ? 'active' : ''}`} onClick={openLibrary}>
               Library
             </button>
-            <button className={`tab ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
-              Study
-            </button>
+            {!OFFLINE && (
+              <button className={`tab ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
+                Study
+              </button>
+            )}
             <button className={`tab ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
               Notes
             </button>
-            <button className={`tab ${route.view === 'plan' ? 'active' : ''}`} onClick={openPlan}>
-              Plan
-            </button>
+            {!OFFLINE && (
+              <button className={`tab ${route.view === 'plan' ? 'active' : ''}`} onClick={openPlan}>
+                Plan
+              </button>
+            )}
           </nav>
           <div ref={setSlot} className="ml-auto flex min-w-0 justify-end" />
           <div className="flex items-center gap-1">
@@ -117,6 +124,7 @@ export default function App() {
             </button>
           </div>
         </div>
+        <OfflineBar />
       </header>
       {/* On a phone the pages are along the bottom, in reach of a thumb. */}
       <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
@@ -127,17 +135,19 @@ export default function App() {
             ['Notes', <NotebookPen key="n" size={20} />, route.view === 'notes', () => openNotes()],
             ['Plan', <CalendarDays key="p" size={20} />, route.view === 'plan', openPlan],
           ] as const
-        ).map(([label, icon, active, open]) => (
-          <button
-            key={label}
-            className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[0.6875rem] font-medium ${active ? 'text-ink' : 'text-muted'}`}
-            aria-current={active ? 'page' : undefined}
-            onClick={open}
-          >
-            <span className={`rounded-full px-4 py-0.5 ${active ? 'bg-sunken' : ''}`}>{icon}</span>
-            {label}
-          </button>
-        ))}
+        )
+          .filter(([label]) => !OFFLINE || (label !== 'Study' && label !== 'Plan'))
+          .map(([label, icon, active, open]) => (
+            <button
+              key={label}
+              className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[0.6875rem] font-medium ${active ? 'text-ink' : 'text-muted'}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={open}
+            >
+              <span className={`rounded-full px-4 py-0.5 ${active ? 'bg-sunken' : ''}`}>{icon}</span>
+              {label}
+            </button>
+          ))}
       </nav>
       <HeaderSlot.Provider value={slot}>
         {/* One boundary for all of Settings, so moving between its sections keeps unsaved typing. */}

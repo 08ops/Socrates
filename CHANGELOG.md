@@ -3,6 +3,14 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Save to phone**, in a book's menu on the phone: the book's PDF in the phone's Downloads (Android) or Files
+  (iPhone), to read in any PDF app.
+- **Keep on phone** (with the Android app 1.17.0): the book, its notes and highlights stay on the phone and open
+  with the computer off or away from home. Highlights, note changes, new notes, the page you're on and reading
+  time made offline are counted in an **Offline** bar and sent to the computer the next time the app reaches it.
+
 ## 1.16.0 (31 December 2026)
 
 - **Connect a phone**, at the top of the library: it turns phone access on and shows a QR code. Scan it with the

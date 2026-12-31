@@ -1,3 +1,4 @@
+import { OFFLINE, offlineRequest, remember, writeOffline } from './offline'
 import { fetchFile } from './transport'
 
 export interface Book {
@@ -570,9 +571,10 @@ export interface PhoneStatus {
 }
 
 /** This page is on a phone, served by the computer's phone port (see backend services/phone.py). */
-export const ON_PHONE = location.port === '48766'
+export const ON_PHONE = location.port === (import.meta.env.VITE_PHONE_PORT || '48766') // another only in a build to test beside a running Socrates
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  if (OFFLINE) return offlineRequest<T>(url, init) // the phone's copy (lib/offline.ts)
   const res = await fetch(url, init)
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
@@ -584,7 +586,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(msg)
   }
-  return res.json() as Promise<T>
+  const data = (await res.json()) as T
+  remember(url, init, data)
+  return data
 }
 
 const courseQuery = (c: CourseRef) => `${c.kind}_id=${c.id}`
@@ -670,7 +674,9 @@ export const api = {
     request<LibrarySearch>(`/api/search?q=${encodeURIComponent(q)}${folderId ? `&folder_id=${folderId}` : ''}`, { signal }),
   /** keepalive lets the last report go out even while the page is closing. */
   activity: (id: number, body: { seconds: number; pages: number[] }) =>
-    fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
+    OFFLINE
+      ? writeOffline('POST', `/api/books/${id}/activity`, body).catch(() => undefined)
+      : fetch(`/api/books/${id}/activity`, { ...json('POST', body), keepalive: true }).catch(() => undefined),
 
   /** A book's conversation with Socrates, or one of its notes' (each note read as pages has its own). */
   chat: (id: number, noteId?: number | null) => request<ChatMessage[]>(`/api/books/${id}/chat${noteId ? `?note_id=${noteId}` : ''}`),

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import socket
 import threading
@@ -20,7 +21,7 @@ from pathlib import Path
 from .. import config
 
 HOST = "0.0.0.0"  # every network the computer is on
-PORT = 48766
+PORT = int(os.environ.get("SOCRATES_PHONE_PORT") or 48766)  # another only to test beside a running Socrates
 DISCOVERY_PORT = 48767
 COOKIE = "socrates_phone"
 MAX_FAILURES = 5

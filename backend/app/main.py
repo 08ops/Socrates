@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from .config import DATA_DIR, FRONTEND_DIST, IMAGES_DIR
 from .db import init_db
-from .routers import ai, books, docs, drafts, feedback, folders, formulas, highlight_summary, highlights, note_pages, notebooks, phone, plan, processes, progress, questions, search, settings, study, study_course, updates
+from .routers import ai, books, docs, drafts, feedback, folders, formulas, highlight_summary, highlights, note_pages, notebooks, offline, phone, plan, processes, progress, questions, search, settings, study, study_course, updates
 from .services import phone as phone_access
 
 
@@ -65,6 +65,7 @@ app.include_router(feedback.router)
 app.include_router(docs.router)
 app.include_router(drafts.router)
 app.include_router(phone.router)
+app.include_router(offline.router)
 app.mount("/api/images", StaticFiles(directory=IMAGES_DIR), name="images")
 
 

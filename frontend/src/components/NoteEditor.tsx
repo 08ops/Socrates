@@ -54,6 +54,7 @@ import {
   type Part,
 } from '../lib/noteAiEdit'
 import { noteLabel } from '../lib/notes'
+import { OFFLINE, writeOffline } from '../lib/offline'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
 import MathEditor, { type MathTarget } from './MathEditor'
 import Modal from './Modal'
@@ -203,8 +204,10 @@ export default function NoteEditor({
       const body = pending.current
       if (!('title' in body) && !('content' in body)) return
       pending.current = {}
-      const send = (url: string, method: string, data: unknown) =>
-        fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), keepalive: true })
+      const send = (url: string, method: string, data: Record<string, unknown>) =>
+        OFFLINE // the phone's copy: into the queue for the computer (lib/offline.ts)
+          ? writeOffline(method, url, data).catch(() => undefined)
+          : fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), keepalive: true })
       if (id.current !== null) send(`/api/notebooks/${id.current}`, 'PUT', body)
       else send('/api/notebooks', 'POST', { ...latest.current.place, title: body.title ?? latest.current.shownTitle, content: body.content ?? '' })
     }

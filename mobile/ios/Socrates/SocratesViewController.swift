@@ -18,6 +18,8 @@ final class SocratesViewController: UIViewController, WKNavigationDelegate, WKUI
         discover: () => post({ op: 'discover' }),
         // Answers straight away like Android's: the app answers this prompt itself.
         saveFile: (name, data) => prompt('\(SocratesViewController.saveFilePrompt)', JSON.stringify({ name: String(name), data: String(data) })) || null,
+        // Straight from the computer (a book's PDF); the page hears where through socratesAppDone(id).
+        download: (id, path, name) => post({ op: 'download', id: String(id), path: String(path), name: String(name) }),
       }
     })()
     """
@@ -114,6 +116,7 @@ final class SocratesViewController: UIViewController, WKNavigationDelegate, WKUI
         case "connect": connect(body["address"] as? String ?? "")
         case "forget": forget()
         case "discover": discover()
+        case "download": download(id: body["id"] as? String ?? "", path: body["path"] as? String ?? "", name: body["name"] as? String ?? "")
         default: break
         }
     }
@@ -157,18 +160,60 @@ final class SocratesViewController: UIViewController, WKNavigationDelegate, WKUI
         guard let json = request?.data(using: .utf8),
               let fields = (try? JSONSerialization.jsonObject(with: json)) as? [String: String],
               let data = fields["data"].flatMap({ Data(base64Encoded: $0) }),
-              let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
-        var name = (fields["name"] ?? "").components(separatedBy: CharacterSet(charactersIn: "\\/:*?\"<>|")).joined(separator: "_")
-        if name.isEmpty || name.hasPrefix(".") { name = "Socrates" + name }
-        let file = folder.appendingPathComponent(name)
+              let file = Self.destination(fields["name"] ?? "") else { return nil }
         do {
             try data.write(to: file, options: .atomic)
         } catch {
             return nil
         }
         DispatchQueue.main.async { [weak self] in self?.share(file) }
+        return shownAs(file)
+    }
+
+    /// Save the file at this path on the computer (a book's PDF) where Files shows it, straight from the computer,
+    /// then offer to send it on. The page hears where, or null, through socratesAppDone(id).
+    private func download(id: String, path: String, name: String) {
+        guard let url = URL(string: "http://\(server)\(path)"), let file = Self.destination(name) else { return reply(id, nil) }
+        web.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+            var request = URLRequest(url: url)
+            let host = url.host ?? ""
+            for (field, value) in HTTPCookie.requestHeaderFields(with: cookies.filter { $0.domain == host || $0.domain == "." + host }) {
+                request.setValue(value, forHTTPHeaderField: field)
+            }
+            URLSession.shared.downloadTask(with: request) { temp, response, _ in
+                // The downloaded file is deleted once this returns: moved now.
+                var saved = false
+                if let temp = temp, (response as? HTTPURLResponse)?.statusCode == 200 {
+                    try? FileManager.default.removeItem(at: file)
+                    saved = (try? FileManager.default.moveItem(at: temp, to: file)) != nil
+                }
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if saved { self.share(file) }
+                    self.reply(id, saved ? self.shownAs(file) : nil)
+                }
+            }.resume()
+        }
+    }
+
+    /// Where Files shows Socrates's files ("On My iPhone > Socrates"), under a name that can be saved.
+    private static func destination(_ name: String) -> URL? {
+        guard let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        var safe = name.components(separatedBy: CharacterSet(charactersIn: "\\/:*?\"<>|")).joined(separator: "_")
+        if safe.isEmpty || safe.hasPrefix(".") { safe = "Socrates" + safe }
+        return folder.appendingPathComponent(safe)
+    }
+
+    private func shownAs(_ file: URL) -> String {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        return "On My \(device)/Socrates/\(name)"
+        return "On My \(device)/Socrates/\(file.lastPathComponent)"
+    }
+
+    /// Answer the page's call `id` (socratesAppDone in frontend/src/lib/offline.ts).
+    private func reply(_ id: String, _ result: String?) {
+        guard let data = try? JSONSerialization.data(withJSONObject: [id, result ?? "null"]),
+              let args = String(data: data, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.socratesAppDone && window.socratesAppDone(...\(args))")
     }
 
     private func share(_ file: URL) {

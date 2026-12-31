@@ -30,6 +30,23 @@ changes. A phone can't turn phone access on or off, open folders on the computer
 Exported notes (PDF, Word, Markdown) are saved in the phone's **Downloads** on Android. On an iPhone they're
 saved in Files under **On My iPhone > Socrates**, and the share sheet opens so you can send them on.
 
+### Books on the phone
+
+A book's **⋯** menu on the phone has two more choices:
+
+- **Save to phone** puts the book's PDF in Downloads (Android) or Files (iPhone), to read in any PDF app. In a
+  phone's browser it's an ordinary download.
+- **Keep on phone** (Android app) keeps the book, its notes and its highlights on the phone, so it still opens
+  with the computer off or away from home. The book's line of details says **on phone**; choose it again to let
+  it go.
+
+When the app can't reach the computer it opens the phone's copy, with **Offline** across the top. The kept books
+open in the reader and their notes in Notes. Highlights, note changes, new notes, the page you're on and
+reading time wait on the phone, counted in the Offline bar, and go to the computer the next time the app
+reaches it (opening the app, or **Reconnect**). What needs the computer (Socrates's answers, summaries, study,
+the plan, adding books) says **Needs the computer**. A note changed on both the phone and the computer keeps
+the phone's version.
+
 ## Installing on Android
 
 Download `Socrates-Android-<version>.apk` from the phone apps' release, copy it to the phone and open it. Android
@@ -65,6 +82,15 @@ ways to get Socrates onto an iPhone:
   iPhone app asks each address on its Wi-Fi network in turn (the 254 around it).
 - The page is the same interface as on the computer. On narrow screens it rearranges: tabs along the bottom,
   the reader's panels open over the page, and a "more" menu holds the reader's other buttons.
+- Kept books: while the Android app reaches the computer, the page fetches what the reader needs for each kept
+  book and remembers the answers (`frontend/src/lib/offline.ts`, in the web view's IndexedDB), and the app
+  downloads the book's PDF, its cover, its notes' pages and the interface itself
+  (`GET /api/offline/ui` lists its files) into its own storage (`OfflineStore.java`). When the computer doesn't
+  answer, the app loads the computer's address as before but serves those files itself, so the page keeps its
+  storage, and answers anything else with 503 "Needs the computer". Changes made offline queue in the page and
+  are sent in order when it's back (`frontend/src/lib/offlineSync.ts`); a note made offline gets the computer's
+  id then. iOS doesn't let an app answer for an `http` address, so the iPhone app has Save to phone but not Keep
+  on phone.
 - Each app is a web view with a small bridge (`window.SocratesApp`) for finding computers and saving files, and
   the same connect page (`mobile/android/app/src/main/assets/connect.html`). The Android app asks for only the
   Internet and Wi-Fi state permissions. The iPhone app asks for the local network, and for the camera only if
