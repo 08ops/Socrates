@@ -53,6 +53,11 @@ For the AI you need a free Gemini key; the welcome tour shows how to get one. Be
   - **Format with AI** lays out the selected part, or the whole note, more readably: headings, bold key terms,
     lists and short paragraphs. The words stay the same: pictures never go to the AI, and a result that drops
     or adds words is refused. One **Undo** puts the note back.
+  - **Edit with AI** changes the note the way you say ("simpler", "add an example under each step", "turn this
+    into a table"), for the selected part or the whole note, with quick choices for the usual ones. Socrates
+    goes through it a section at a time and you watch the text change in place; sections the request doesn't
+    touch are left alone, and changed ones are marked in the margin. Then **Keep** or **Undo** (Ctrl+Z also
+    takes the whole edit back).
 - **Study.** Socrates makes flashcards, quizzes, a glossary and practice for each chapter, shaped by what the
   chapter's pages are: problems for maths, coding tasks for code, cases for medicine and law, translation for
   languages, essay questions for the humanities, and a mix where a chapter mixes them. It allows for lecture

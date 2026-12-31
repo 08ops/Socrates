@@ -7,14 +7,14 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from ..config import IMAGES_DIR
 from ..db import get_session
 from ..models import Book, Folder, Notebook, now
-from ..services import exporter, note_format, transport
+from ..services import exporter, note_edit, note_format, transport
 from ..services.gemini_service import GeminiError
 
 router = APIRouter(prefix="/api", tags=["notebooks"])
@@ -234,6 +234,33 @@ def format_note(body: FormatIn) -> dict:
         return note_format.format_note(body.markdown, body.title.strip())
     except GeminiError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+class EditIn(BaseModel):
+    markdown: str = Field(..., max_length=note_edit.MAX_CHARS)
+    instruction: str = Field(..., max_length=2000)
+    title: str = Field("", max_length=1000)
+    headings: list[str] = Field(default_factory=list, max_length=200)
+    focus: str = Field("", max_length=note_edit.MAX_CHARS)  # the passage selected, when it's less than the part
+
+
+@router.post("/notebooks/edit")
+def edit_note(body: EditIn) -> StreamingResponse:
+    """Edit with AI: one part of a note rewritten as the student asks, streamed. Nothing is saved; the editor
+    puts the text in as it comes."""
+    if not body.instruction.strip():
+        raise HTTPException(400, "Say what to change.")
+    if not body.markdown.strip():
+        raise HTTPException(400, "There's nothing to change yet.")
+
+    def run():
+        try:
+            for event in note_edit.stream_edit(body.markdown, body.instruction, note_edit.outline(body.title, body.headings), body.focus):
+                yield f"data: {json.dumps(event)}\n\n"
+        except GeminiError as exc:
+            yield f"data: {json.dumps({'error': str(exc), 'kind': exc.kind})}\n\n"
+
+    return StreamingResponse(run(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.delete("/notebooks/{notebook_id}")

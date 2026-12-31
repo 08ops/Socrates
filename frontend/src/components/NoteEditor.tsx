@@ -5,6 +5,7 @@ import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table'
 import type { Fragment } from '@tiptap/pm/model'
+import type { JSONContent } from '@tiptap/core'
 import {
   Bold,
   Check,
@@ -31,11 +32,28 @@ import {
   TextQuote,
   Underline,
   Undo2,
+  WandSparkles,
+  X,
 } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import { api, type DraftPart, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { api, streamPost, type DraftPart, type Note, type NotePlace, type NoteSummary } from '../lib/api'
+import { needsKey, openConnect, reasonFor } from '../lib/connect'
 import { NOTE_HIGHLIGHTS, NoteHighlight, NoteImage, type ImageAlign } from '../lib/noteExtensions'
 import { BlockMath, InlineMath, MATH_EDIT, type MathEditDetail } from '../lib/noteMath'
+import {
+  AiEditMarks,
+  aiEditKey,
+  blocksAround,
+  fragmentOf,
+  headingsOf,
+  mark,
+  markdownOf,
+  maybeUnchanged,
+  partsOf,
+  withImages,
+  type MarkedSpan,
+  type Part,
+} from '../lib/noteAiEdit'
 import { noteLabel } from '../lib/notes'
 import { renderTemplate, TEMPLATES } from '../lib/templates'
 import MathEditor, { type MathTarget } from './MathEditor'
@@ -223,6 +241,7 @@ export default function NoteEditor({
   )
 
   const editorRef = useRef<Editor | null>(null)
+  const aiBusy = useRef(false)
   const [initial] = useState(() => stored(note?.content ?? ''))
   const editor = useEditor({
     extensions: [
@@ -233,6 +252,7 @@ export default function NoteEditor({
       BlockMath,
       TableKit.configure({ table: { resizable: false } }),
       Markdown,
+      AiEditMarks,
       Placeholder.configure({
         placeholder: 'Start writing…',
       }),
@@ -240,7 +260,8 @@ export default function NoteEditor({
     content: initial.content,
     contentType: initial.contentType,
     autofocus: autoFocus ? 'end' : false,
-    onUpdate: ({ editor }) => schedule({ content: editor.getMarkdown() }),
+    // While Socrates rewrites the note, nothing is saved until it's done.
+    onUpdate: ({ editor }) => !aiBusy.current && schedule({ content: editor.getMarkdown() }),
     editorProps: {
       handlePaste: (_view, event) => {
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
@@ -371,6 +392,157 @@ export default function NoteEditor({
     toast('Formatted', 'info', { label: 'Undo', run: () => editor.chain().focus().undo().run() })
   }
 
+  /**
+   * Edit with AI: the note (or the blocks selected) goes to Socrates a part at a time with what to change, and
+   * each part's new text replaces it as it's written, so the note changes in front of you. Parts the request
+   * doesn't touch stay as they were. Then Keep, or Undo; Ctrl+Z also takes the whole edit back in one step.
+   */
+  const [aiEdit, setAiEdit] = useState<AiEditPhase | null>(null)
+  const [instruction, setInstruction] = useState('')
+  const aiAbort = useRef<AbortController | null>(null)
+  const aiBefore = useRef<JSONContent | null>(null) // the note as it was, for Undo
+  const aiScope = useRef<{ from: number; to: number; focus: string } | null>(null) // the blocks selected; null: the whole note
+
+  const openAiEdit = () => {
+    if (!editor || aiEdit?.kind === 'working') return
+    const { doc, selection } = editor.state
+    if (selection.empty) aiScope.current = null
+    else {
+      const span = blocksAround(doc, selection.from, selection.to)
+      const whole = span.from === selection.from && span.to === selection.to
+      // Less than whole blocks: Socrates is told which words to change, and keeps the rest.
+      aiScope.current = { ...span, focus: whole ? '' : doc.textBetween(selection.from, selection.to, '\n') }
+    }
+    setAiEdit({ kind: 'ask', selection: !selection.empty })
+  }
+
+  useEffect(() => () => aiAbort.current?.abort(), [])
+
+  const runAiEdit = async (asked: string) => {
+    if (!editor || !asked.trim() || aiBusy.current) return
+    const scope = aiScope.current
+    const { doc } = editor.state
+    let parts: Part[] = scope ? [{ from: scope.from, to: scope.to, heading: '' }] : partsOf(doc)
+    if (scope && markdownOf(editor, scope).length > 8000) parts = partsOf(doc, scope)
+    parts = parts.filter((p) => markdownOf(editor, p).trim())
+    if (!parts.length) return toast('Write something first', 'error')
+    const headings = headingsOf(doc)
+    aiBefore.current = editor.getJSON()
+    aiBusy.current = true
+    editor.setEditable(false, false)
+    const ctrl = new AbortController()
+    aiAbort.current = ctrl
+    let spans: MarkedSpan[] = parts.map((p) => ({ from: p.from, to: p.to, kind: 'writing' }))
+    let at = 0 // the part being written
+    let changed = 0
+    const shown = () => spans.filter((s, j) => s.kind === 'changed' || j === at)
+
+    // The part's text becomes `blocks`; the parts after it move along.
+    const put = (i: number, blocks: Fragment) => {
+      const s = spans[i]
+      const tr = editor.state.tr.replaceWith(s.from, s.to, blocks)
+      spans = spans.map((x, j) => (j === i ? { ...x, to: tr.mapping.map(s.to, 1) } : j > i ? { ...x, from: tr.mapping.map(x.from), to: tr.mapping.map(x.to) } : x))
+      editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(aiEditKey, shown()))
+      follow(spans[i].to)
+    }
+    const follow = (pos: number) => {
+      const box = scrollBox.current
+      if (!box) return
+      const c = editor.view.coordsAtPos(Math.min(pos, editor.state.doc.content.size))
+      const b = box.getBoundingClientRect()
+      if (c.bottom > b.bottom - 16) box.scrollTop += c.bottom - b.bottom + 48
+    }
+
+    for (at = 0; at < parts.length && !ctrl.signal.aborted; at++) {
+      const i = at
+      setAiEdit({ kind: 'working', part: i + 1, of: parts.length, heading: parts[i].heading })
+      mark(editor, shown())
+      const first = editor.view.nodeDOM(spans[i].from)
+      if (first instanceof HTMLElement) first.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      const original = editor.state.doc.slice(spans[i].from, spans[i].to).content
+      const markdown = markdownOf(editor, spans[i])
+      let reply = ''
+      let images: string[] = []
+      let written = false
+      let result: { markdown: string; unchanged: boolean } | null = null
+      let failure: { error: string; kind?: string } | null = null
+      let timer = 0
+      const draw = () => {
+        timer = 0
+        const text = withImages(reply, images)
+        if (!text.trim() || maybeUnchanged(reply)) return
+        put(i, fragmentOf(editor, text))
+        written = true
+      }
+      try {
+        await streamPost(
+          '/api/notebooks/edit',
+          { markdown, instruction: asked, title: shownTitle, headings, focus: scope?.focus ?? '' },
+          {
+            signal: ctrl.signal,
+            onEvent: (ev) => {
+              if (Array.isArray(ev.images)) images = ev.images as string[]
+              if (typeof ev.note === 'string') toast(ev.note)
+              if (typeof ev.t === 'string') {
+                reply += ev.t
+                if (!timer) timer = window.setTimeout(draw, 60)
+              }
+              if (ev.done) result = { markdown: String(ev.markdown ?? ''), unchanged: Boolean(ev.unchanged) }
+              if (ev.error) failure = { error: String(ev.error), kind: typeof ev.kind === 'string' ? ev.kind : undefined }
+            },
+          },
+        )
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') failure = { error: (e as Error).message }
+      }
+      window.clearTimeout(timer)
+      const got = result as { markdown: string; unchanged: boolean } | null
+      const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+      if (got && !got.unchanged && got.markdown.trim() && flat(got.markdown) !== flat(markdown) && !ctrl.signal.aborted) {
+        spans[i] = { ...spans[i], kind: 'changed' }
+        put(i, fragmentOf(editor, got.markdown))
+        changed++
+      } else if (written) put(i, original) // as it was
+      const failed = failure as { error: string; kind?: string } | null
+      if (failed) {
+        if (needsKey(failed.kind)) openConnect({ reason: reasonFor(failed.kind) })
+        else toast(failed.error, 'error')
+        break
+      }
+    }
+
+    if (changed) {
+      // One step for Ctrl+Z: the note as it was, then as it is now.
+      const now = editor.state.doc.content
+      const before = editor.schema.nodeFromJSON(aiBefore.current).content
+      editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, before).setMeta('addToHistory', false))
+      const marks = spans.filter((s) => s.kind === 'changed')
+      editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, now).setMeta(aiEditKey, marks))
+    }
+    aiBusy.current = false
+    aiAbort.current = null
+    editor.setEditable(true, false)
+    if (!changed) {
+      mark(editor, [])
+      setAiEdit(null)
+      if (!ctrl.signal.aborted) toast('Nothing to change')
+      return
+    }
+    schedule({ content: editor.getMarkdown() })
+    setAiEdit({ kind: 'review', changed })
+  }
+
+  const keepAiEdit = () => {
+    if (editor) mark(editor, [])
+    setAiEdit(null)
+    setInstruction('')
+  }
+  const undoAiEdit = () => {
+    if (!editor || !aiBefore.current) return
+    editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.content.size, editor.schema.nodeFromJSON(aiBefore.current).content).setMeta(aiEditKey, []))
+    setAiEdit(null)
+  }
+
   const download = async (format: 'pdf' | 'docx' | 'md') => {
     setExportOpen(false)
     if (!editor) return
@@ -406,6 +578,15 @@ export default function NoteEditor({
           aria-label="Note title"
         />
         <SaveBadge state={saveState} onRetry={flush} />
+        {compact ? (
+          <button className="btn-icon" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'} title="Edit with AI" aria-label="Edit with AI">
+            <WandSparkles size={15} />
+          </button>
+        ) : (
+          <button className="btn py-1" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'}>
+            <WandSparkles size={14} /> Edit with AI
+          </button>
+        )}
         {compact ? (
           <button className="btn-icon" onClick={formatWithAi} disabled={formatting} title="Format with AI" aria-label="Format with AI">
             {formatting ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
@@ -520,7 +701,19 @@ export default function NoteEditor({
           <Preview parts={formatted.parts} onParts={(parts) => setFormatted((f) => f && { ...f, parts })} bookId={null} headings={false} onBusy={setFormatChanging} />
         </Modal>
       )}
-      {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} />}
+      {aiEdit && (
+        <AiEditBar
+          phase={aiEdit}
+          instruction={instruction}
+          onInstruction={setInstruction}
+          onRun={runAiEdit}
+          onStop={() => aiAbort.current?.abort()}
+          onKeep={keepAiEdit}
+          onUndo={undoAiEdit}
+          onClose={() => setAiEdit(null)}
+        />
+      )}
+      {editor && <SelectionMenu editor={editor} onFormat={formatWithAi} onEdit={openAiEdit} />}
       {editor && <ImageMenu editor={editor} />}
       <input
         ref={fileInput}
@@ -539,6 +732,106 @@ export default function NoteEditor({
       >
         <EditorContent editor={editor} className="h-full" />
       </div>
+    </div>
+  )
+}
+
+type AiEditPhase =
+  | { kind: 'ask'; selection: boolean }
+  | { kind: 'working'; part: number; of: number; heading: string }
+  | { kind: 'review'; changed: number }
+
+const AI_EDITS: { label: string; ask: string }[] = [
+  { label: 'Shorter', ask: 'Make it shorter, keeping every key point.' },
+  { label: 'Simpler', ask: 'Explain it in simpler words.' },
+  { label: 'More detail', ask: 'Explain it in more detail.' },
+  { label: 'Bullet points', ask: 'Turn it into bullet points.' },
+  { label: 'Add examples', ask: 'Add a short example where it helps.' },
+  { label: 'Fix spelling', ask: 'Fix the spelling and grammar, and nothing else.' },
+]
+
+/** Edit with AI: what to change, how it's going, then Keep or Undo. */
+function AiEditBar({
+  phase,
+  instruction,
+  onInstruction,
+  onRun,
+  onStop,
+  onKeep,
+  onUndo,
+  onClose,
+}: {
+  phase: AiEditPhase
+  instruction: string
+  onInstruction: (s: string) => void
+  onRun: (asked: string) => void
+  onStop: () => void
+  onKeep: () => void
+  onUndo: () => void
+  onClose: () => void
+}) {
+  return (
+    <div className="border-b border-line bg-paper/70 px-3 py-2">
+      {phase.kind === 'ask' ? (
+        <>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              onRun(instruction)
+            }}
+          >
+            <WandSparkles size={15} className="shrink-0 text-accent" />
+            <span className="shrink-0 rounded-full bg-sunken px-2 py-0.5 text-[0.6875rem] text-muted">{phase.selection ? 'Selection' : 'Whole note'}</span>
+            <input
+              autoFocus
+              value={instruction}
+              onChange={(e) => onInstruction(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && onClose()}
+              placeholder="Change…"
+              aria-label="What to change"
+              className="input h-8 min-w-0 flex-1 py-1 text-sm"
+            />
+            <button className="btn-primary h-8 shrink-0 py-1" disabled={!instruction.trim()}>
+              Edit
+            </button>
+            <button type="button" className="btn-icon h-7 w-7 shrink-0" onClick={onClose} aria-label="Close">
+              <X size={14} />
+            </button>
+          </form>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {AI_EDITS.map((a) => (
+              <button key={a.label} type="button" className="chip" onClick={() => onRun(a.ask)}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : phase.kind === 'working' ? (
+        <div className="flex items-center gap-2 text-sm" role="status">
+          <Loader2 size={14} className="shrink-0 animate-spin text-accent" />
+          <span className="min-w-0 truncate">{phase.heading || 'Editing'}</span>
+          <span className="shrink-0 text-xs text-muted tabular-nums">
+            {phase.part} of {phase.of}
+          </span>
+          <button className="btn ml-auto h-7 shrink-0 py-0.5" onClick={onStop}>
+            Stop
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 text-sm" role="status">
+          <Check size={15} className="shrink-0 text-accent" />
+          <span className="min-w-0 truncate">
+            {phase.changed} part{phase.changed === 1 ? '' : 's'} changed
+          </span>
+          <button className="btn ml-auto h-7 shrink-0 py-0.5" onClick={onUndo}>
+            <Undo2 size={13} /> Undo
+          </button>
+          <button className="btn-primary h-7 shrink-0 py-0.5" onClick={onKeep}>
+            <Check size={13} /> Keep
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -713,7 +1006,7 @@ function Swatches({ current, onPick }: { current?: string; onPick: (css: string)
 }
 
 /** Over selected text: the formatting used most, so it's next to what is being formatted. */
-function SelectionMenu({ editor, onFormat }: { editor: Editor; onFormat: () => void }) {
+function SelectionMenu({ editor, onFormat, onEdit }: { editor: Editor; onFormat: () => void; onEdit: () => void }) {
   const [color, setColor] = useHighlightColor()
   const s = useEditorState({
     editor,
@@ -775,6 +1068,14 @@ function SelectionMenu({ editor, onFormat }: { editor: Editor; onFormat: () => v
         title="Format the selected part with AI"
       >
         <Sparkles size={14} /> Format
+      </button>
+      <button
+        type="button"
+        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-sunken hover:text-ink"
+        onClick={onEdit}
+        title="Edit the selected part with AI"
+      >
+        <WandSparkles size={14} /> Edit
       </button>
     </BubbleMenu>
   )

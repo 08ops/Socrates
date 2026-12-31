@@ -3,6 +3,14 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Edit with AI** in your notes: select a part (or nothing, for the whole note), say what to change, or pick
+  Shorter, Simpler, More detail, Bullet points, Add examples or Fix spelling, and watch Socrates rewrite it in
+  place, a section at a time, the part it's on lit up as the new text comes in. Sections the request doesn't
+  touch are left alone, and changed ones are marked in the margin. Keep the changes or Undo them; Ctrl+Z also
+  takes the whole edit back in one step. Pictures in the note stay where they are.
+
 ## 1.11.0 (30 December 2026)
 
 - Pictures in the book are marked like its questions, so you no longer have to snip them. Click the mark beside a

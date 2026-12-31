@@ -285,6 +285,39 @@ body {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   pointer-events: none;
 }
+/* Edit with AI: the part Socrates is rewriting, with a caret where it's writing, and the parts it changed. */
+.notebook-editor .ProseMirror .ai-writing {
+  background: var(--accent-soft);
+  box-shadow: -6px 0 0 var(--accent-soft), 6px 0 0 var(--accent-soft);
+}
+.notebook-editor .ProseMirror .ai-changed {
+  position: relative;
+}
+.notebook-editor .ProseMirror .ai-changed::before {
+  content: '';
+  position: absolute;
+  top: 0.15em;
+  bottom: 0.15em;
+  left: -13px;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--accent) 65%, transparent);
+}
+.notebook-editor .ProseMirror .ai-caret::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: ai-caret 1s steps(2, start) infinite;
+}
+@keyframes ai-caret {
+  to {
+    visibility: hidden;
+  }
+}
 .notebook-editor .ProseMirror img {
   max-width: 100%;
   border-radius: 6px;
