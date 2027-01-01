@@ -252,6 +252,11 @@ body {
   line-height: var(--content-leading, 1.75);
   font-family: var(--content-font, inherit);
 }
+/* The reader's notes widened over the page: lines kept to a reading length. */
+.notes-wide .notebook-editor .ProseMirror {
+  max-width: 52rem;
+  margin-inline: auto;
+}
 .notebook-editor .ProseMirror :where(h1, h2, h3) {
   font-family: var(--font-serif);
   font-weight: 600;

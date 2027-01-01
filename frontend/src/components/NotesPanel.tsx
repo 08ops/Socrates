@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Folder as FolderIcon, List, Loader2, Maximize2, NotebookPen, Plus } from 'lucide-react'
+import { ArrowLeft, BookOpen, ExternalLink, Folder as FolderIcon, List, Loader2, Maximize2, Minimize2, NotebookPen, Plus } from 'lucide-react'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { api, type Book, type Folder, type Note, type NotePlace, type NoteQuery, type NoteSummary } from '../lib/api'
 import { upsert } from '../lib/notes'
@@ -45,6 +45,8 @@ export default function NotesPanel({
   onFormulaSheet,
   onHighlightSummary,
   onProcesses,
+  wide = false,
+  onWide,
 }: {
   ref?: Ref<NotesPanelHandle>
   book: Book
@@ -54,6 +56,9 @@ export default function NotesPanel({
   onFormulaSheet?: () => void
   onHighlightSummary?: () => void
   onProcesses?: () => void
+  /** The notes widened over the reader (the reader's choice); onWide switches it. */
+  wide?: boolean
+  onWide?: () => void
 }) {
   const toast = useToast()
   const [open, setOpen] = useState<Open | null>(null)
@@ -193,7 +198,7 @@ export default function NotesPanel({
           suggestedTitle={suggestedTitle}
           bookTitle={book.title}
           onSaved={onSaved}
-          compact
+          compact={!wide}
           autoFocus={open.key.startsWith('new') && open.key !== 'new'}
           onFormulaSheet={onFormulaSheet}
           onHighlightSummary={onHighlightSummary}
@@ -209,9 +214,16 @@ export default function NotesPanel({
             </button>
           }
           trailing={
-            <button className="btn-icon" onClick={newNote} title="New note">
-              <Plus size={16} />
-            </button>
+            <>
+              <button className="btn-icon" onClick={newNote} title="New note">
+                <Plus size={16} />
+              </button>
+              {onWide && (
+                <button className="btn-icon" onClick={onWide} title={wide ? 'Shrink notes' : 'Expand notes'} aria-pressed={wide}>
+                  {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                </button>
+              )}
+            </>
           }
         />
       </div>
@@ -224,7 +236,7 @@ export default function NotesPanel({
             </button>
             <h2 className="min-w-0 flex-1 truncate px-1 font-serif text-base">Notes</h2>
             <button className="btn-icon" onClick={notesPage} title="Open the Notes page">
-              <Maximize2 size={15} />
+              <ExternalLink size={15} />
             </button>
             <button className="btn-primary py-1" onClick={newNote}>
               <Plus size={14} /> New

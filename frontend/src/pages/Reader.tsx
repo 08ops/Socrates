@@ -126,6 +126,7 @@ export default function Reader({
     options.ask ? { key: 1, mode: options.scope ?? 'book', page: options.page ?? 1, question: options.ask, autoSend: true } : null,
   )
   const [tab, setTab] = useState<'socrates' | 'notes'>('socrates')
+  const [notesWide, setNotesWide] = useState(false)
   const [notesDot, setNotesDot] = useState(false)
   const narrow = useNarrow() // a phone: the side panels open over the page, one at a time
   const [showOutline, setShowOutline] = useState(() => !!options.q || (!isNarrow() && reading.outline()))
@@ -216,6 +217,8 @@ export default function Reader({
   }
   // On a phone a panel covers the page: going to a page from one closes it.
   const outlineOpen = showOutline && !(narrow && showPanel)
+  // The Notes tab widened over the page, which stays laid out beneath (a phone's panel already fills the screen).
+  const wide = notesWide && showPanel && tab === 'notes' && !note && !narrow
   const jumpFromOutline = (p: number) => {
     jump(p)
     if (narrow) setShowOutline(false)
@@ -1076,10 +1079,10 @@ export default function Reader({
 
         {/* Right panel: Socrates + Notebook (both stay mounted) */}
         <aside
-          className={`border-l border-line bg-surface ${showPanel ? 'flex' : 'hidden'} flex-col ${narrow ? 'absolute inset-0 z-30' : 'relative shrink-0'}`}
-          style={narrow ? undefined : { width: panelWidth }}
+          className={`border-l border-line bg-surface ${showPanel ? 'flex' : 'hidden'} flex-col ${narrow ? 'absolute inset-0 z-30' : wide ? 'notes-wide absolute inset-0 z-20' : 'relative shrink-0'}`}
+          style={narrow || wide ? undefined : { width: panelWidth }}
         >
-          {!narrow && (
+          {!narrow && !wide && (
             <div
               onPointerDown={startResize}
               className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-accent/20"
@@ -1120,10 +1123,14 @@ export default function Reader({
                 onFormulaSheet={() => setFormulaSheet(true)}
                 onHighlightSummary={openHighlightNotes}
                 onProcesses={openProcesses}
+                wide={wide}
+                onWide={narrow ? undefined : () => setNotesWide((w) => !w)}
               />
             </div>
           )}
         </aside>
+        {/* The panel's place, kept while it's widened: the page doesn't change size beneath, so it stays where it was. */}
+        {wide && <div className="shrink-0" style={{ width: panelWidth }} />}
       </div>
 
       {summaryFor && (

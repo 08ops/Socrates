@@ -3,6 +3,11 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Expand notes**, in the reader's Notes tab: the note widens over the book (and shrinks back), with the page
+  left where it was.
+
 ## 1.17.0 (1 January 2027)
 
 - **Save to phone**, in a book's menu on the phone: the book's PDF in the phone's Downloads (Android) or Files
