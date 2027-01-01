@@ -90,16 +90,16 @@ async def note_activity(request: Request, call_next):
     return await call_next(request)
 
 
-# Requests on the phone port (services/phone.py) come from the network: only paired phones get in, and never to
+# Requests on the phone ports (services/phone.py) come from the network: only paired phones get in, and never to
 # what changes the computer itself (phone access, opening its folders, installing updates).
-OPEN_TO_PHONES = {"/pair", "/api/phone/pair", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/favicon.ico", "/favicon.svg"}
+OPEN_TO_PHONES = {"/pair", "/api/phone/pair", "/phone/certificate", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/favicon.ico", "/favicon.svg"}
 COMPUTER_ONLY = ("/api/phone", "/api/settings/open", "/api/updates")
 
 
 @app.middleware("http")
 async def phone_guard(request: Request, call_next):
     server = request.scope.get("server")
-    if not server or server[1] != phone_access.PORT:
+    if not server or server[1] not in phone_access.PORTS:
         return await call_next(request)
     path = request.url.path
     if path in OPEN_TO_PHONES:

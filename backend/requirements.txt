@@ -8,5 +8,6 @@ google-genai>=3.6
 python-docx>=1.2
 reportlab>=5.1
 ziamath>=0.13  # formulas in exported notes (pulls in ziafont and latex2mathml)
+cryptography>=42  # the certificate for the phones' secure address
 pytest>=9.2
 httpx>=0.29

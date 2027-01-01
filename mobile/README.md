@@ -36,16 +36,34 @@ A book's **⋯** menu on the phone has two more choices:
 
 - **Save to phone** puts the book's PDF in Downloads (Android) or Files (iPhone), to read in any PDF app. In a
   phone's browser it's an ordinary download.
-- **Keep on phone** (Android app) keeps the book, its notes and its highlights on the phone, so it still opens
-  with the computer off or away from home. The book's line of details says **on phone**; choose it again to let
-  it go.
+- **Keep on phone** (the Android app, or an iPhone's home screen app on the secure link, below) keeps the book,
+  its notes and its highlights on the phone, so it still opens with the computer off or away from home. The
+  book's line of details says **on phone**; choose it again to let it go.
 
-When the app can't reach the computer it opens the phone's copy, with **Offline** across the top. The kept books
+When the phone can't reach the computer it opens the phone's copy, with **Offline** across the top. The kept books
 open in the reader and their notes in Notes. Highlights, note changes, new notes, the page you're on and
-reading time wait on the phone, counted in the Offline bar, and go to the computer the next time the app
+reading time wait on the phone, counted in the Offline bar, and go to the computer the next time the phone
 reaches it (opening the app, or **Reconnect**). What needs the computer (Socrates's answers, summaries, study,
 the plan, adding books) says **Needs the computer**. A note changed on both the phone and the computer keeps
 the phone's version.
+
+### Keeping books on an iPhone, without the app
+
+Safari only lets a home screen app work offline on a secure (https) address, so Socrates has one as well, with
+its own certificate the iPhone trusts once:
+
+1. On the computer: **Connect a phone** (top of the library) > **Secure link**.
+2. Scan **Certificate** with the iPhone's camera and allow the download. Then **Settings > Profile Downloaded >
+   Install**.
+3. **Settings > General > About > Certificate Trust Settings**: turn on **Socrates on** *your computer*.
+4. Scan **Secure link**: it pairs. Then Share > **Add to Home Screen**, and open Socrates from there (pair once
+   more if it asks: the home screen app keeps its own storage, apart from Safari).
+5. In the home screen app, a book's **⋯** > **Keep on phone**.
+
+The certificate can only vouch for addresses on home networks (and names ending `.local`), so it's no use for
+any real website, even if someone got the computer's copy of its key. The home screen app belongs to the address
+it was added from: give the computer a fixed address in the router, or use its Tailscale address (`100.x.x.x`,
+with Tailscale on both), which also works away from home while the computer is on.
 
 ## Installing on Android
 
@@ -75,7 +93,11 @@ ways to get Socrates onto an iPhone:
 
 - With phone access on, the computer runs a second copy of the Socrates server on port **48766**, listening on
   its network addresses (the desktop window still uses `127.0.0.1:48765`). See `backend/app/services/phone.py`.
-- Every request on 48766 needs the cookie the phone gets when it pairs. Without it, pages redirect to `/pair`
+  A third, on **48768**, is the same over https (the secure link), with a certificate from the computer's own
+  authority (`backend/app/services/phone_cert.py`, made again when the computer's addresses change). The
+  authority's name constraints allow only home network addresses and `.local` names. An iPhone gets it as a
+  profile from `/phone/certificate`.
+- Every request on 48766 and 48768 needs the cookie the phone gets when it pairs. Without it, pages redirect to `/pair`
   and API calls get 401. The tokens are kept hashed in `phone.json` in the library folder.
 - Socrates answers `SOCRATES <port> <computer name>` to `SOCRATES?` on UDP port **48767**. The Android app
   broadcasts the question. iOS only lets an app broadcast with a permission Apple grants on request, so the
@@ -90,7 +112,9 @@ ways to get Socrates onto an iPhone:
   storage, and answers anything else with 503 "Needs the computer". Changes made offline queue in the page and
   are sent in order when it's back (`frontend/src/lib/offlineSync.ts`); a note made offline gets the computer's
   id then. iOS doesn't let an app answer for an `http` address, so the iPhone app has Save to phone but not Keep
-  on phone.
+  on phone. A home screen app on the secure address keeps books instead: the page downloads the same files into
+  the browser's cache, and a service worker (`frontend/public/sw.js`) serves them, and the page itself when the
+  computer doesn't answer within 4 seconds.
 - Each app is a web view with a small bridge (`window.SocratesApp`) for finding computers and saving files, and
   the same connect page (`mobile/android/app/src/main/assets/connect.html`). The Android app asks for only the
   Internet and Wi-Fi state permissions. The iPhone app asks for the local network, and for the camera only if

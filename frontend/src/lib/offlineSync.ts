@@ -1,13 +1,53 @@
 /**
- * Books kept on the phone, and the phone's changes going to the computer (lib/offline.ts keeps both). Runs in
- * the Android app while it reaches the computer: when it opens, and when a book is kept.
+ * Books kept on the phone, and the phone's changes going to the computer (lib/offline.ts keeps both). Runs on
+ * the phone while it reaches the computer: when it opens, and when a book is kept.
  */
 import { api, type Book } from './api'
 import { noteJson } from './noteDoc'
-import { allKeys, askApp, CAN_KEEP, forget, keptBooks, OFFLINE, queued, setKept, setQueue, setSync, type Change, type KeptBook } from './offline'
+import { allKeys, askApp, BROWSER_KEEPS, CAN_KEEP, forget, keptBooks, OFFLINE, queued, setKept, setQueue, setSync, type Change, type KeptBook } from './offline'
 
 const app = typeof window === 'undefined' ? undefined : window.SocratesApp
-const UI = 'socrates-offline-ui' // the interface the app has: {version, files}
+const UI = 'socrates-offline-ui' // the interface the phone has: {version, files}
+const FILES = 'socrates-kept' // the browser's cache of kept files, which public/sw.js serves
+
+type Kept = { done: number; failed: string[] }
+
+/** Download these paths to the phone, the ones it has already only if `fresh`. */
+function keepFiles(paths: string[], fresh: string[], progress: (done: number, total: number) => void): Promise<Kept> {
+  if (app?.keep) return askApp<Kept>((cid) => app.keep!(cid, JSON.stringify({ paths, fresh })), progress)
+  return keepInBrowser([...new Set(paths)], new Set(fresh), progress)
+}
+
+async function keepInBrowser(paths: string[], fresh: Set<string>, progress: (done: number, total: number) => void): Promise<Kept> {
+  void navigator.storage?.persist?.().catch(() => false) // so the browser doesn't clear them to make room
+  const cache = await caches.open(FILES)
+  const has = await Promise.all(paths.map((p) => !fresh.has(p) && cache.match(p).then(Boolean)))
+  const todo = paths.filter((_, i) => !has[i]) // only these are counted, so nothing shows when all is there
+  const failed: string[] = []
+  let done = 0
+  let next = 0
+  const worker = async () => {
+    while (next < todo.length) {
+      const path = todo[next++]
+      try {
+        const res = await fetch(path, { cache: 'no-store' })
+        if (!res.ok) throw new Error(res.statusText)
+        await cache.put(path, res)
+      } catch {
+        failed.push(path)
+      }
+      progress(++done, todo.length)
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  return { done, failed }
+}
+
+function dropFiles(paths: string[]) {
+  if (!paths.length) return
+  if (app?.drop) app.drop(JSON.stringify(paths))
+  else if (BROWSER_KEEPS) void caches.open(FILES).then((c) => Promise.all(paths.map((p) => c.delete(p))))
+}
 
 /** The changes made offline, sent oldest first. It stops at one the computer can't take now (it's gone again,
  *  say) and drops one it refuses (what it changed was deleted on the computer meanwhile). */
@@ -95,14 +135,10 @@ async function run(only?: number) {
     const had: UiCopy = JSON.parse(localStorage.getItem(UI) ?? '{"version":"","files":[]}')
     const ui = (await fetch('/api/offline/ui').then((r) => r.json())) as UiCopy
     const fresh = ui.version && ui.version !== had.version ? ui.files : []
-    const got = await askApp<{ done: number; failed: string[] }>(
-      (cid) => app!.keep!(cid, JSON.stringify({ paths: [...paths, ...ui.files], fresh })),
-      (done, total) => setSync({ progress: { done, total } }),
-    )
+    const got = await keepFiles([...paths, ...ui.files], fresh, (done, total) => setSync({ progress: { done, total } }))
     const failed = new Set(got?.failed ?? [])
     if (fresh.length && !fresh.some((f) => failed.has(f))) {
-      const old = had.files.filter((f) => !ui.files.includes(f))
-      if (old.length) app?.drop?.(JSON.stringify(old))
+      dropFiles(had.files.filter((f) => !ui.files.includes(f)))
       localStorage.setItem(UI, JSON.stringify(ui))
     }
     // Record what each book has now, and let go of what it no longer needs (a note's old pages).
@@ -111,8 +147,7 @@ async function run(only?: number) {
       const was = kept[key]
       if (!was) continue
       const now = files ?? []
-      const old = was.files.filter((f) => !now.includes(f))
-      if (old.length) app?.drop?.(JSON.stringify(old))
+      dropFiles(was.files.filter((f) => !now.includes(f)))
       if (files === null) delete kept[key]
       else kept[key] = { ...was, files: now.filter((f) => !failed.has(f)) }
     }
@@ -138,7 +173,7 @@ export async function dropBook(id: number) {
   if (!was) return
   delete kept[id]
   setKept(kept)
-  if (was.files.length) app?.drop?.(JSON.stringify(was.files))
+  dropFiles(was.files)
   const mine = (await allKeys()).filter((k) => k === `/api/books/${id}` || k.startsWith(`/api/books/${id}/`))
   await Promise.all(mine.map(forget))
 }

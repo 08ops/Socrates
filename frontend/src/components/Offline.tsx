@@ -1,12 +1,22 @@
 import { CloudOff } from 'lucide-react'
 import { useEffect } from 'react'
 import { plural } from '../lib/library'
-import { CAN_KEEP, keptBooks, OFFLINE, queued, useQueue, useSync } from '../lib/offline'
+import { BROWSER_KEEPS, CAN_KEEP, keptBooks, OFFLINE, queued, useQueue, useSync } from '../lib/offline'
 import { sync } from '../lib/offlineSync'
 import { useToast } from './Toast'
 
-/** In the Android app: the waiting changes sent and the kept books brought up to date when it opens with the
- *  computer there (lib/offlineSync.ts), and how keeping a book is going. */
+/** The computer answers (in time). */
+const reachable = () =>
+  fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(4000) }).then(
+    (r) => r.ok,
+    () => false,
+  )
+
+/** The computer again, or the phone's copy once more (the Android app, or public/sw.js). */
+const reconnect = () => (window.SocratesApp?.retry ? window.SocratesApp.retry() : location.reload())
+
+/** On a phone that keeps books: the waiting changes sent and the kept books brought up to date when it opens with
+ *  the computer there (lib/offlineSync.ts), and how keeping a book is going. */
 export default function OfflineSync() {
   const toast = useToast()
   const s = useSync()
@@ -15,6 +25,17 @@ export default function OfflineSync() {
     if (!CAN_KEEP || OFFLINE || (!Object.keys(keptBooks()).length && !queued().length)) return
     sync().then((r) => r && r.sent > 0 && toast(`${plural(r.sent, 'change')} sent to the computer`))
   }, [toast])
+
+  // Back to the home screen app later with the computer gone: its copy (the Android app does this itself).
+  useEffect(() => {
+    if (!BROWSER_KEEPS || OFFLINE) return
+    const back = () => {
+      if (document.visibilityState === 'visible' && Object.keys(keptBooks()).length)
+        reachable().then((ok) => !ok && reconnect())
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
 
   useEffect(() => {
     if (s.problem) toast(s.problem, 'error')
@@ -39,7 +60,7 @@ export function OfflineBar() {
       <CloudOff size={15} className="shrink-0 text-muted" />
       <span className="font-medium">Offline</span>
       {queue.length > 0 && <span className="truncate text-muted">· {plural(queue.length, 'change')} waiting</span>}
-      <button className="btn ml-auto h-8 shrink-0 px-3" onClick={() => window.SocratesApp?.retry?.()}>
+      <button className="btn ml-auto h-8 shrink-0 px-3" onClick={reconnect}>
         Reconnect
       </button>
     </div>

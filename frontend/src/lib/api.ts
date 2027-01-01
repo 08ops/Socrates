@@ -565,13 +565,14 @@ export interface PhoneStatus {
   running: boolean
   error: string
   port: number
+  /** The secure (https) one, for an iPhone's home screen app that keeps books; 0 when there isn't one. */
+  secure_port: number
   addresses: string[]
   code: string
   devices: { id: string; name: string; paired_at: number; seen_at: number }[]
 }
 
-/** This page is on a phone, served by the computer's phone port (see backend services/phone.py). */
-export const ON_PHONE = location.port === (import.meta.env.VITE_PHONE_PORT || '48766') // another only in a build to test beside a running Socrates
+export { ON_PHONE } from './phone'
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (OFFLINE) return offlineRequest<T>(url, init) // the phone's copy (lib/offline.ts)

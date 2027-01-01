@@ -1,20 +1,24 @@
 /**
- * Socrates with the computer off, in the Android app (see mobile/README.md).
+ * Socrates with the computer off, in the Android app or an iPhone's home screen app (see mobile/README.md).
  *
- * While the app reaches the computer, the answers about the books kept on the phone are remembered here as they
- * come in (lib/offlineSync.ts fetches the rest), and the app downloads their files and the interface itself. When
- * the computer can't be reached the app opens that copy (`OFFLINE`), and the API is answered from what's
- * remembered. Highlights, note edits, the page you're on and reading time are kept in a queue, sent to the
+ * While the phone reaches the computer, the answers about the books kept on the phone are remembered here as they
+ * come in (lib/offlineSync.ts fetches the rest), and their files and the interface itself are downloaded (by the
+ * Android app, or into the browser's cache). When the computer can't be reached the phone opens that copy
+ * (`OFFLINE`; on an iPhone public/sw.js serves it), and the API is answered from what's remembered. Highlights, note edits, the page you're on and reading time are kept in a queue, sent to the
  * computer when the app reaches it again; what needs the computer (Socrates, summaries, study) says so.
  */
 import { useSyncExternalStore } from 'react'
+import { ON_PHONE } from './phone'
 
 const app = typeof window === 'undefined' ? undefined : window.SocratesApp
 
-/** The app can keep books on the phone (the Android app, from 1.17.0). */
-export const CAN_KEEP = !!app?.keep
+/** A home screen app (or browser) on the computer's secure address: the browser keeps the files, and public/sw.js
+ *  serves them when the computer can't be reached. Browsers only allow that on a secure address. */
+export const BROWSER_KEEPS = !app && ON_PHONE && window.isSecureContext && 'serviceWorker' in navigator && 'caches' in window
+/** Books can be kept on the phone (the Android app from 1.17.0, or BROWSER_KEEPS). */
+export const CAN_KEEP = !!app?.keep || BROWSER_KEEPS
 /** This is the phone's copy, opened because the computer couldn't be reached. */
-export const OFFLINE = !!app?.isOffline?.()
+export const OFFLINE = !!app?.isOffline?.() || (BROWSER_KEEPS && !!window.socratesOffline)
 
 export class OfflineError extends Error {
   constructor() {
@@ -365,6 +369,8 @@ declare global {
   interface Window {
     socratesAppDone?: (id: string, result: string) => void
     socratesAppProgress?: (id: string, done: number, total: number) => void
+    /** Set by public/sw.js on the page it serves from the phone's copy. */
+    socratesOffline?: boolean
   }
 }
 

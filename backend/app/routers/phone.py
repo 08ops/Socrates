@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .. import config
-from ..services import phone
+from ..services import phone, phone_cert
 
 router = APIRouter(tags=["phone"])
 
@@ -42,6 +42,13 @@ def new_code() -> dict:
 def forget_device(device_id: str) -> dict:
     phone.forget(device_id)
     return phone.status()
+
+
+@router.get("/phone/certificate")
+def certificate() -> Response:
+    """The computer's certificate authority, as a profile an iPhone installs: then its secure address works."""
+    headers = {"Content-Disposition": 'attachment; filename="Socrates.mobileconfig"', "Cache-Control": "no-store"}
+    return Response(phone_cert.profile(), media_type="application/x-apple-aspen-config", headers=headers)
 
 
 class PairIn(BaseModel):
