@@ -3,14 +3,14 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.17.0 (1 January 2027)
 
 - **Save to phone**, in a book's menu on the phone: the book's PDF in the phone's Downloads (Android) or Files
   (iPhone), to read in any PDF app.
-- **Keep on phone** (with the Android app 1.17.0, or an iPhone's home screen app on the Secure link): the book,
-  its notes and highlights stay on the phone and open with the computer off or away from home. Highlights, note
-  changes, new notes, the page you're on and reading time made offline are counted in an **Offline** bar and
-  sent to the computer the next time the phone reaches it.
+- **Keep on phone** (an iPhone's home screen app on the Secure link, and the Android app from its next version):
+  the book, its notes and highlights stay on the phone and open with the computer off or away from home.
+  Highlights, note changes, new notes, the page you're on and reading time made offline are counted in an
+  **Offline** bar and sent to the computer the next time the phone reaches it.
 - **Secure link** in Connect a phone: Socrates on an https address as well, with a certificate the iPhone
   installs once (it can vouch only for home network addresses). Safari only lets a home screen app work offline
   on a secure address.
