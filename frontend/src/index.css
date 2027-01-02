@@ -516,6 +516,45 @@ body {
   pointer-events: none;
 }
 
+/* Page guides (components/Guide.tsx): the card fades in, the arrow draws itself from the card, then its head
+   appears; a hands-on step's lit area pulses. */
+.guide-in {
+  animation: guide-fade 0.25s ease-out both;
+}
+.guide-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: guide-draw 0.45s ease-out 0.25s forwards;
+}
+.guide-head {
+  opacity: 0;
+  animation: guide-fade 0.15s ease-out 0.65s forwards;
+}
+.guide-pulse {
+  animation: guide-pulse 1.6s ease-out infinite;
+}
+@keyframes guide-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes guide-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes guide-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgb(255 250 240 / 0.7);
+  }
+  to {
+    box-shadow: 0 0 0 14px rgb(255 250 240 / 0);
+  }
+}
+
 /* Settings > Appearance > Reduce motion. Loading spinners keep turning so it's clear something is happening. */
 .reduce-motion *,
 .reduce-motion *::before,

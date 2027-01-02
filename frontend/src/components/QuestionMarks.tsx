@@ -77,6 +77,7 @@ export default function QuestionMarks({
             } ${m.savedId || shown === i ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`}
             style={{ left: `max(2px, calc(${m.box[0] * 100}% - 22px))`, top: `calc(${((first[1] + first[3]) / 2) * 100}% - 9px)` }}
             onClick={(e) => click(e, m)}
+            data-guide="question-mark"
             onMouseDown={(e) => e.stopPropagation()}
             onMouseUp={(e) => e.stopPropagation()}
             onMouseEnter={() => setHover(i)}

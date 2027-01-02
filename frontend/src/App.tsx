@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import DocViewer from './components/DocViewer'
 import ConnectDialog from './components/GeminiConnect'
 import ErrorBoundary from './components/ErrorBoundary'
+import Guide, { GuideButton } from './components/Guide'
 import OfflineSync, { OfflineBar } from './components/Offline'
 import Tour from './components/Tour'
 import { api, type Settings } from './lib/api'
 import { isDark, setAppearance, useDark } from './lib/appearance'
+import { initGuides } from './lib/guide'
 import { HeaderSlot } from './lib/headerSlot'
 import { OFFLINE } from './lib/offline'
 import { bookHash, openLibrary, openNotes, openPlan, openSettings, openStudy, parseRoute } from './lib/route'
@@ -41,6 +43,7 @@ export default function App() {
   // The first time Socrates opens (until the tour is finished or skipped), show the welcome tour.
   const toured = useRef(false)
   useEffect(() => {
+    if (settings) initGuides(settings.app.tour_done)
     if (settings && !settings.app.tour_done && !toured.current) {
       toured.current = true
       openTour()
@@ -59,6 +62,7 @@ export default function App() {
   const tour = (
     <>
       <Tour settings={settings} onSettings={setSettings} />
+      <Guide />
       <ConnectDialog settings={settings} onSettings={setSettings} />
       <DocViewer />
       <OfflineSync />
@@ -96,21 +100,22 @@ export default function App() {
               Library
             </button>
             {!OFFLINE && (
-              <button className={`tab ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()}>
+              <button className={`tab ${route.view === 'study' ? 'active' : ''}`} onClick={() => openStudy()} data-guide="nav-study">
                 Study
               </button>
             )}
-            <button className={`tab ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()}>
+            <button className={`tab ${route.view === 'notes' ? 'active' : ''}`} onClick={() => openNotes()} data-guide="nav-notes">
               Notes
             </button>
             {!OFFLINE && (
-              <button className={`tab ${route.view === 'plan' ? 'active' : ''}`} onClick={openPlan}>
+              <button className={`tab ${route.view === 'plan' ? 'active' : ''}`} onClick={openPlan} data-guide="nav-plan">
                 Plan
               </button>
             )}
           </nav>
           <div ref={setSlot} className="ml-auto flex min-w-0 justify-end" />
           <div className="flex items-center gap-1">
+            <GuideButton />
             <button className="btn-icon" onClick={toggleTheme} title={dark ? 'Light theme' : 'Dark theme'}>
               {dark ? <Sun size={17} /> : <Moon size={17} />}
             </button>
@@ -118,6 +123,7 @@ export default function App() {
               className={`btn-icon relative ${route.view === 'settings' ? 'active' : ''}`}
               onClick={() => (updates?.available && route.view !== 'settings' ? openSettings('updates') : showSettings())}
               title={updates?.available ? 'Update available' : 'Settings'}
+              data-guide="settings"
             >
               <SettingsIcon size={17} />
               {updates?.available && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ribbon ring-2 ring-paper" />}
@@ -143,6 +149,7 @@ export default function App() {
               className={`flex flex-1 flex-col items-center gap-0.5 pt-2 pb-1.5 text-[0.6875rem] font-medium ${active ? 'text-ink' : 'text-muted'}`}
               aria-current={active ? 'page' : undefined}
               onClick={open}
+              data-guide={`nav-${label.toLowerCase()}`}
             >
               <span className={`rounded-full px-4 py-0.5 ${active ? 'bg-sunken' : ''}`}>{icon}</span>
               {label}

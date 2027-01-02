@@ -227,8 +227,8 @@ export default function NotesBrowser({
         <div className="space-y-2 border-b border-line p-3">
           {picker}
           <div className="flex gap-2">
-            <SearchBox value={q} onChange={setQ} busy={busy && !!q} placeholder="Search notes" className="min-w-0 flex-1" />
-            <button className="btn-primary shrink-0" onClick={newNote} title="New note">
+            <SearchBox value={q} onChange={setQ} busy={busy && !!q} placeholder="Search notes" className="min-w-0 flex-1" guide="notes-search" />
+            <button className="btn-primary shrink-0" onClick={newNote} title="New note" data-guide="notes-new">
               <Plus size={15} /> New
             </button>
           </div>

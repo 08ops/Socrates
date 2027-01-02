@@ -219,7 +219,7 @@ export default function NotesPanel({
                 <Plus size={16} />
               </button>
               {onWide && (
-                <button className="btn-icon" onClick={onWide} title={wide ? 'Shrink notes' : 'Expand notes'} aria-pressed={wide}>
+                <button className="btn-icon" onClick={onWide} title={wide ? 'Shrink notes' : 'Expand notes'} aria-pressed={wide} data-guide="notes-expand">
                   {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                 </button>
               )}

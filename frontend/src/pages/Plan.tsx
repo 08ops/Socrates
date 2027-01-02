@@ -1,9 +1,11 @@
 import { BookOpen, Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import Modal from '../components/Modal'
+import { PLAN_GUIDE } from '../components/guides'
 import { SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Chapter, type Plan, type PlanGoal, type PlanItem, type PlanSession } from '../lib/api'
+import { useGuide } from '../lib/guide'
 import { formatMinutes, plural } from '../lib/library'
 import { WEEKDAYS, addDays, clock, daysBetween, duration, formatDay, nowMinutes, pages, span } from '../lib/plan'
 import { openBook } from '../lib/route'
@@ -21,6 +23,7 @@ export default function PlanPage() {
   const [books, setBooks] = useState<Book[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [goal, setGoal] = useState<{ book_id?: number } | null>(null)
+  useGuide('plan', PLAN_GUIDE, !!plan)
 
   const load = useCallback(() => {
     api.plan(week).then(setPlan).catch((e: Error) => toast(e.message, 'error'))
@@ -71,7 +74,7 @@ export default function PlanPage() {
             <ChevronRight size={17} />
           </button>
         </div>
-        <button className="btn-primary" onClick={() => newSession(thisWeek ? daysBetween(first, plan.today) : 0, 18 * 60)}>
+        <button className="btn-primary" onClick={() => newSession(thisWeek ? daysBetween(first, plan.today) : 0, 18 * 60)} data-guide="add-session">
           <Plus size={15} /> Add a session
         </button>
       </SectionHead>
@@ -83,6 +86,7 @@ export default function PlanPage() {
           <button
             className="btn"
             onClick={() => (books.some((b) => b.last_page < b.page_count) ? setGoal({}) : toast('Add a book to your library first.', 'error'))}
+            data-guide="add-goal"
           >
             <Target size={15} /> Add a goal
           </button>
@@ -146,7 +150,7 @@ function WeekGrid({ plan, onEdit, onNew }: { plan: Plan; onEdit: (s: PlanSession
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" data-guide="plan-week">
       <div className="grid min-w-[44rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]">
         <div />
         {plan.days.map((d) => {

@@ -73,6 +73,7 @@ export function BookCard({
   return (
     <div
       className={`group relative transition-opacity ${dragged ? 'opacity-40' : ''}`}
+      data-guide="book"
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(BOOK_DRAG, String(b.id))
@@ -104,7 +105,7 @@ export function BookCard({
         {!!p?.notes && (
           <>
             {' · '}
-            <NotesButton bookId={b.id} count={p.notes} className={NOTES_LINK} />
+            <NotesButton bookId={b.id} count={p.notes} className={NOTES_LINK} guide="book-notes" />
           </>
         )}
         {!b.has_text && ' · scanned'}

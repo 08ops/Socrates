@@ -486,7 +486,7 @@ export default function SocratesPanel({
         )}
       </div>
 
-      <div className="relative border-t border-line bg-surface px-3 pt-2.5 pb-3">
+      <div className="relative border-t border-line bg-surface px-3 pt-2.5 pb-3" data-guide="chat">
         {menuOpen && (
           <ul
             role="listbox"

@@ -2,8 +2,10 @@ import { BookOpen, ChevronDown, Folder as FolderIcon, Inbox, NotebookPen } from 
 import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react'
 import Menu, { MenuItem, MenuLabel, MenuSep } from '../components/Menu'
 import NotesBrowser from '../components/NotesBrowser'
+import { NOTES_GUIDE } from '../components/guides'
 import { useToast } from '../components/Toast'
 import { api, type Book, type Folder, type NotePlace, type NoteSummary } from '../lib/api'
+import { useGuide } from '../lib/guide'
 import { useNarrow } from '../lib/narrow'
 import { NOTE_ITEM_DRAG } from '../lib/notes'
 import { openNotes, showNote, type NotesPlace } from '../lib/route'
@@ -19,6 +21,7 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
   const [refresh, setRefresh] = useState(0)
   const narrow = useNarrow() // a phone: the places are in a menu on the title
   const [placeMenu, setPlaceMenu] = useState<HTMLElement | null>(null)
+  useGuide('notes', NOTES_GUIDE)
   const go = (p: NotesPlace) => {
     setPlaceMenu(null)
     openNotes(p)
@@ -93,7 +96,7 @@ export default function NotesPage({ place, note }: { place: NotesPlace; note: nu
 
   return (
     <div className="mx-auto flex h-[calc(100vh-3.5rem-1px)] max-w-7xl gap-6 px-6 pt-6 pb-6 max-sm:h-[calc(100dvh-7.5rem-1px)] max-sm:p-2">
-      <nav className="flex w-60 shrink-0 flex-col overflow-y-auto max-md:hidden" aria-label="Notes by place">
+      <nav className="flex w-60 shrink-0 flex-col overflow-y-auto max-md:hidden" aria-label="Notes by place" data-guide="notes-places">
         <h1 className="mb-5 px-2 font-serif text-[2.2rem] leading-tight tracking-tight">Notes</h1>
         <div className="space-y-0.5">
           {item({ kind: 'all' }, <NotebookPen size={15} />, 'All notes', counts.all)}

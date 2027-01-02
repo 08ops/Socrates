@@ -14,7 +14,7 @@ export default function PlanToday() {
   const items = plan?.plan[plan.today] ?? []
   if (!plan || !items.length) return null
   return (
-    <section className="mt-16">
+    <section className="mt-16" data-guide="plan-today">
       <SectionHead title="Today" count={items.length}>
         <button className="btn" onClick={openPlan}>
           Plan

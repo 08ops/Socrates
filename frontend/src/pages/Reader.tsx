@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   BookA,
   BookmarkPlus,
+  CircleHelp,
   GraduationCap,
   Headphones,
   Highlighter,
@@ -38,6 +39,8 @@ import NotesPanel, { type NotesPanelHandle } from '../components/NotesPanel'
 import PdfViewer, { type HighlightHit, type PdfViewerHandle, type SelectionInfo, type SnipRegion } from '../components/PdfViewer'
 import QuestionMarks, { QuestionPopover, type QuestionHit } from '../components/QuestionMarks'
 import SearchPanel from '../components/SearchPanel'
+import { GuideButton } from '../components/Guide'
+import { READER_GUIDE } from '../components/guides'
 import SocratesPanel, { type AskRequest } from '../components/SocratesPanel'
 import FormulaSheetDialog from '../components/FormulaSheetDialog'
 import HighlightSummaryDialog from '../components/HighlightSummaryDialog'
@@ -68,6 +71,7 @@ import { bookPages, notePages } from '../lib/pages'
 import { PANEL_WIDTH, reading, ZOOMS, type PageStyle } from '../lib/readingPrefs'
 import { openFolder, openLibrary, openNotes, openSettings, openStudy, settleBookRoute, type BookOptions } from '../lib/route'
 import { useUpdates } from '../lib/updates'
+import { startGuide, useGuide } from '../lib/guide'
 import { pdfTextToSpeech, speak, speechSupported, stopSpeaking, useSpeaking } from '../lib/speech'
 
 // Reading aloud skips blank pages, but gives up after this many in a row (e.g. scanned pages).
@@ -114,6 +118,8 @@ export default function Reader({
   const notes = useRef<NotesPanelHandle>(null)
   const [book, setBook] = useState<Book | null>(null)
   const [folder, setFolder] = useState<Folder | null>(null)
+  // A scanned book has no text to select: its guide starts at the chat.
+  useGuide('reader', book?.has_text === false ? READER_GUIDE.filter((s) => typeof s.target === 'string' && s.target !== 'selection-bar') : READER_GUIDE, !!book)
   const [startPage, setStartPage] = useState(1)
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [page, setPage] = useState(1)
@@ -718,6 +724,7 @@ export default function Reader({
             } else setShowOutline((s) => !s)
           }}
           title="Contents, highlights and search"
+          data-guide="outline"
         >
           <PanelLeft size={17} />
         </button>
@@ -739,6 +746,7 @@ export default function Reader({
 
         <form
           className="flex items-center gap-1 text-sm"
+          data-guide="page-number"
           onSubmit={(e) => {
             e.preventDefault()
             const n = Math.max(1, Math.min(pageCount, parseInt(pageInput) || page))
@@ -779,6 +787,7 @@ export default function Reader({
             setSnipMode((m) => !m)
           }}
           title="Snip or highlight a picture (S)"
+          data-guide="snip"
         >
           <Scissors size={16} />
         </button>
@@ -827,6 +836,9 @@ export default function Reader({
             <MenuItem icon={<GraduationCap size={15} />} onClick={fromMore(() => study())}>
               Study
             </MenuItem>
+            <MenuItem icon={<CircleHelp size={15} />} onClick={fromMore(() => startGuide('reader'))}>
+              Show me around
+            </MenuItem>
             <MenuSep />
             {(dark || pages === 'dark') && (
               <MenuItem icon={<SunMoon size={15} />} checked={pages === 'dark'} onClick={fromMore(() => toggleDarkPages())}>
@@ -846,6 +858,7 @@ export default function Reader({
             className={`btn-icon ${readingBook ? 'active' : ''}`}
             onClick={toggleReadAloud}
             title={readingBook ? 'Stop reading aloud' : `Read the ${note ? 'note' : 'book'} aloud from this page`}
+            data-guide="read-aloud"
           >
             <Headphones size={16} />
           </button>
@@ -861,10 +874,11 @@ export default function Reader({
         )}
         {!narrow && (
           <>
-            <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course">
+            <button className="btn ml-1 py-1 text-xs" onClick={study} title="Study this course" data-guide="study">
               Study
             </button>
             <Sep />
+            <GuideButton size={16} />
             {(dark || pages === 'dark') && (
               <button className={`btn-icon ${pages === 'dark' ? 'active' : ''}`} onClick={toggleDarkPages} title="Dark pages">
                 <SunMoon size={16} />
@@ -890,6 +904,7 @@ export default function Reader({
             if (narrow) setShowOutline(false)
           }}
           title={note ? 'Socrates' : 'Socrates, notes and study'}
+          data-guide="panel"
         >
           <PanelRight size={17} />
         </button>
@@ -966,7 +981,7 @@ export default function Reader({
           </aside>
         )}
 
-        <main className="relative min-w-0 flex-1">
+        <main className="relative min-w-0 flex-1" data-guide="page">
           {snipMode && !snipState && (
             <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-ink px-3.5 py-1.5 text-xs text-paper shadow-lg">
               Click a picture, or drag over a figure, table or equation · Esc to cancel
@@ -1090,8 +1105,8 @@ export default function Reader({
             />
           )}
           <div className="flex shrink-0 border-b border-line px-2">
-            <TabButton active={tab === 'socrates' || !!note} onClick={() => setTab('socrates')} label="Socrates" />
-            {!note && <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} />}
+            <TabButton active={tab === 'socrates' || !!note} onClick={() => setTab('socrates')} label="Socrates" guide="tab-socrates" />
+            {!note && <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} label="Notes" dot={notesDot} guide="tab-notes" />}
           </div>
           <div className={`min-h-0 flex-1 ${tab === 'socrates' || note ? 'block' : 'hidden'}`}>
             {note ? (
@@ -1202,9 +1217,15 @@ function useKeepInside<T extends HTMLElement>(x: number, y: number) {
     const el = ref.current
     const box = el?.offsetParent as HTMLElement | null
     if (!el || !box) return
+    // Inside the part of the book in view (the pages can be wider than it, and scrolled sideways), clear of its
+    // scrollbar: not under the side panels. Too wide for it (both panels open), the bar's words go (data-tight).
+    const view = (el.closest('main') ?? box).getBoundingClientRect()
+    delete el.dataset.tight
+    if (el.offsetWidth > view.width - 28) el.dataset.tight = ''
     const half = el.offsetWidth / 2
-    const min = box.scrollLeft + half + 8
-    const max = box.scrollLeft + box.clientWidth - half - 8
+    const left = box.getBoundingClientRect().left
+    const min = view.left - left + half + 8
+    const max = view.right - left - half - 20
     el.style.left = `${Math.max(min, Math.min(Math.max(min, max), x))}px`
   }, [x, y])
   return ref
@@ -1216,12 +1237,13 @@ function FloatingBar({ x, y, children }: { x: number; y: number; children: React
   return (
     <div
       ref={narrow ? undefined : ref}
-      className={`z-30 flex items-center gap-0.5 rounded-lg bg-[#1f1b16] p-1 text-white shadow-xl ring-1 ring-black/20 select-none ${
+      className={`group z-30 flex items-center gap-0.5 rounded-lg bg-[#1f1b16] p-1 text-white shadow-xl ring-1 ring-black/20 select-none ${
         narrow ? 'fixed inset-x-2 bottom-2 flex-wrap justify-center' : 'absolute -translate-x-1/2'
       }`}
       style={narrow ? undefined : { left: x, top: y }}
       onMouseDown={(e) => e.preventDefault()}
       onMouseUp={(e) => e.stopPropagation()}
+      data-guide="selection-bar"
     >
       {children}
     </div>
@@ -1236,7 +1258,7 @@ function BarButton({ icon, label, title, onClick }: { icon: ReactNode; label?: s
       title={title ?? label}
       aria-label={title ?? label}
     >
-      {icon} {label && <span className="max-md:hidden">{label}</span>}
+      {icon} {label && <span className="group-data-[tight]:hidden max-md:hidden">{label}</span>}
     </button>
   )
 }
@@ -1325,6 +1347,7 @@ function TabButton({
   count,
   dot,
   small,
+  guide,
 }: {
   active: boolean
   onClick: () => void
@@ -1332,10 +1355,12 @@ function TabButton({
   count?: number
   dot?: boolean
   small?: boolean
+  guide?: string
 }) {
   return (
     <button
       onClick={onClick}
+      data-guide={guide}
       className={`relative flex items-center gap-1.5 border-b-2 font-medium whitespace-nowrap transition ${
         small ? 'flex-1 justify-center px-1.5 py-2 text-xs' : 'px-3 py-2.5 text-sm'
       } ${active ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}

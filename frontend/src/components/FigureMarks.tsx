@@ -66,6 +66,7 @@ export default function FigureMarks({ page, load, onOpen }: { page: number; load
           }`}
           style={{ left: `max(2px, calc(${f.box[0] * 100}% - 22px))`, top: `${f.box[1] * 100}%` }}
           onClick={(e) => click(e, f)}
+          data-guide="figure-mark"
           onMouseDown={(e) => e.stopPropagation()}
           onMouseUp={(e) => e.stopPropagation()}
           onMouseEnter={() => setHover(i)}

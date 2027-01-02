@@ -45,6 +45,7 @@ import { ACTIVITY_VIEWS, PAGE_STYLES, PANEL_WIDTH, reading, ZOOMS, type PageStyl
 import { leaveSettings, settingsOpenedFrom, showSettingsSection, type SettingsSection } from '../lib/route'
 import { openDoc } from '../lib/docs'
 import { openTour } from '../lib/tour'
+import { resetGuides } from '../lib/guide'
 import { checkForUpdates, downloadUpdate, installUpdate, refreshUpdates, useUpdates } from '../lib/updates'
 import { saveSpeechSettings, speak, speechSettings, speechSupported, voices as listVoices } from '../lib/speech'
 
@@ -1072,6 +1073,17 @@ function AboutSection({ settings }: { settings: Settings }) {
         <Row label="Welcome tour">
           <button className="btn" onClick={() => openTour()}>
             <Compass size={14} /> Show the tour
+          </button>
+        </Row>
+        <Row label="Page guides">
+          <button
+            className="btn"
+            onClick={() => {
+              resetGuides()
+              toast('Each page shows its guide on your next visit')
+            }}
+          >
+            <CircleHelp size={14} /> Show again
           </button>
         </Row>
       </Group>

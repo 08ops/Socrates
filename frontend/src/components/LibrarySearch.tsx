@@ -10,6 +10,7 @@ export function SearchBox({
   busy,
   autoFocus,
   className = '',
+  guide,
 }: {
   value: string
   onChange: (v: string) => void
@@ -17,13 +18,15 @@ export function SearchBox({
   busy?: boolean
   autoFocus?: boolean
   className?: string
+  /** Its name for the page guide (lib/guide.ts). */
+  guide?: string
 }) {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (autoFocus) input.current?.focus()
   }, [autoFocus])
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative ${className}`} data-guide={guide}>
       <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
       <input
         ref={input}

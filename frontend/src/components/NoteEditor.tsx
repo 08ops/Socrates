@@ -566,20 +566,20 @@ export default function NoteEditor({
         />
         <SaveBadge state={saveState} onRetry={flush} />
         {compact ? (
-          <button className="btn-icon" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'} title="Edit with AI" aria-label="Edit with AI">
+          <button className="btn-icon" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'} title="Edit with AI" aria-label="Edit with AI" data-guide="note-ai">
             <WandSparkles size={15} />
           </button>
         ) : (
-          <button className="btn py-1" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'}>
+          <button className="btn py-1" onClick={openAiEdit} disabled={aiEdit?.kind === 'working'} data-guide="note-ai">
             <WandSparkles size={14} /> Edit with AI
           </button>
         )}
         {compact ? (
-          <button className="btn-icon" onClick={formatWithAi} disabled={formatting} title="Format with AI" aria-label="Format with AI">
+          <button className="btn-icon" onClick={formatWithAi} disabled={formatting} title="Format with AI" aria-label="Format with AI" data-guide="note-format">
             {formatting ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
           </button>
         ) : (
-          <button className="btn py-1" onClick={formatWithAi} disabled={formatting} title="Format the selected part, or the whole note, with AI">
+          <button className="btn py-1" onClick={formatWithAi} disabled={formatting} title="Format the selected part, or the whole note, with AI" data-guide="note-format">
             {formatting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {formatting ? 'Formatting…' : 'Format with AI'}
           </button>
         )}

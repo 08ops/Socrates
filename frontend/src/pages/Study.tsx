@@ -1,10 +1,12 @@
 import { ArrowRight, Check, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Markdown from '../components/Markdown'
+import { COURSE_GUIDE, STUDY_GUIDE } from '../components/guides'
 import { SectionHead } from '../components/Section'
 import StudySession from '../components/StudySession'
 import { useToast } from '../components/Toast'
 import { api, type CourseDetail, type CourseRef, type CourseSummary, type GlossaryTerm, type Mastery, type SessionKind, type StudyChapter } from '../lib/api'
+import { useGuide } from '../lib/guide'
 import { plural } from '../lib/library'
 import { openBook, openFolder, openLibrary, openStudy } from '../lib/route'
 
@@ -19,6 +21,7 @@ function Courses() {
   useEffect(() => {
     api.studyCourses().then(setCourses).catch(() => setCourses([]))
   }, [])
+  useGuide('study', STUDY_GUIDE, !!courses?.length)
   useEffect(() => {
     document.title = 'Study · Socrates'
     return () => {
@@ -55,7 +58,7 @@ function CourseCard({ c }: { c: CourseSummary }) {
   const waiting = c.due + c.practice_due + c.saved_due
   const made = c.cards + c.terms + c.questions + c.practice + c.saved
   return (
-    <button onClick={() => openStudy(c)} className="group flex flex-col border-t border-ink/80 pt-3 text-left">
+    <button onClick={() => openStudy(c)} className="group flex flex-col border-t border-ink/80 pt-3 text-left" data-guide="course-card">
       <div className="flex items-baseline gap-2 text-xs text-muted">
         {c.kind === 'folder' ? `Folder · ${plural(c.books, 'book')}` : 'Book'}
         {c.subjects.length > 0 && <span className="ml-auto truncate">{c.subjects.join(' · ')}</span>}
@@ -121,6 +124,7 @@ function Course({ course }: { course: CourseRef }) {
   const [c, setC] = useState<CourseDetail | null>(null)
   const [running, setRunning] = useState<Running | null>(null)
   const [glossary, setGlossary] = useState(false)
+  useGuide('course', COURSE_GUIDE, !!c && !running)
 
   const load = useCallback(() => {
     api
@@ -194,13 +198,14 @@ function Course({ course }: { course: CourseRef }) {
           </div>
           <button
             className="btn-primary mt-6 px-5 py-2.5 text-[0.9375rem]"
+            data-guide="start-session"
             onClick={() => setRunning({ kind: 'mixed', title: `${c.name} · Session` })}
             disabled={sessionSize === 0}
           >
             Start session <ArrowRight size={16} />
           </button>
         </div>
-        <div className="self-start border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-10">
+        <div className="self-start border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-10" data-guide="mastery">
           <div className="text-sm text-muted">Mastery</div>
           <div className="mt-1 flex items-baseline gap-1">
             <span className="font-serif text-[2rem] leading-none tabular-nums">{c.cards + c.terms ? Math.round((100 * c.mastery.mastered) / (c.cards + c.terms)) : 0}</span>
@@ -214,7 +219,7 @@ function Course({ course }: { course: CourseRef }) {
       </section>
 
       {/* Ways to study */}
-      <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-5">
+      <section className="mt-10 grid grid-cols-2 border-y border-line md:grid-cols-5" data-guide="study-modes">
         <ModeTile label="Flashcards" value={c.due} sub={`of ${plural(c.cards + c.terms, 'card')}`} disabled={!c.due} onClick={() => setRunning({ kind: 'cards', title: `${c.name} · Flashcards` })} />
         <ModeTile label="Quiz" value={c.questions} sub="questions" disabled={!c.questions} onClick={() => setRunning({ kind: 'quiz', title: `${c.name} · Quiz` })} />
         <ModeTile label={c.practice_label} value={c.practice} sub={c.practice_due ? `${c.practice_due} due` : 'tasks'} disabled={!c.practice} onClick={() => setRunning({ kind: 'practice', title: `${c.name} · ${c.practice_label}` })} />
@@ -340,6 +345,7 @@ function BookMaterials({
                 className={`${has ? 'btn py-1 text-muted' : 'inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-accent hover:bg-accent-soft disabled:opacity-50'} shrink-0 text-xs`}
                 onClick={() => make(ch)}
                 disabled={busy !== null}
+                data-guide="make-set"
               >
                 {busy === ch.id ? <Loader2 size={13} className="animate-spin" /> : has ? <RefreshCw size={13} /> : <Plus size={13} />}
                 {busy === ch.id ? 'Making…' : has ? 'Remake' : 'Make set'}

@@ -7,11 +7,13 @@ import { Almanac, ReadingChart } from '../components/ProgressDashboard'
 import PlanToday from '../components/PlanToday'
 import NotesButton from '../components/NotesButton'
 import PhoneConnect from '../components/PhoneConnect'
+import { LIBRARY_GUIDE } from '../components/guides'
 import { InHeader, SectionHead } from '../components/Section'
 import { useToast } from '../components/Toast'
 import { DropOverlay } from '../components/Upload'
 import { api, ON_PHONE, type Book, type BookProgress, type Chapter, type Folder, type Progress, type Settings } from '../lib/api'
 import { openConnect } from '../lib/connect'
+import { useGuide } from '../lib/guide'
 import { OFFLINE } from '../lib/offline'
 import { BOOK_DRAG, formatMinutes, plural, position, useBookUpload, useLibrarySearch, useMoveBook } from '../lib/library'
 import { isSlides, lengthLabel } from '../lib/slides'
@@ -26,6 +28,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
   const [connecting, setConnecting] = useState(false)
   const [q, setQ] = useState('')
   const search = useLibrarySearch(q, null)
+  useGuide('library', LIBRARY_GUIDE, books !== null)
 
   const load = useCallback(() => {
     api.books().then(setBooks).catch((e: Error) => toast(e.message, 'error'))
@@ -56,10 +59,10 @@ export default function Library({ settings }: { settings: Settings | null }) {
 
       <InHeader>
         {!!books && (books.length > 0 || folders.length > 0) && (
-          <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="w-72 max-w-full" />
+          <SearchBox value={q} onChange={setQ} busy={search.busy} placeholder="Search all your books" className="w-72 max-w-full" guide="search" />
         )}
         {!ON_PHONE && (
-          <button className="btn ml-2 shrink-0" onClick={() => setConnecting(true)} title="Connect a phone">
+          <button className="btn ml-2 shrink-0" onClick={() => setConnecting(true)} title="Connect a phone" data-guide="connect-phone">
             <Smartphone size={15} />
             <span className="max-md:hidden">Connect a phone</span>
           </button>
@@ -70,6 +73,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
         {settings && !settings.has_key && !OFFLINE && (
           <button
             onClick={() => openConnect()}
+            data-guide="connect-gemini"
             className="mb-10 flex w-full items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft/60 px-4 py-3 text-left text-sm transition hover:border-accent"
           >
             <KeyRound size={17} className="shrink-0 text-accent" />
@@ -123,7 +127,7 @@ export default function Library({ settings }: { settings: Settings | null }) {
                 {folders.length > 0 && (
                   <section className="mt-16">
                     <SectionHead title="Folders" count={folders.length}>
-                      <button className="btn" onClick={() => setCreating(true)}>
+                      <button className="btn" onClick={() => setCreating(true)} data-guide="new-folder">
                         <FolderPlus size={15} /> New folder
                       </button>
                     </SectionHead>
@@ -146,12 +150,12 @@ export default function Library({ settings }: { settings: Settings | null }) {
                 <section className="mt-16">
                   <SectionHead title={folders.length ? 'Not in a folder' : 'Books'} count={loose.length}>
                     {folders.length === 0 && !OFFLINE && (
-                      <button className="btn" onClick={() => setCreating(true)}>
+                      <button className="btn" onClick={() => setCreating(true)} data-guide="new-folder">
                         <FolderPlus size={15} /> New folder
                       </button>
                     )}
                     {!OFFLINE && (
-                      <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading}>
+                      <button className="btn-primary" onClick={upload.pick} disabled={upload.uploading} data-guide="add-book">
                         {upload.uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add a book
                       </button>
                     )}
@@ -196,6 +200,7 @@ function FolderCard({ folder: f, titles, onDropBook }: { folder: Folder; titles:
   return (
     <button
       onClick={() => openFolder(f.id)}
+      data-guide="folder"
       onDragOver={(e) => {
         if (!isBook(e)) return
         e.preventDefault()
@@ -247,7 +252,7 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
     ? chapters.reduce<Chapter | null>((best, c) => (!c.manual && c.start_page <= book.last_page && c.end_page >= book.last_page && (!best || c.level >= best.level) ? c : best), null)
     : null
   return (
-    <div className="flex gap-8 max-sm:gap-5">
+    <div className="flex gap-8 max-sm:gap-5" data-guide="reading-now">
       <button
         onClick={() => openBook(book.id)}
         className="relative w-36 shrink-0 self-start transition hover:-translate-y-0.5 max-sm:w-24"
@@ -283,7 +288,7 @@ function ReadingNow({ book, p, folder }: { book: Book; p?: BookProgress; folder?
           {!!p?.notes && (
             <>
               {' · '}
-              <NotesButton bookId={book.id} count={p.notes} className={NOTES_LINK} />
+              <NotesButton bookId={book.id} count={p.notes} className={NOTES_LINK} guide="book-notes" />
             </>
           )}
           {[p && p.minutes > 0 ? `${formatMinutes(p.minutes)} so far` : '', p?.quiz_average != null ? `quiz average ${p.quiz_average}%` : '']
@@ -318,6 +323,7 @@ function Welcome({ uploading, onPick }: { uploading: boolean; onPick: () => void
       <button
         onClick={onPick}
         disabled={uploading}
+        data-guide="add-book"
         className="mt-8 flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-ink/15 px-6 py-16 transition hover:border-accent hover:bg-surface"
       >
         {uploading ? <Loader2 className="animate-spin text-accent" size={28} /> : <FileUp className="text-accent" size={28} />}

@@ -16,6 +16,7 @@ export default function NotesButton({
   current,
   className = '',
   title,
+  guide,
   children,
 }: {
   bookId: number
@@ -23,6 +24,8 @@ export default function NotesButton({
   current?: number
   className?: string
   title?: string
+  /** Its name for the page guide (lib/guide.ts). */
+  guide?: string
   children?: ReactNode
 }) {
   const toast = useToast()
@@ -59,6 +62,7 @@ export default function NotesButton({
         onMouseDown={(e) => e.stopPropagation()}
         className={className}
         title={title ?? 'Notes'}
+        data-guide={guide}
         aria-haspopup="menu"
         aria-expanded={!!menu}
       >

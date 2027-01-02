@@ -3,6 +3,15 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Page guides**: the first time you open the library, a book, Study, Notes or Plan, the screen dims around each
+  part in turn, an arrow points at it and a card says how to use it. Some steps are hands-on (select a line, open
+  Notes) and move on when you've done them. The **?** button on each page shows its guide again, and Settings ›
+  About can bring them all back.
+- The bar over a selection fits between the side panels (its words go when both are open, so none of its buttons
+  are cut off).
+
 ## 1.18.0 (1 January 2027)
 
 - **Expand notes**, in the reader's Notes tab: the note widens over the book (and shrinks back), with the page
