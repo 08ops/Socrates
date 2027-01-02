@@ -3,7 +3,7 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
-## Unreleased
+## 1.19.0 (2 January 2027)
 
 - **Page guides**: the first time you open the library, a book, Study, Notes or Plan, the screen dims around each
   part in turn, an arrow points at it and a card says how to use it. Some steps are hands-on (select a line, open
