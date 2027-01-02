@@ -1,18 +1,35 @@
 import { Image as ImageIcon } from 'lucide-react'
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import type { PageFigure } from '../lib/api'
 
 /** A clicked mark: its figure, the page's others, and where the figure is in the viewer's content coordinates. */
-export interface FigureHit {
+export interface FigureHit<T extends PageFigure = PageFigure> {
   page: number
-  figure: PageFigure
-  all: PageFigure[]
+  figure: T
+  all: T[]
   box: { left: number; top: number; width: number; height: number }
 }
 
-/** A mark beside each picture, diagram and chart on a page; clicking one takes the figure whole. */
-export default function FigureMarks({ page, load, onOpen }: { page: number; load: (page: number) => Promise<PageFigure[]>; onOpen: (hit: FigureHit) => void }) {
-  const [found, setFound] = useState<PageFigure[]>([])
+/**
+ * A mark beside each picture, diagram and chart on a page; clicking one takes the figure whole. Tables are marked
+ * the same way, with their own icon (`icon`, `name`, `guide`: the page guide's name for the mark).
+ */
+export default function FigureMarks<T extends PageFigure = PageFigure>({
+  page,
+  load,
+  onOpen,
+  icon = <ImageIcon size={11} strokeWidth={2.4} />,
+  name = 'Picture',
+  guide = 'figure-mark',
+}: {
+  page: number
+  load: (page: number) => Promise<T[]>
+  onOpen: (hit: FigureHit<T>) => void
+  icon?: ReactNode
+  name?: string
+  guide?: string
+}) {
+  const [found, setFound] = useState<T[]>([])
   const [hover, setHover] = useState<number | null>(null)
   useEffect(() => {
     let live = true
@@ -26,7 +43,7 @@ export default function FigureMarks({ page, load, onOpen }: { page: number; load
 
   if (!found.length) return null
 
-  const click = (e: MouseEvent<HTMLButtonElement>, f: PageFigure) => {
+  const click = (e: MouseEvent<HTMLButtonElement>, f: T) => {
     e.stopPropagation()
     const slot = e.currentTarget.closest<HTMLElement>('[data-page]')
     if (!slot) return
@@ -66,15 +83,15 @@ export default function FigureMarks({ page, load, onOpen }: { page: number; load
           }`}
           style={{ left: `max(2px, calc(${f.box[0] * 100}% - 22px))`, top: `${f.box[1] * 100}%` }}
           onClick={(e) => click(e, f)}
-          data-guide="figure-mark"
+          data-guide={guide}
           onMouseDown={(e) => e.stopPropagation()}
           onMouseUp={(e) => e.stopPropagation()}
           onMouseEnter={() => setHover(i)}
           onMouseLeave={() => setHover(null)}
-          title={f.label || 'Picture'}
-          aria-label={f.label || 'Picture'}
+          title={f.label || f.caption || name}
+          aria-label={f.label || name}
         >
-          <ImageIcon size={11} strokeWidth={2.4} />
+          {icon}
         </button>
       ))}
     </div>

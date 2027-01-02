@@ -163,6 +163,12 @@ export const READER_GUIDE: GuideStep[] = [
     onScreen: true,
   },
   {
+    target: 'table-mark',
+    title: 'Tables in the book',
+    body: <>Tables are marked too. Click one to highlight it, ask about it, copy it, or put it in your notes as a table you can edit.</>,
+    onScreen: true,
+  },
+  {
     target: 'outline',
     title: 'Contents, highlights, search',
     body: <>The chapters (jump to one, or summarize it), every highlight you've made, and search in this book.</>,

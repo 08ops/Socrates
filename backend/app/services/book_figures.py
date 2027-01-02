@@ -93,7 +93,8 @@ class Caption:
 def _lines(pg: pymupdf.Page) -> list[Line]:
     """Each line of text on the page as shown: where it is, its words and which block it's in."""
     out = []
-    for b, block in enumerate(pg.get_text("dict").get("blocks", [])):
+    # Without the pictures' data: it takes most of a second on a page of photos, and only the words are wanted.
+    for b, block in enumerate(pg.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES).get("blocks", [])):
         for line in block.get("lines", []):
             text = clean("".join(s.get("text", "") for s in line.get("spans", []))).strip()
             if text:

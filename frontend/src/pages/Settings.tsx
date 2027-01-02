@@ -351,6 +351,7 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
   const [activity, setActivity] = useState(reading.activityView)
   const [marks, setMarks] = useState(reading.questionMarks)
   const [figureMarks, setFigureMarks] = useState(reading.figureMarks)
+  const [tableMarks, setTableMarks] = useState(reading.tableMarks)
 
   return (
     <>
@@ -461,6 +462,16 @@ function ReadingRows({ onReset }: { onReset: () => void }) {
               onChange={(v) => {
                 setFigureMarks(v)
                 reading.setFigureMarks(v)
+              }}
+            />
+          </Row>
+          <Row label="Mark tables in books">
+            <Toggle
+              label="Mark tables in books"
+              checked={tableMarks}
+              onChange={(v) => {
+                setTableMarks(v)
+                reading.setTableMarks(v)
               }}
             />
           </Row>

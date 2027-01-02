@@ -3,9 +3,11 @@ import {
   BookA,
   BookmarkPlus,
   CircleHelp,
+  Copy,
   GraduationCap,
   Headphones,
   Highlighter,
+  Image as ImageIcon,
   Lightbulb,
   Loader2,
   MessageCircle,
@@ -21,6 +23,7 @@ import {
   SquarePen,
   Sun,
   SunMoon,
+  Table2,
   Trash2,
   Volume2,
   Workflow,
@@ -58,10 +61,12 @@ import {
   type NoteRender,
   type PageFigure,
   type PageQuestion,
+  type PageTable,
   type SavedQuestion,
   type Snip,
 } from '../lib/api'
 import { HIGHLIGHT_COLORS, highlightsToHtml } from '../lib/highlights'
+import { copyTable, tableHtml, tableText } from '../lib/tables'
 import { dragToNotes, NOTE_DRAG } from '../lib/drag'
 import { plural } from '../lib/library'
 import { overlap, pageMarks, type MarkedQuestion } from '../lib/questions'
@@ -87,7 +92,12 @@ interface SnipState {
   error?: string
   /** Taken from a picture's mark: the picture, and the others on its page. */
   figure?: { figure: PageFigure; all: PageFigure[] }
+  /** Taken from a table's mark: the table, with its cells. */
+  table?: PageTable
 }
+
+/** What's done with a snip: asked about, put in notes; a table's also as a picture, or copied. */
+type SnipAction = Mode | 'notes' | 'picture' | 'copy'
 
 /**
  * The reader. `options` come from the address (see lib/route): open at a page, search for words, or ask a
@@ -151,6 +161,7 @@ export default function Reader({
   const [sideTab, setSideTab] = useState<'contents' | 'highlights' | 'search'>(options.q ? 'search' : 'contents')
   const [marksOn] = useState(reading.questionMarks)
   const [figuresOn] = useState(reading.figureMarks)
+  const [tablesOn] = useState(reading.tableMarks)
   const [savedQs, setSavedQs] = useState<SavedQuestion[]>([])
   const [qHit, setQHit] = useState<QuestionHit | null>(null)
   const [qFound, setQFound] = useState<PageQuestion[]>([]) // the questions on the page of the one open
@@ -528,13 +539,13 @@ export default function Reader({
   }
 
   // ---- snipping
-  const onSnip = async (region: SnipRegion, figure?: SnipState['figure']) => {
-    setSnipState({ region, figure })
+  const onSnip = async (region: SnipRegion, figure?: SnipState['figure'], table?: PageTable) => {
+    setSnipState({ region, figure, table })
     try {
       const snip = await source.snip(region)
-      setSnipState((s) => (s?.region === region ? { region, snip, figure } : s))
+      setSnipState((s) => (s?.region === region ? { region, snip, figure, table } : s))
     } catch (e) {
-      setSnipState((s) => (s?.region === region ? { region, figure, error: (e as Error).message } : s))
+      setSnipState((s) => (s?.region === region ? { region, figure, table, error: (e as Error).message } : s))
     }
   }
   const endSnip = () => {
@@ -569,18 +580,31 @@ export default function Reader({
     },
     [source],
   )
-  const onSnipAction = (action: Mode | 'notes') => {
+  const onSnipAction = (action: SnipAction) => {
     const snip = snipState?.snip
     if (!snip || !book) return
     const fig = snipState.figure?.figure
-    if (action === 'notes' && fig) {
+    const table = snipState.table
+    if (table && action === 'notes') {
+      addToNotes(tableHtml(table, `${book.title}, p. ${snip.page}`), `${table.label || 'Table'} added to notes`)
+    } else if (table && action === 'picture') {
+      addToNotes(figureHtml(snip, table, book.title), `${table.label || 'Table'} added to notes`)
+    } else if (table && action === 'copy') {
+      copyTable(table).then(
+        () => toast(`${table.label || 'Table'} copied`),
+        () => toast("Couldn't copy the table", 'error'),
+      )
+    } else if (action === 'picture' || action === 'copy') {
+      return
+    } else if (action === 'notes' && fig) {
       addToNotes(figureHtml(snip, fig, book.title), `${fig.label || 'Picture'} added to notes`)
     } else if (action === 'notes') {
       const label = notes.current?.insertImage(snip.url, `${book.title}, p. ${snip.page}`)
       toast(label ? `Snip added to “${label}”` : 'Snip added to notes')
       setNotesDot(true)
     } else {
-      ask(action, snip.page, { snip, selection: fig?.caption || undefined })
+      // A table goes with its cells as well as its picture: Socrates reads rows and columns better as text.
+      ask(action, snip.page, { snip, selection: table ? tableText(table) : fig?.caption || undefined })
     }
     endSnip()
   }
@@ -601,6 +625,28 @@ export default function Reader({
     },
     [bookId],
   )
+  // ---- tables printed in the book: the same, with their cells to put in notes as a table
+  const pageTables = useRef(new Map<number, Promise<PageTable[]>>())
+  const loadTables = useCallback(
+    (p: number) => {
+      let ts = pageTables.current.get(p)
+      if (!ts) {
+        ts = api.pageTables(bookId, p).catch(() => {
+          pageTables.current.delete(p)
+          return []
+        })
+        pageTables.current.set(p, ts)
+      }
+      return ts
+    },
+    [bookId],
+  )
+  const openTable = (hit: FigureHit<PageTable>) => {
+    setHlHit(null)
+    setQHit(null)
+    const [x0, y0, x1, y1] = hit.figure.box
+    onSnip({ page: hit.page, x0, y0, x1, y1, box: hit.box }, undefined, hit.figure)
+  }
   const openFigure = (hit: FigureHit) => {
     setHlHit(null)
     setQHit(null)
@@ -1000,13 +1046,16 @@ export default function Reader({
             highlights={highlights}
             onHighlightClick={onHighlightHit}
             pageOverlay={
-              !note && ((marksOn && book.has_text) || figuresOn)
+              !note && ((marksOn && book.has_text) || figuresOn || (tablesOn && book.has_text))
                 ? (n) => (
                     <>
                       {marksOn && book.has_text && (
                         <QuestionMarks page={n} load={loadQuestions} saved={savedQs} open={qHit?.question ?? null} onOpen={openQuestion} />
                       )}
                       {figuresOn && <FigureMarks page={n} load={loadFigures} onOpen={openFigure} />}
+                      {tablesOn && book.has_text && (
+                        <FigureMarks page={n} load={loadTables} onOpen={openTable} icon={<Table2 size={11} strokeWidth={2.4} />} name="Table" guide="table-mark" />
+                      )}
                     </>
                   )
                 : undefined
@@ -1391,7 +1440,7 @@ function SnipPopover({
   state: SnipState
   bookTitle: string
   forNotes: boolean // it can go into notes (not when reading a note)
-  onAction: (a: Mode | 'notes') => void
+  onAction: (a: SnipAction) => void
   onAll: () => Promise<void>
   onHighlight: (c: HighlightColor) => void
   onCancel: () => void
@@ -1399,6 +1448,8 @@ function SnipPopover({
 }) {
   const { box } = state.region
   const fig = state.figure
+  const table = state.table
+  const caption = fig?.figure.caption || table?.caption
   const card = useRef<HTMLDivElement>(null)
   const [all, setAll] = useState(false)
   // Make sure the actions are visible even when the snip was near the bottom of the screen.
@@ -1416,7 +1467,7 @@ function SnipPopover({
       >
         <div className="mb-2 flex items-center justify-between">
           <span className="text-xs font-semibold text-muted">
-            {fig ? fig.figure.label || 'Picture' : 'Snip'} · page {state.region.page}
+            {table ? table.label || 'Table' : fig ? fig.figure.label || 'Picture' : 'Snip'} · page {state.region.page}
           </span>
           <button className="btn-icon h-6 w-6" onClick={onCancel} aria-label="Cancel">
             <X size={13} />
@@ -1442,7 +1493,7 @@ function SnipPopover({
               onDragEnd={(e) => e.dataTransfer.dropEffect !== 'none' && onDropped()}
               className={`mb-2.5 max-h-40 w-full rounded border border-line bg-white object-contain ${forNotes ? 'cursor-grab active:cursor-grabbing' : ''}`}
             />
-            {fig?.figure.caption && <p className="-mt-1 mb-2.5 line-clamp-2 font-serif text-xs text-muted italic">{fig.figure.caption}</p>}
+            {caption && <p className="-mt-1 mb-2.5 line-clamp-2 font-serif text-xs text-muted italic">{caption}</p>}
             <div className="mb-2.5 flex items-center gap-1.5">
               <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
                 <Highlighter size={13} /> Highlight
@@ -1467,7 +1518,17 @@ function SnipPopover({
               </button>
               {forNotes && (
                 <button className="btn-primary col-span-2 justify-center" onClick={() => onAction('notes')}>
-                  <NotebookPen size={14} /> Add to notes
+                  {table ? <Table2 size={14} /> : <NotebookPen size={14} />} Add to notes
+                </button>
+              )}
+              {forNotes && table && (
+                <button className="btn justify-center" onClick={() => onAction('picture')}>
+                  <ImageIcon size={14} /> As a picture
+                </button>
+              )}
+              {table && (
+                <button className={`btn justify-center ${forNotes ? '' : 'col-span-2'}`} onClick={() => onAction('copy')}>
+                  <Copy size={14} /> Copy
                 </button>
               )}
               {forNotes && fig && fig.all.length > 1 && (

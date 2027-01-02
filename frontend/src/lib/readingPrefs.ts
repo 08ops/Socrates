@@ -40,6 +40,7 @@ const KEYS = {
   folderView: 'socrates-folder-view',
   questionMarks: 'socrates-question-marks',
   figureMarks: 'socrates-figure-marks',
+  tableMarks: 'socrates-table-marks',
 }
 
 function get(key: string): string | null {
@@ -122,6 +123,9 @@ export const reading = {
   /** A mark beside each picture, diagram and chart in a book, to put it in notes, ask about it or highlight it. */
   figureMarks: () => get(KEYS.figureMarks) !== '0',
   setFigureMarks: (on: boolean) => set(KEYS.figureMarks, on ? '1' : '0'),
+  /** A mark beside each table in a book, to highlight it, ask about it, or put it in notes as a table. */
+  tableMarks: () => get(KEYS.tableMarks) !== '0',
+  setTableMarks: (on: boolean) => set(KEYS.tableMarks, on ? '1' : '0'),
 
   /** Back to how Socrates started out. */
   reset: () => {

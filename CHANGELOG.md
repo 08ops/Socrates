@@ -3,6 +3,13 @@
 What changed in each version of Socrates. Downloads are on the
 [Releases](https://github.com/08ops/Socrates/releases) page.
 
+## Unreleased
+
+- **Table marks**: each table in a book has a mark beside it, like pictures. Click it to highlight the table, ask
+  about it (Socrates gets its cells as well as its picture), copy it for a spreadsheet, or put it in your notes as a
+  table you can edit (or as a picture). Settings › Reading can turn them off.
+- Picture marks come up faster on pages full of photos.
+
 ## 1.19.0 (2 January 2027)
 
 - **Page guides**: the first time you open the library, a book, Study, Notes or Plan, the screen dims around each

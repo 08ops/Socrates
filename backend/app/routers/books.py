@@ -12,7 +12,7 @@ from sqlmodel import Session, delete, select
 from ..config import BOOKS_DIR, COVERS_DIR, IMAGES_DIR
 from ..db import engine, get_session
 from ..models import Book, Card, Chapter, ChatMessage, Draft, Folder, Formula, FormulaScan, Highlight, HighlightRecap, Notebook, PlanGoal, PlanSession, ProcessScan, QuizAttempt, QuizQuestion, ReadingDay, ReviewLog, Summary, now
-from ..services import book_figures, pdf_service, plan, search_service, slides, transport
+from ..services import book_figures, book_tables, pdf_service, plan, search_service, slides, transport
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -195,11 +195,23 @@ def page_pictures(book_id: int, page: int, session: Session = Depends(get_sessio
 
 @router.get("/{book_id}/pages/{page}/figures")
 def page_figures(book_id: int, page: int, session: Session = Depends(get_session)) -> list[dict]:
-    """The pictures, diagrams and charts printed on a page, with their captions, for the reader to mark."""
+    """The pictures, diagrams and charts printed on a page, with their captions, for the reader to mark. A table
+    drawn as a picture is marked as a table instead (below)."""
     book = get_book(book_id, session)
     if page < 1 or page > book.page_count:
         raise HTTPException(404, "There is no such page.")
-    return book_figures.find(book_path(book), page)
+    tables = book_tables.find(book_path(book), page)
+    return [f for f in book_figures.find(book_path(book), page) if not book_tables.covered(f["box"], tables)]
+
+
+@router.get("/{book_id}/pages/{page}/tables")
+def page_tables(book_id: int, page: int, session: Session = Depends(get_session)) -> list[dict]:
+    """The tables printed on a page, with their captions and cells, for the reader to mark: highlighted, asked
+    about, or put in notes as a table to edit."""
+    book = get_book(book_id, session)
+    if page < 1 or page > book.page_count:
+        raise HTTPException(404, "There is no such page.")
+    return book_tables.find(book_path(book), page)
 
 
 @router.get("/{book_id}/search")

@@ -182,7 +182,7 @@ const plain = (markdown: string) =>
 
 // --------------------------------------------------------------------------- answering, offline
 const EMPTY_LISTS = [
-  /\/pages\/\d+\/(pictures|figures|questions)$/,
+  /\/pages\/\d+\/(pictures|figures|tables|questions)$/,
   /^\/api\/books\/\d+\/(questions|summaries|chat|glossary|highlights|chapters)$/,
   /^\/api\/notebooks\/-?\d+\/highlights$/,
 ]

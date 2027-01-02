@@ -468,6 +468,11 @@ export interface PageFigure {
   caption: string
 }
 
+/** A table printed on a page: where it is, its caption (or the title over it) and its cells, the first row its head. */
+export interface PageTable extends PageFigure {
+  rows: string[][]
+}
+
 /** Where a question is: its lines on each page it's on, as [x0, y0, x1, y1] fractions of the page. */
 export interface QuestionPart {
   page: number
@@ -632,6 +637,7 @@ export const api = {
   /** Where the pictures are on a page, as [x0, y0, x1, y1] fractions of it. */
   pagePictures: (id: number, page: number) => request<number[][]>(`/api/books/${id}/pages/${page}/pictures`),
   pageFigures: (id: number, page: number) => request<PageFigure[]>(`/api/books/${id}/pages/${page}/figures`),
+  pageTables: (id: number, page: number) => request<PageTable[]>(`/api/books/${id}/pages/${page}/tables`),
 
   pageQuestions: (id: number, page: number) => request<PageQuestion[]>(`/api/books/${id}/pages/${page}/questions`),
   savedQuestions: (id: number) => request<SavedQuestion[]>(`/api/books/${id}/questions`),
